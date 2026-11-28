@@ -27,3 +27,10 @@
 # IntelliJ/Android Studio project files. Deliberately not shared: they record
 # absolute SDK paths and a developer's own run configurations.
 /.idea/
+
+# Scratch space from a debugging session. Keep it out of the tree, and out of
+# the commit: `just disk` shows it if it grows.
+/debugging/
+hs_err_pid*.log
+replay_pid*.log
+*.hprof

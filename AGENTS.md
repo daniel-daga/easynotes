@@ -38,6 +38,9 @@ this repository.
   Rust checks. Browser-only failures can escape native tests.
 - Format only changed Dart files; `just fmt` formats all of `app/lib` and
   `app/test` and can introduce unrelated SDK formatter churn.
+- Cargo never prunes `target/`, and every worktree builds its own. After a
+  worktree's branch merges, run `just prune-worktrees` from the main checkout;
+  run `just sweep` when `target/` grows past a few tens of GB.
 
 ## Bridge and browser gotchas
 

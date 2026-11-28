@@ -35,8 +35,15 @@ just test-app         # builds the native bridge and relay, then tests the app
 just lint             # cargo fmt, clippy (host and wasm32), flutter analyze
 just run-relay        # a relay on 127.0.0.1:8080, storing in memory
 just run-linux        # the app on Linux desktop, over the real core
+just disk             # where the workspace's disk went, largest first
+just clean            # remove build output and test evidence
 just --list           # everything else
 ```
+
+Builds here are large: a debug tree with symbols and Android's per-ABI copies
+runs to tens of gigabytes, and Cargo never prunes `target/`. Run `just disk`
+when free space looks wrong, `just sweep` to drop stale Cargo artifacts, and
+`just clean` to remove all build output.
 
 Set `DATABASE_URL` to a dedicated Postgres 16 test database and run relay tests
 serially, as CI does:

@@ -334,6 +334,116 @@ bench-wasm:
     done
 
 # ---------------------------------------------------------------------------
+# Housekeeping
+# ---------------------------------------------------------------------------
+
+# Where the workspace's disk went, largest first.
+disk:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    root='{{justfile_directory()}}'
+    limit_gib="${DISK_LIMIT_GIB:-25}"
+
+    # Every top-level entry, so a scratch folder nobody remembers still shows.
+    while read -r kb path; do
+        printf '%8s  %s\n' "$(numfmt --to=iec --from-unit=1024 "$kb")" "${path#"$root"/}"
+    done < <(du -sk "$root"/* "$root"/.[!.]* 2>/dev/null | sort -rn)
+
+    # Missing paths are normal: not every target has been built. `du` exits
+    # non-zero for them, which must not end the report.
+    build_kb=$(du -sk \
+        "$root/target" "$root/app/build" "$root/app/.dart_tool" \
+        "$root/app/rust/target" "$root/app/android/.gradle" "$root/app/web/pkg" \
+        "$root/tools/web-smoke/node_modules" "$root/tools/web-bench/node_modules" \
+        "$root/tools/web-media/node_modules" 2>/dev/null \
+        | awk '{ s += $1 } END { print s + 0 }' || true)
+
+    printf '\n%8s  build output, reclaimable with `just clean`\n' \
+        "$(numfmt --to=iec --from-unit=1024 "$build_kb")"
+    if [ "$build_kb" -gt $(( limit_gib * 1024 * 1024 )) ]; then
+        echo "warning: build output is over ${limit_gib} GiB; set DISK_LIMIT_GIB to change the limit" >&2
+    fi
+
+# Delete build output and test evidence, and nothing else.
+clean:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    root='{{justfile_directory()}}'
+    # Only the paths `disk` counts: a checkout, a note or a document is never
+    # touched.
+    freed=0
+    for path in \
+        target \
+        app/build \
+        app/.dart_tool \
+        app/rust/target \
+        app/android/.gradle \
+        app/android/build \
+        app/ios/Flutter/ephemeral \
+        app/linux/flutter/ephemeral \
+        app/windows/flutter/ephemeral \
+        app/web/pkg \
+        tools/web-smoke/node_modules \
+        tools/web-bench/node_modules \
+        tools/web-media/node_modules; do
+        [ -e "$root/$path" ] || continue
+        kb=$(du -sk "$root/$path" | cut -f1)
+        freed=$(( freed + kb ))
+        printf 'removing %s (%s)\n' "$path" "$(numfmt --to=iec --from-unit=1024 "$kb")"
+        rm -rf "$root/$path"
+    done
+    printf 'freed %s\n' "$(numfmt --to=iec --from-unit=1024 "$freed")"
+
+# Cargo never deletes anything from target/: every toolchain update, dependency
+# bump and feature set leaves a full set of artifacts behind, and one checkout
+# reached 100 GB. Needs `cargo install cargo-sweep`.
+# Drop artifacts of uninstalled toolchains, then the oldest until target/ < max.
+sweep max="20GB":
+    cargo sweep --installed
+    cargo sweep --maxsize {{max}}
+
+# Each worktree carries its own target/. The branch is kept, so
+# `git worktree add <path> <branch>` brings one back; anything unmerged, dirty
+# or locked is listed and left alone.
+# Remove clean worktrees already in origin/main, with their target/.
+prune-worktrees:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    git fetch -q origin main
+
+    # In origin/main as a plain or merge commit, or squashed into one: a
+    # squash merge leaves no ancestry, so compare the branch's whole change,
+    # folded into a single commit, against what landed since it forked.
+    merged() {
+        local head=$1 base squashed
+        git merge-base --is-ancestor "$head" origin/main && return 0
+        base=$(git merge-base "$head" origin/main) || return 1
+        squashed=$(git commit-tree "$head^{tree}" -p "$base" -m squashed)
+        [[ $(git cherry origin/main "$squashed") == -* ]]
+    }
+
+    # The first entry is this checkout itself, never a candidate.
+    git worktree list --porcelain | sed -n 's/^worktree //p' | tail -n +2 | while read -r wt; do
+        if [ ! -d "$wt" ]; then
+            echo "gone, pruned below: $wt"
+        elif [ -n "$(git -C "$wt" status --porcelain)" ]; then
+            echo "kept (uncommitted changes): $wt"
+        elif ! merged "$(git -C "$wt" rev-parse HEAD)"; then
+            echo "kept (not in origin/main): $wt"
+        else
+            # target/ first: on Windows its paths outgrow what `git worktree
+            # remove` can delete, and the worktree is left half removed.
+            rm -rf "$wt/target"
+            if git worktree remove "$wt"; then
+                echo "removed: $wt"
+            else
+                echo "kept (git refused, e.g. locked): $wt"
+            fi
+        fi
+    done
+    git worktree prune
+
+# ---------------------------------------------------------------------------
 # Setup
 # ---------------------------------------------------------------------------
 
