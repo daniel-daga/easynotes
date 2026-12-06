@@ -1,0 +1,8 @@
+Updates since v0.1.11:
+
+- Pinned notes get their own group above the rest, and Pin is now a button on the selection bar and in an open note
+- A shared note's card shows who it is shared with
+- Enter in the middle of a list item splits it at the cursor
+- Checklists keep their ticks when converted to text and back
+- Smoother with long notes, images, recordings and large Google Keep imports
+- Join notifications no longer show names or note titles

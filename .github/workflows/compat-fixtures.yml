@@ -19,7 +19,9 @@ permissions:
 
 jobs:
   fixtures:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest (26.04) no longer ships postgresql-client-16, and
+    # the dump must come from the same major version as CI's Postgres.
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16
