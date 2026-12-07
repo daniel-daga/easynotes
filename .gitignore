@@ -1,5 +1,6 @@
 /target
 /.env
+/deploy/vps/.env
 /.env.*.local
 **/*.rs.bk
 .DS_Store
