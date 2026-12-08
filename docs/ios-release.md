@@ -52,12 +52,14 @@ Under **Settings → Secrets and variables → Actions**, configure:
 | `EASYNOTES_PRIVACY_URL` | Published HTTPS privacy policy URL |
 | `EASYNOTES_SUPPORT` | Support and data-request contact shown in the app |
 | `EASYNOTES_BILLING` | Optional external token-service URL; leave unset for self-hosted builds |
+| `EASYNOTES_DEFAULT_RELAY` | Optional sync server the first run offers ready to use; see [Running a relay](relay.md#a-preconfigured-app-build) |
 
 | Repository secret | Purpose |
 | --- | --- |
 | `APPSTORE_API_PRIVATE_KEY` | Full contents of `AuthKey_*.p8` |
 | `APPSTORE_CERTIFICATES_FILE_BASE64` | Base64-encoded `.p12`, without line breaks |
 | `APPSTORE_CERTIFICATES_PASSWORD` | Certificate export password |
+| `EASYNOTES_DEFAULT_ACCESS_KEY` | Optional access key for `EASYNOTES_DEFAULT_RELAY`. Extractable from the build and shared by every install: use a dedicated key |
 
 On macOS, encode the certificate with:
 

@@ -9,6 +9,9 @@ name: iOS TestFlight
 # EASYNOTES_PRIVACY_URL and EASYNOTES_SUPPORT variables the Android release
 # workflow also uses (they are baked into the About screen). EASYNOTES_BILLING
 # is optional: the hosted build's billing service, empty for self-hosted.
+# EASYNOTES_DEFAULT_RELAY (variable) and EASYNOTES_DEFAULT_ACCESS_KEY (secret)
+# are optional too: a sync server the first run offers ready to use, as in
+# release.yml and docs/relay.md. Empty keeps today's first run.
 on:
   workflow_dispatch:
 
@@ -126,6 +129,8 @@ jobs:
           PRIVACY_URL: ${{ vars.EASYNOTES_PRIVACY_URL }}
           SUPPORT: ${{ vars.EASYNOTES_SUPPORT }}
           BILLING: ${{ vars.EASYNOTES_BILLING }}
+          DEFAULT_RELAY: ${{ vars.EASYNOTES_DEFAULT_RELAY }}
+          DEFAULT_ACCESS_KEY: ${{ secrets.EASYNOTES_DEFAULT_ACCESS_KEY }}
         run: |
           # Start above the existing pubspec build number and make re-runs unique.
           build_number=$((1000 + GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT))
@@ -138,7 +143,9 @@ jobs:
             --dart-define=EASYNOTES_VERSION="$version" \
             --dart-define=EASYNOTES_PRIVACY_URL="$PRIVACY_URL" \
             --dart-define=EASYNOTES_SUPPORT="$SUPPORT" \
-            --dart-define=EASYNOTES_BILLING="$BILLING"
+            --dart-define=EASYNOTES_BILLING="$BILLING" \
+            --dart-define=EASYNOTES_DEFAULT_RELAY="$DEFAULT_RELAY" \
+            --dart-define=EASYNOTES_DEFAULT_ACCESS_KEY="$DEFAULT_ACCESS_KEY"
 
       - name: Archive and export signed IPA
         working-directory: app/ios

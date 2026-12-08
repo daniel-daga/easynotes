@@ -79,6 +79,24 @@ redirect with that bearer token. The release and TestFlight workflows pass
 `EASYNOTES_BILLING` from the repository variable of the same name, so the
 hosted build sets it and a build without it keeps the self-hosted behaviour.
 
+## A build that comes with a sync server
+
+A build for a known group can offer sync on one relay from the first run,
+with nothing to type:
+
+```sh
+--dart-define=EASYNOTES_DEFAULT_RELAY=https://sync.example.com \
+--dart-define=EASYNOTES_DEFAULT_ACCESS_KEY=<a dedicated access key>
+```
+
+Both empty keeps the ordinary first run. The release and TestFlight workflows
+pass the repository variable `EASYNOTES_DEFAULT_RELAY` and the repository
+secret `EASYNOTES_DEFAULT_ACCESS_KEY`. A key baked into a build can be
+extracted from it and is shared by every install, so rotating it is the only
+revocation: use a dedicated key, never the operator's own, and do not give the
+build to anyone you would not give the key. The rules and the rotation steps
+are in [Running a relay](relay.md#a-preconfigured-app-build).
+
 ## Exact alarms and the Play declaration
 
 The app asks for `SCHEDULE_EXACT_ALARM` so a reminder set for 09:00 fires at

@@ -97,6 +97,61 @@ The admin listener uses plain HTTP. Keep it on loopback, or behind a private
 TLS-protected connection; otherwise bearer credentials and minted device
 secrets cross the network in cleartext. It must never be a public route.
 
+## A preconfigured app build
+
+An operator who builds the app for a known group can bake in this relay, so
+the first run offers sync on it without anyone typing or pasting an address,
+a key or a relay link:
+
+```sh
+flutter build apk --release \
+  --dart-define=EASYNOTES_DEFAULT_RELAY=https://sync.example.com \
+  --dart-define=EASYNOTES_DEFAULT_ACCESS_KEY=<a dedicated access key>
+```
+
+The first run then recommends "Turn on sync". It checks the relay with the
+built-in address and key, asks whether to take notes already on the device
+along (only if there are any), and goes on to the account: a new twelve-word
+phrase, or the twelve words from an earlier device to restore it. Nothing
+connects before the account exists, backing out leaves the device local, and
+"Only on this device" and "Use your own sync server" stay available. The same
+choice is offered later in Sync & devices. The key is never shown in the app,
+never logged, and never put in a server link or an invite: an invite to this
+relay carries no key, and a build with the same default fills it back in.
+
+Rules the app applies to the two defines:
+
+- both empty — the default — is the ordinary build, unchanged;
+- the address must be `https://` (`wss://` is the same); plain `http://` is
+  accepted only on loopback, for development;
+- the key must be a bare 32-byte access key in base64url, as `RELAY_ACCESS_KEYS`
+  takes it. A device token (`<id>.<secret>`) is refused: it belongs to one
+  device, not to every install. An address without a key is an open relay;
+- anything else is treated as no default, and the app starts as an ordinary
+  build rather than failing.
+
+The release and TestFlight workflows pass `EASYNOTES_DEFAULT_RELAY` from the
+repository variable and `EASYNOTES_DEFAULT_ACCESS_KEY` from the repository
+secret of the same names; unset, the build gets empty values.
+
+**What baking a key in means.** A key in a build is not a secret from anyone
+who has the build: it can be read out of an APK or IPA in minutes. Every
+install shares the same key, so one person cannot be revoked on their own;
+the only revocation is to rotate the key and ship a new build. So:
+
+- generate a dedicated key for the build and add it to `RELAY_ACCESS_KEYS`
+  next to your own (`RELAY_ACCESS_KEYS=<your key>,<build key>`); never bake in
+  the key your own devices use;
+- to rotate it, replace the build key in `RELAY_ACCESS_KEYS`, restart the
+  relay, update the repository secret, and ship a new build. The app does not
+  save the built-in key with a profile, so an install picks the new key up
+  when it updates; until then it stops syncing. A key someone entered for the
+  relay themselves is saved and kept;
+- only hand such a build to people you would give the key to anyway. A build
+  meant for a public store should be built without these defines, or with
+  per-device tokens (see [Device access tokens](#device-access-tokens))
+  instead of a shared key.
+
 ## Health, monitoring and operational limits
 
 - `/v1/health` reports whether the process is up.

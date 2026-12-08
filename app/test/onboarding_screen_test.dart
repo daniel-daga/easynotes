@@ -13,22 +13,28 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   late int continued;
   late int setUps;
+  late int turnOns;
 
   setUp(() {
     continued = 0;
     setUps = 0;
+    turnOns = 0;
   });
 
-  Widget app({bool relayConnected = false, bool accountCreated = false}) =>
-      MaterialApp(
-        home: OnboardingScreen(
-          relayConnected: relayConnected,
-          accountCreated: accountCreated,
-          serverUrl: relayConnected ? 'https://sync.example.com/team' : null,
-          onContinue: () => continued++,
-          onSetUpSync: () => setUps++,
-        ),
-      );
+  Widget app({
+    bool relayConnected = false,
+    bool accountCreated = false,
+    bool builtInRelay = false,
+  }) => MaterialApp(
+    home: OnboardingScreen(
+      relayConnected: relayConnected,
+      accountCreated: accountCreated,
+      serverUrl: relayConnected ? 'https://sync.example.com/team' : null,
+      onContinue: () => continued++,
+      onSetUpSync: () => setUps++,
+      onTurnOnSync: builtInRelay ? () => turnOns++ : null,
+    ),
+  );
 
   /// Tap something that may be below the fold, the way a person on a small
   /// phone would.
@@ -133,6 +139,102 @@ void main() {
 
     await tap(tester, find.byKey(const Key('onboarding-start-writing')));
     expect(continued, 1);
+  });
+
+  testWidgets('a build without a sync server offers no built-in one', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app());
+    await openSetup(tester);
+
+    expect(find.byKey(const Key('onboarding-turn-on-sync')), findsNothing);
+    expect(find.byKey(const Key('onboarding-own-server')), findsNothing);
+    expect(find.text('Continue offline'), findsOneWidget);
+  });
+
+  group('a build that comes with a sync server', () {
+    testWidgets('recommends turning sync on, with no address to type', (
+      tester,
+    ) async {
+      await tester.pumpWidget(app(builtInRelay: true));
+      await openSetup(tester);
+
+      final turnOn = find.byKey(const Key('onboarding-turn-on-sync'));
+      expect(turnOn, findsOneWidget);
+      expect(find.text('Turn on sync'), findsOneWidget);
+      // The recommended choice is the filled one; staying local is not.
+      expect(
+        find.ancestor(
+          of: find.text('Turn on sync'),
+          matching: find.byType(FilledButton),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.ancestor(
+          of: find.text('Only on this device'),
+          matching: find.byType(OutlinedButton),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(TextField), findsNothing);
+      expect(find.textContaining('https://'), findsNothing);
+      expect(find.byKey(const Key('onboarding-restore-hint')), findsOneWidget);
+
+      await tap(tester, turnOn);
+      expect(turnOns, 1);
+      expect(setUps, 0);
+    });
+
+    testWidgets('keeps your own server as the advanced choice', (tester) async {
+      await tester.pumpWidget(app(builtInRelay: true));
+      await openSetup(tester);
+
+      await tap(tester, find.byKey(const Key('onboarding-own-server')));
+      expect(setUps, 1);
+      expect(turnOns, 0);
+    });
+
+    testWidgets('only on this device goes to the not-backed-up send-off', (
+      tester,
+    ) async {
+      await tester.pumpWidget(app(builtInRelay: true));
+      await openSetup(tester);
+
+      await tap(tester, find.byKey(const Key('onboarding-continue')));
+      expect(find.byKey(const Key('onboarding-done')), findsOneWidget);
+      expect(find.textContaining('not backed up'), findsOneWidget);
+      expect(turnOns, 0);
+      expect(setUps, 0);
+    });
+
+    testWidgets('a setup left half done is finished, not offered again', (
+      tester,
+    ) async {
+      await tester.pumpWidget(app(builtInRelay: true, relayConnected: true));
+      await openSetup(tester);
+
+      expect(find.byKey(const Key('onboarding-turn-on-sync')), findsNothing);
+      expect(
+        find.textContaining('The account step is still open'),
+        findsOneWidget,
+      );
+      await tap(tester, find.byKey(const Key('onboarding-sync-step')));
+      expect(setUps, 1);
+    });
+
+    testWidgets('finishing it moves on to the send-off', (tester) async {
+      await tester.pumpWidget(app(builtInRelay: true));
+      await openSetup(tester);
+      await tap(tester, find.byKey(const Key('onboarding-turn-on-sync')));
+
+      await tester.pumpWidget(
+        app(builtInRelay: true, relayConnected: true, accountCreated: true),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('onboarding-done')), findsOneWidget);
+      expect(find.textContaining('sync across your devices'), findsOneWidget);
+    });
   });
 
   testWidgets('the setup page has no way back to the intro', (tester) async {

@@ -20,6 +20,7 @@ class OnboardingScreen extends StatefulWidget {
     this.serverUrl,
     required this.onContinue,
     required this.onSetUpSync,
+    this.onTurnOnSync,
   });
 
   /// Whether the sync server is connected: the first half of the one setup
@@ -38,6 +39,11 @@ class OnboardingScreen extends StatefulWidget {
 
   /// Set up the server and the account that belongs to it, in one flow.
   final VoidCallback onSetUpSync;
+
+  /// Set up sync on the server this build comes with, or null for a build
+  /// that has none. When given, it is the recommended choice, and
+  /// [onSetUpSync] stays reachable as "use your own server".
+  final VoidCallback? onTurnOnSync;
 
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
@@ -171,6 +177,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Widget _setupPage() {
     final theme = Theme.of(context);
     final setUp = widget.relayConnected && widget.accountCreated;
+    final turnOnSync = widget.onTurnOnSync;
+    // A half-finished setup is finished through the checklist step below,
+    // whichever server it was for.
+    if (turnOnSync != null && !widget.relayConnected) {
+      return _defaultSyncPage(theme, turnOnSync);
+    }
     final subtitle = setUp
         ? 'Set up with ${_host ?? 'your sync server'}.'
         : widget.relayConnected
@@ -219,6 +231,60 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ],
     );
   }
+
+  /// The choice for a build that comes with a sync server: sync on it first,
+  /// this device only second, and someone else's server last.
+  Widget _defaultSyncPage(ThemeData theme, VoidCallback turnOnSync) =>
+      _PageBody(
+        children: [
+          Text('Set up sync', style: theme.textTheme.headlineSmall),
+          const SizedBox(height: 8),
+          const Text(
+            'Use your notes on other devices and share them. The server keeps '
+            'encrypted copies; your twelve words are what bring them back on a '
+            'new device.',
+            key: Key('onboarding-default-sync-detail'),
+          ),
+          const SizedBox(height: 24),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              key: const Key('onboarding-turn-on-sync'),
+              onPressed: turnOnSync,
+              icon: const Icon(Icons.cloud_outlined),
+              label: const Text('Turn on sync'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Already use EasyNotes on another device? Turn on sync, then '
+            'choose “Use recovery phrase” and enter your twelve words.',
+            key: const Key('onboarding-restore-hint'),
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton(
+              key: const Key('onboarding-continue'),
+              onPressed: () => _show(_done),
+              child: const Text('Only on this device'),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Without sync your notes stay on this device and are not backed '
+            'up. You can turn sync on later in Settings.',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 16),
+          TextButton(
+            key: const Key('onboarding-own-server'),
+            onPressed: widget.onSetUpSync,
+            child: const Text('Use your own sync server'),
+          ),
+        ],
+      );
 
   Widget _donePage() {
     final setUp = widget.relayConnected && widget.accountCreated;

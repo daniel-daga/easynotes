@@ -7,6 +7,7 @@ library;
 
 import 'dart:convert';
 
+import 'package:easynotes/core/default_relay.dart';
 import 'package:easynotes/core/relay_profiles.dart';
 import 'package:easynotes/core/relay_session.dart';
 import 'package:easynotes/ui/relay_setup_wizard.dart';
@@ -50,6 +51,7 @@ void main() {
     RelayProfile? profile,
     List<RelayProfile> profiles = const [],
     bool offerMove = false,
+    DefaultRelay? preset,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -64,6 +66,7 @@ void main() {
                       profile: profile,
                       profiles: profiles,
                       hasLocalNotes: offerMove,
+                      preset: preset,
                       servedOverHttps: servedOverHttps,
                       mobileRelease: mobileRelease,
                       onVerifyRelay: (url, {access}) async {
@@ -135,6 +138,113 @@ void main() {
     }
     await tapKey(tester, 'relay-setup-access-continue');
   }
+
+  group('the relay this build comes with', () {
+    late DefaultRelay builtIn;
+    setUp(() {
+      builtIn = DefaultRelay.parse(
+        relay: 'https://sync.example.com',
+        access: key,
+      )!;
+    });
+
+    /// No step of it may put the address or the key in front of anyone.
+    void expectNothingTechnical(WidgetTester tester) {
+      expect(find.byKey(const Key('relay-setup-url')), findsNothing);
+      expect(find.byKey(const Key('relay-setup-access')), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.textContaining(key), findsNothing);
+      expect(find.textContaining('sync.example.com'), findsNothing);
+    }
+
+    testWidgets('skips the address and key, verifies, then commits', (
+      tester,
+    ) async {
+      await pump(tester, preset: builtIn);
+
+      expect(verified, ['https://sync.example.com with $key']);
+      expect(switched, ['https://sync.example.com with $key']);
+      expect(events, ['verify', 'switch']);
+      expect(result, isTrue);
+    });
+
+    testWidgets('asks about the notes here once the server has answered', (
+      tester,
+    ) async {
+      await pump(tester, preset: builtIn, offerMove: true);
+
+      expect(verified, ['https://sync.example.com with $key']);
+      expect(
+        find.byKey(const Key('relay-setup-move-question')),
+        findsOneWidget,
+      );
+      expectNothingTechnical(tester);
+      expect(switched, isEmpty);
+      expect(moved, isEmpty);
+
+      await tapKey(tester, 'move-local-notes');
+      expect(moved, ['https://sync.example.com with $key']);
+      expect(events, ['verify', 'move']);
+      expect(result, isTrue);
+    });
+
+    testWidgets('a server that does not answer can be tried again', (
+      tester,
+    ) async {
+      verifyFails = StateError('The sync server could not be reached.');
+      await pump(tester, preset: builtIn);
+
+      expect(find.byKey(const Key('relay-setup-failed')), findsOneWidget);
+      expect(
+        find.textContaining('The sync server could not be reached.'),
+        findsOneWidget,
+      );
+      expectNothingTechnical(tester);
+      expect(switched, isEmpty);
+
+      verifyFails = null;
+      await tapKey(tester, 'relay-setup-retry');
+      expect(verified, hasLength(2));
+      expect(switched, ['https://sync.example.com with $key']);
+      expect(result, isTrue);
+    });
+
+    testWidgets('giving up commits nothing and returns to the choice', (
+      tester,
+    ) async {
+      verifyFails = StateError('The sync server could not be reached.');
+      await pump(tester, preset: builtIn);
+      await tapKey(tester, 'relay-setup-abort');
+
+      expect(switched, isEmpty);
+      expect(result, isFalse);
+      expect(find.byType(RelaySetupWizard), findsNothing);
+    });
+
+    testWidgets('backing out of the account step returns to the choice', (
+      tester,
+    ) async {
+      switchFails = const SyncSetupCancelled();
+      await pump(tester, preset: builtIn);
+
+      expect(result, isFalse);
+      expect(find.byType(RelaySetupWizard), findsNothing);
+      // Never to an address step it never had.
+      expect(find.byKey(const Key('relay-setup-url')), findsNothing);
+    });
+
+    testWidgets('back from the notes question leaves without committing', (
+      tester,
+    ) async {
+      await pump(tester, preset: builtIn, offerMove: true);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+
+      expect(moved, isEmpty);
+      expect(switched, isEmpty);
+      expect(result, isFalse);
+    });
+  });
 
   testWidgets('asks for the address, then the key, then commits', (
     tester,
