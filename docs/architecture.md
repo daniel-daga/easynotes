@@ -101,7 +101,8 @@ Deleting a note removes its log, snapshot, index entry and key from the device
 ([ADR 0010](decisions.md#adr-0010)). Permanent deletion across one person's
 devices writes a monotonic marker into their account document
 ([ADR 0022](decisions.md#adr-0022)). Deleting an account sends a signed purge
-for what it owns; the relay deletes the data and keeps a tombstone, and a guest
+for what it owns, with a device token when the relay gives one; the relay
+deletes the data and keeps a tombstone, and a guest
 signs a "left" record into notes they joined
 ([ADR 0026](decisions.md#adr-0026), [ADR 0034](decisions.md#adr-0034)).
 

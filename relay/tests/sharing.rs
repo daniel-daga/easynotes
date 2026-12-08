@@ -616,7 +616,7 @@ async fn deleting_an_account_purges_what_it_owns_and_leaves_what_it_joined() {
         "a joined list is not Olga's to purge"
     );
     assert_eq!(planned.last(), Some(&account), "the account goes last");
-    easynotes_core::sync::purge::purge_all(&olga.http, &plan)
+    easynotes_core::sync::purge::purge_all(&olga.http, None, &plan)
         .await
         .unwrap();
     olga.core.lock().unwrap().wipe().unwrap();

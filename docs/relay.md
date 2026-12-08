@@ -59,6 +59,7 @@ describe the standalone binary; containers or Compose can override them.
 | `RELAY_WRITE_BURST` | 200 MiB | Positive byte budget one client address may write at once |
 | `RELAY_WRITE_PER_HOUR` | 200 MiB/hour | Positive sustained write budget per address; `off` disables the write budget |
 | `RELAY_STORAGE_CEILING` | 16 GiB | Total live-log bytes before new notes are refused; existing notes can still append; `off` removes the ceiling |
+| `RELAY_MAX_ORPHAN_TOMBSTONES` | 1000000 | Tombstones kept for purged topics that had no owner and no registered compaction key; past it such purges are refused; `off` removes the cap. See [Purge](#purge) |
 | `RELAY_MEDIA_DIR` | unset | Persistent attachment directory; otherwise media is in-memory for an in-memory relay, disabled for Postgres |
 | `RELAY_MEDIA_PER_NOTE` | 1 GiB | Attachment bytes per note, including upload reservations |
 | `RELAY_MEDIA_CEILING` | 64 GiB | Total attachment byte ceiling; `off` removes it |
@@ -96,6 +97,30 @@ within `RELAY_TOKEN_TTL_SECS`.
 The admin listener uses plain HTTP. Keep it on loopback, or behind a private
 TLS-protected connection; otherwise bearer credentials and minted device
 secrets cross the network in cleartext. It must never be a public route.
+
+## Purge
+
+`POST /v1/purge` deletes topics for good and leaves a tombstone for each, so a
+stale device cannot upload the topic again
+([ADR 0026](decisions.md#adr-0026)). Each topic carries a signature, checked
+against the authority the relay recorded for it:
+
+| The topic has | Accepted |
+| --- | --- |
+| an owner key (it was shared) | a signature by the owner key, with or without a device token |
+| no owner, and a registered compaction key | a signature by that key, with or without a device token |
+| neither, or the relay never stored it | any signature, from a caller that may write here: a valid device token (`Authorization: Bearer`, read-only tokens included) on a relay with access keys or tokens; anyone on an open relay, at a cost to the address's write budget for a topic it never stored |
+| already gone | anything; purging is idempotent |
+
+A topic refused for lack of a token is named in the response's `refused` list
+and the rest of the request still goes. The app authenticates before it
+purges, and purges without a token only when the relay no longer gives it one.
+
+Tombstones of the third row are orphans: nobody's key protects them. The relay
+counts them and refuses more once `RELAY_MAX_ORPHAN_TOMBSTONES` are kept,
+naming each refused topic; tombstones of owned or compacted topics are not
+counted. `easynotes_relay_orphan_tombstones` reports the count. Tombstones
+are never expired.
 
 ## Health, monitoring and operational limits
 
