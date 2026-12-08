@@ -34,18 +34,22 @@ Edit `.env`. Each placeholder there says how to generate its value:
 
 - `RELAY_DOMAIN`: the hostname from the DNS record.
 - `POSTGRES_PASSWORD`: `openssl rand -hex 32`.
-- `RELAY_TOKEN_SIGNING_KEY`, `RELAY_ACCESS_KEYS` and `RELAY_ADMIN_SECRET`: three
+- `RELAY_TOKEN_SIGNING_KEY`, `RELAY_ACCESS_KEYS` and `RELAY_ADMIN_SECRET`:
   different base64url 32-byte keys, each from
   `openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n'` (or
   `docker compose run --rm --no-deps relay access-key` once the image is
   built).
 - **Do not set `RELAY_ACCESS_KEYS=open` for a beta.** An open relay lets anyone
   who finds the hostname store data on it.
+- `RELAY_ACCESS_KEYS` holds two keys, comma-separated: your own operator key,
+  and a separate beta key that goes into the tester build (step 3). Never
+  build your own key into an app.
 - `RELAY_TOKENS=on` with `RELAY_ADMIN_ADDR=127.0.0.1:9091` (the example's
-  values) lets you give each tester a token of their own and revoke it alone.
+  values) lets you mint revocable device tokens for your own devices.
 
 Store the secrets in a password manager as well. A lost signing key only logs
-devices in again; a lost `.env` with no copy means re-keying every tester.
+devices in again; a lost `.env` with no copy means re-keying every device and
+shipping a new tester build.
 
 ## 2. Start and check
 
@@ -69,21 +73,29 @@ monitor at `/v1/ready`, which answers 503 when the database is gone.
 
 ## 3. Let testers in
 
-A relay link is the relay's address with a credential in the fragment, which
-never reaches a server or an access log:
+Testers install a preconfigured build: the app built with this relay's address
+and the beta key ([Running a relay: a preconfigured app
+build](../../docs/relay.md#a-preconfigured-app-build)). Its first run offers
+"Turn on sync", and the tester only creates an account (or restores one with
+their twelve words). Nobody types or pastes an address, a key or a relay link.
 
-```text
-https://sync.example.com/#access=<access key, or a device token>
-```
+- Set the repository variable `EASYNOTES_DEFAULT_RELAY` to
+  `https://sync.example.com` and the repository secret
+  `EASYNOTES_DEFAULT_ACCESS_KEY` to the beta key, then build with the release
+  workflow and hand the build out through a closed testing track.
+- The beta key is an extra entry in `RELAY_ACCESS_KEYS`, separate from your
+  operator key: `RELAY_ACCESS_KEYS=<operator key>,<beta key>`.
+- The beta key can be read out of the build, and every tester shares it, so
+  one tester cannot be revoked alone. Rotating it is the only revocation: put
+  a new beta key in `.env`, restart the relay (`sudo ./update.sh`), update the
+  repository secret and ship a new build. Testers on the old build stop
+  syncing until they update; the app picks the new key up with the update.
+- Keep the beta key out of any build meant for a public store.
 
-A tester pastes it into the app's server field (**Sync & devices → Switch
-server → Connect another server**). The relay's root page handles share
-invites, not relay links, so a relay link opened in a browser shows "this link
-is incomplete". Send links over a private channel. To show one as a QR code,
-encode the whole link with any QR tool, for example `qrencode -t ansiutf8`.
-
-With `RELAY_TOKENS=on`, mint one token per tester and hand out
-`https://sync.example.com/#access=<id>.<secret>`:
+For your own devices, keep the operator key, or with `RELAY_TOKENS=on` mint a
+device token and connect with the relay link
+`https://sync.example.com/#access=<id>.<secret>` under **Sync & devices →
+Switch server → Connect another server**:
 
 ```sh
 sudo docker compose exec relay easynotes-relay token create
@@ -92,10 +104,8 @@ sudo docker compose exec relay easynotes-relay token read-only <id> on
 ```
 
 A token binds to the first device that uses it. Revocation closes that device's
-open socket within `RELAY_TOKEN_TTL_SECS` (15 minutes by default). Anyone given
-the shared access key instead cannot be revoked alone: that needs a key
-rotation, as in the [Synology guide, step 7](../synology/README.md#7-let-people-in).
-Keep the access key for yourself and give testers tokens.
+open socket within `RELAY_TOKEN_TTL_SECS` (15 minutes by default). Send relay
+links only over a private channel.
 
 ## 4. Backups
 
