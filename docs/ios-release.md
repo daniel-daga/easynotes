@@ -52,7 +52,7 @@ Under **Settings → Secrets and variables → Actions**, configure:
 | `EASYNOTES_PRIVACY_URL` | Published HTTPS privacy policy URL |
 | `EASYNOTES_SUPPORT` | Support and data-request contact shown in the app |
 | `EASYNOTES_BILLING` | Optional external token-service URL; leave unset for self-hosted builds |
-| `EASYNOTES_DEFAULT_RELAY` | Optional sync server the first run offers ready to use; see [Running a relay](relay.md#a-preconfigured-app-build) |
+| `EASYNOTES_DEFAULT_RELAY` | Optional sync server the first run offers ready to use; read only by a run dispatched with `beta`, whose build is for internal testers only, never App Store review. See [Running a relay](relay.md#a-preconfigured-app-build) |
 
 | Repository secret | Purpose |
 | --- | --- |

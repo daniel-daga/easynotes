@@ -21,12 +21,12 @@ name: Release
 #             EASYNOTES_SUPPORT            likewise
 #             EASYNOTES_BILLING            optional: the hosted build's billing
 #                                          service; empty keeps self-hosted behaviour
-#             EASYNOTES_DEFAULT_RELAY      optional: a sync server the first run
-#                                          offers ready to use (docs/relay.md)
-#   secret    EASYNOTES_DEFAULT_ACCESS_KEY optional: that server's access key.
-#                                          Anyone with the build can extract it;
-#                                          use a dedicated key. Both empty keeps
-#                                          today's first run.
+#             EASYNOTES_DEFAULT_RELAY      `beta` runs only: a sync server the
+#                                          first run offers ready to use
+#                                          (docs/relay.md)
+#   secret    EASYNOTES_DEFAULT_ACCESS_KEY `beta` runs only: that server's access
+#                                          key. Anyone with the build can extract
+#                                          it; use a dedicated key.
 #
 # The keystore is the app's identity on every device that installs it: an
 # update signed with another key cannot replace it. Keep it, and its passwords,
@@ -35,6 +35,16 @@ name: Release
 # `test_release` builds what a release would be, from the workspace version
 # instead of a tag, and stops at the artifacts: no compat fixtures are
 # required and no GitHub release is drafted. For trying the pipeline only.
+#
+# `beta` builds a tester build with the default relay and its access key baked
+# in. Only a beta run reads them: an ordinary release never contains the key,
+# even while the secret is set. Because anyone with the build can read the key,
+# a beta run publishes nothing: no GitHub release, no workflow artifact, no
+# provenance attestation. It goes to Play's internal track only, under a
+# release name marked "beta". Never promote a beta build beyond internal
+# testing; a public release is a separate, ordinary run with its own version
+# tag (Play refuses a versionCode twice, so a beta and a public build cannot
+# share a tag either).
 on:
   workflow_dispatch:
     inputs:
@@ -44,6 +54,11 @@ on:
         type: string
       test_release:
         description: Build a test release without a tag (artifacts only)
+        required: false
+        default: false
+        type: boolean
+      beta:
+        description: Tester build with the default relay baked in (Play internal track only, nothing published)
         required: false
         default: false
         type: boolean
@@ -102,6 +117,25 @@ jobs:
             https://*) ;;
             *) echo "::error::EASYNOTES_PRIVACY_URL must be an https:// URL"; exit 1 ;;
           esac
+
+      # A beta build exists to reach testers through Play, and it may hold
+      # nothing else, so refuse every run that would produce it with nowhere
+      # to go or with no relay in it.
+      - name: Refuse a beta run that cannot reach testers
+        if: inputs.beta
+        env:
+          TEST_RELEASE: ${{ inputs.test_release }}
+          DEFAULT_RELAY: ${{ vars.EASYNOTES_DEFAULT_RELAY }}
+          DEFAULT_ACCESS_KEY: ${{ secrets.EASYNOTES_DEFAULT_ACCESS_KEY }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.EASYNOTES_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          [ "$TEST_RELEASE" != "true" ] \
+            || fail "beta and test_release exclude each other: a beta build is never kept as an artifact"
+          [ -n "$DEFAULT_RELAY" ] || fail "beta needs the EASYNOTES_DEFAULT_RELAY variable"
+          [ -n "$DEFAULT_ACCESS_KEY" ] || fail "beta needs the EASYNOTES_DEFAULT_ACCESS_KEY secret"
+          [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] \
+            || fail "beta needs EASYNOTES_PLAY_SERVICE_ACCOUNT_JSON: Play's internal track is the only place a beta build goes"
 
       # vMAJOR.MINOR.PATCH → versionName, and a versionCode that only goes up
       # while the version does: MAJOR*1000000 + MINOR*1000 + PATCH. Derived from
@@ -212,8 +246,9 @@ jobs:
           PRIVACY_URL: ${{ vars.EASYNOTES_PRIVACY_URL }}
           SUPPORT: ${{ vars.EASYNOTES_SUPPORT }}
           BILLING: ${{ vars.EASYNOTES_BILLING }}
-          DEFAULT_RELAY: ${{ vars.EASYNOTES_DEFAULT_RELAY }}
-          DEFAULT_ACCESS_KEY: ${{ secrets.EASYNOTES_DEFAULT_ACCESS_KEY }}
+          # Empty unless this is a beta run, whatever the variable and secret hold.
+          DEFAULT_RELAY: ${{ inputs.beta && vars.EASYNOTES_DEFAULT_RELAY || '' }}
+          DEFAULT_ACCESS_KEY: ${{ inputs.beta && secrets.EASYNOTES_DEFAULT_ACCESS_KEY || '' }}
         run: |
           set -- --release \
             --target-platform android-arm,android-arm64,android-x64 \
@@ -296,12 +331,15 @@ jobs:
           (cd dist && sha256sum -- * > SHA256SUMS)
           cat dist/SHA256SUMS
 
+      # A beta build holds the default relay's key: none of the three steps
+      # below that publish or keep it run for one.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: github.event.repository.visibility == 'public'
+        if: github.event.repository.visibility == 'public' && inputs.beta != true
         with:
           subject-path: dist/easynotes-*
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.beta != true
         with:
           name: easynotes-${{ steps.version.outputs.name }}
           path: dist/
@@ -314,7 +352,7 @@ jobs:
       # The notes are the store changelog for this versionCode, the same file
       # F-Droid reads, so the two cannot say different things.
       - name: Draft the GitHub release
-        if: inputs.test_release != true
+        if: inputs.test_release != true && inputs.beta != true
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION_NAME: ${{ steps.version.outputs.name }}
@@ -361,7 +399,7 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.EASYNOTES_PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: eu.fraisl.easynotes
           releaseFiles: dist/easynotes-${{ steps.version.outputs.name }}.aab
-          releaseName: ${{ steps.version.outputs.name }}
+          releaseName: ${{ steps.version.outputs.name }}${{ inputs.beta && ' beta (default relay, never promote)' || '' }}
           track: internal
           status: completed
           whatsNewDirectory: ${{ runner.temp }}/whatsnew

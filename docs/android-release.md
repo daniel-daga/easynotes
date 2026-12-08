@@ -91,7 +91,11 @@ with nothing to type:
 
 Both empty keeps the ordinary first run. The release and TestFlight workflows
 pass the repository variable `EASYNOTES_DEFAULT_RELAY` and the repository
-secret `EASYNOTES_DEFAULT_ACCESS_KEY`. A key baked into a build can be
+secret `EASYNOTES_DEFAULT_ACCESS_KEY` only when dispatched with `beta`; an
+ordinary release never contains them. A beta run of `release.yml` needs a
+version tag of its own, goes to Play's internal track only, and publishes
+nothing else (no draft release, no artifact, no attestation). Never promote
+it past internal testing. A key baked into a build can be
 extracted from it and is shared by every install, so rotating it is the only
 revocation: use a dedicated key, never the operator's own, and do not give the
 build to anyone you would not give the key. The rules and the rotation steps
