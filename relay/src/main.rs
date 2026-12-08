@@ -21,6 +21,11 @@
 //!   together before the relay refuses to start new notes (appends to existing
 //!   ones still go). A whole number of bytes, or `off`. Unset means
 //!   [`easynotes_relay::app::DEFAULT_CEILING`], 16 GiB.
+//! * `RELAY_MAX_ORPHAN_TOMBSTONES` — how many tombstones the relay keeps for
+//!   topics purged with no owner and no registered key, a topic it never
+//!   stored among them ([ADR 0026](../../docs/decisions.md#adr-0026)). Past
+//!   it, such a purge is refused. A positive whole number, or `off`. Unset
+//!   means [`easynotes_relay::quota::DEFAULT_ORPHAN_TOMBSTONES`], a million.
 //! * `RELAY_MEDIA_DIR` — where attachment bytes live: a directory on a
 //!   persistent volume, backed up with the database. Unset keeps them in
 //!   memory when the log is in memory too, and turns attachments off when the
@@ -208,6 +213,29 @@ async fn main() -> anyhow::Result<()> {
             })?;
             config.storage.ceiling = Some(bytes);
             tracing::info!(bytes, "new notes stop at this much stored");
+        }
+    }
+    match std::env::var("RELAY_MAX_ORPHAN_TOMBSTONES")
+        .as_deref()
+        .map(str::trim)
+    {
+        Ok("") | Err(_) => {}
+        Ok("off") => {
+            tracing::warn!(
+                "RELAY_MAX_ORPHAN_TOMBSTONES=off: tombstones of topics nobody owned are kept without limit"
+            );
+            config.storage.orphan_tombstones = None;
+        }
+        Ok(raw) => {
+            // Zero would refuse every deletion of a note never uploaded or
+            // never compacted, which is most of them: say `off` or a number.
+            let cap: u64 = raw.parse().ok().filter(|&cap| cap > 0).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "RELAY_MAX_ORPHAN_TOMBSTONES must be a positive whole number, or off"
+                )
+            })?;
+            config.storage.orphan_tombstones = Some(cap);
+            tracing::info!(cap, "orphan tombstones stop at this many");
         }
     }
     match std::env::var("RELAY_ALLOWED_ORIGINS") {

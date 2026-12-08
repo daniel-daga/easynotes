@@ -1328,6 +1328,8 @@ impl RelayStore for Unreachable {
         _: &str,
         _: [u8; 32],
         _: [u8; easynotes_core::crypto::SIG_LEN],
+        _: bool,
+        _: &easynotes_relay::Limits,
     ) -> easynotes_relay::error::Result<Result<(), easynotes_relay::quota::Refusal>> {
         gone()
     }

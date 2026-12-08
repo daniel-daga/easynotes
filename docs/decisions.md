@@ -197,10 +197,13 @@ There is no owner approval step and no safety code.
 **Accepted, amended by ADR 0034.** A signed purge request names one topic. The
 relay deletes what the account owns and keeps a tombstone, so a deleted account
 does not come back through a stale client. ADR 0034 adds the record a guest
-leaves in notes they joined. A purge needs no device token, so a person whose
-access was taken away can still delete; but a tombstone for a topic the relay
-never stored is charged against the caller's write budget unless the request
-carries one.
+leaves in notes they joined. A purge of a topic with an owner or a registered
+compaction key needs no device token, so a person whose access was taken away
+can still delete what they shared or compacted. A topic with neither, including
+one the relay never stored, is purged only for a caller that may write: with a
+device token on a gated relay, and on an open one at a cost to the caller's
+write budget for a topic never stored. Such orphan tombstones are counted and
+capped by `RELAY_MAX_ORPHAN_TOMBSTONES`.
 
 <a id="adr-0027"></a>
 ## ADR 0027 — Attachments: descriptors in the note, sealed chunks beside it

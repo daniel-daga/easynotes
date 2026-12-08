@@ -88,9 +88,49 @@ impl Note {
 
 async fn purge(store: &Arc<dyn RelayStore>, topic: &str, request: &Request) -> Result<(), Refusal> {
     store
-        .purge(topic, request.key.0, request.signature)
+        .purge(
+            topic,
+            request.key.0,
+            request.signature,
+            true,
+            &Limits::default(),
+        )
         .await
         .unwrap()
+}
+
+/// [`purge`], with the caller's standing and the relay's limits spelled out.
+async fn purge_as(
+    store: &Arc<dyn RelayStore>,
+    topic: &str,
+    request: &Request,
+    may_write: bool,
+    limits: &Limits,
+) -> Result<(), Refusal> {
+    store
+        .purge(topic, request.key.0, request.signature, may_write, limits)
+        .await
+        .unwrap()
+}
+
+/// Register `note`'s compaction key with the relay, as a first compaction does.
+async fn compact_once(store: &Arc<dyn RelayStore>, note: &mut Note) {
+    let topic = note.topic();
+    store.append(&topic, &note.update()).await.unwrap();
+    let update = note.update();
+    let base = easynotes_core::compaction::Request::sign(note.id, &note.key, 1, update, None);
+    let proposal = Proposal {
+        covers: 1,
+        base: &base.base,
+        media: None,
+        key: base.key.0,
+        signature: base.signature,
+    };
+    store
+        .compact(&topic, &proposal, &MediaLimits::default(), 0)
+        .await
+        .unwrap()
+        .unwrap();
 }
 
 async fn is_gone(store: &Arc<dyn RelayStore>, topic: &str) -> bool {
@@ -180,6 +220,8 @@ async fn a_never_shared_note_is_purged_and_stays_gone() {
     }
 }
 
+/// Purged by a caller who may write here (the [`purge`] helper's), a topic the
+/// relay never stored is left gone: an offline device cannot upload it later.
 #[tokio::test]
 async fn a_topic_the_relay_never_saw_is_left_gone() {
     for (name, store) in stores().await {
@@ -193,6 +235,238 @@ async fn a_topic_the_relay_never_saw_is_left_gone() {
             .await
             .unwrap();
         assert_eq!(appended, Appended::Gone, "{name}");
+    }
+}
+
+/// A topic with no owner and no registered key has nobody's key to check, and
+/// its tombstone is permanent: only a caller that may write to the relay may
+/// leave one. A topic with an authority keeps it, token or not, and what is
+/// already gone stays idempotent.
+#[tokio::test]
+async fn a_topic_with_no_authority_is_purged_only_by_a_caller_who_may_write() {
+    for (name, store) in stores().await {
+        let limits = Limits::default();
+
+        // Never stored: refused, and no row is left behind for it.
+        let unseen = Note::new();
+        assert_eq!(
+            purge_as(
+                &store,
+                &unseen.topic(),
+                &unseen.by_compaction_key(),
+                false,
+                &limits
+            )
+            .await,
+            Err(Refusal::TokenRequired),
+            "{name}"
+        );
+        assert_eq!(
+            store.topic(&unseen.topic()).await.unwrap(),
+            Default::default(),
+            "{name}: a refused purge left a row"
+        );
+
+        // Stored, but never shared or compacted: refused too, and kept.
+        let mut plain = Note::new();
+        store.append(&plain.topic(), &plain.update()).await.unwrap();
+        let stranger = Request::sign(plain.id, &DeviceIdentity::generate());
+        assert_eq!(
+            purge_as(&store, &plain.topic(), &stranger, false, &limits).await,
+            Err(Refusal::TokenRequired),
+            "{name}"
+        );
+        assert!(!is_gone(&store, &plain.topic()).await, "{name}");
+
+        // A registered key is an authority of its own, with no token.
+        let mut compacted = Note::new();
+        compact_once(&store, &mut compacted).await;
+        assert_eq!(
+            purge_as(
+                &store,
+                &compacted.topic(),
+                &compacted.by_compaction_key(),
+                false,
+                &limits
+            )
+            .await,
+            Ok(()),
+            "{name}"
+        );
+        assert!(is_gone(&store, &compacted.topic()).await, "{name}");
+
+        // So is a shared note's owner.
+        let shared = Note::new();
+        let owner = DeviceIdentity::generate();
+        store
+            .append(&shared.topic(), &shared.package(&owner))
+            .await
+            .unwrap();
+        assert_eq!(
+            purge_as(
+                &store,
+                &shared.topic(),
+                &Request::sign(shared.id, &owner),
+                false,
+                &limits
+            )
+            .await,
+            Ok(()),
+            "{name}"
+        );
+
+        // With standing, the unseen topic goes and stays gone.
+        assert_eq!(
+            purge_as(
+                &store,
+                &unseen.topic(),
+                &unseen.by_compaction_key(),
+                true,
+                &limits
+            )
+            .await,
+            Ok(()),
+            "{name}"
+        );
+        assert!(is_gone(&store, &unseen.topic()).await, "{name}");
+        // And asking again needs nothing: it is already gone.
+        assert_eq!(
+            purge_as(
+                &store,
+                &unseen.topic(),
+                &stranger_for(&unseen),
+                false,
+                &limits
+            )
+            .await,
+            Ok(()),
+            "{name}"
+        );
+    }
+}
+
+fn stranger_for(note: &Note) -> Request {
+    Request::sign(note.id, &DeviceIdentity::generate())
+}
+
+/// Orphan tombstones, of topics purged with no owner and no registered key,
+/// are counted relay-wide and refused past the cap. A purge with an authority
+/// is not counted, and one of a topic already gone is not refused.
+#[tokio::test]
+async fn orphan_tombstones_stop_at_the_cap() {
+    for (name, store) in stores().await {
+        // Postgres shares its counter with every other test, which may move
+        // it between a read and a purge; the counter only rises, so a cap of
+        // what was just read always refuses, and one above it is retried.
+        let orphans = |store: Arc<dyn RelayStore>| async move {
+            store.usage().await.unwrap().orphan_tombstones
+        };
+        let first = Note::new();
+        let mut kept = None;
+        for _ in 0..20 {
+            let before = orphans(store.clone()).await;
+            let limits = Limits {
+                orphan_tombstones: Some(before + 1),
+                ..Limits::default()
+            };
+            match purge_as(
+                &store,
+                &first.topic(),
+                &first.by_compaction_key(),
+                true,
+                &limits,
+            )
+            .await
+            {
+                Ok(()) => {
+                    kept = Some(before);
+                    break;
+                }
+                Err(Refusal::TooManyTombstones) => continue,
+                Err(other) => panic!("{name}: {other:?}"),
+            }
+        }
+        let before = kept.unwrap_or_else(|| panic!("{name}: never under the cap"));
+        assert!(is_gone(&store, &first.topic()).await, "{name}");
+        assert!(orphans(store.clone()).await > before, "{name}: not counted");
+
+        let full = Limits {
+            orphan_tombstones: Some(orphans(store.clone()).await),
+            ..Limits::default()
+        };
+        // An unseen topic, and a stored one nobody owns: both refused, both
+        // left as they were.
+        let second = Note::new();
+        assert_eq!(
+            purge_as(
+                &store,
+                &second.topic(),
+                &second.by_compaction_key(),
+                true,
+                &full
+            )
+            .await,
+            Err(Refusal::TooManyTombstones),
+            "{name}"
+        );
+        assert_eq!(
+            store.topic(&second.topic()).await.unwrap(),
+            Default::default(),
+            "{name}: a refused purge left a row"
+        );
+        let mut plain = Note::new();
+        store.append(&plain.topic(), &plain.update()).await.unwrap();
+        assert_eq!(
+            purge_as(
+                &store,
+                &plain.topic(),
+                &plain.by_compaction_key(),
+                true,
+                &full
+            )
+            .await,
+            Err(Refusal::TooManyTombstones),
+            "{name}"
+        );
+        assert!(!is_gone(&store, &plain.topic()).await, "{name}");
+
+        // What is already gone is still gone, whatever the count.
+        assert_eq!(
+            purge_as(
+                &store,
+                &first.topic(),
+                &first.by_compaction_key(),
+                true,
+                &full
+            )
+            .await,
+            Ok(()),
+            "{name}"
+        );
+        // A topic with an authority leaves a tombstone that is not an
+        // orphan's, so the cap does not stop it.
+        let mut compacted = Note::new();
+        compact_once(&store, &mut compacted).await;
+        let at = orphans(store.clone()).await;
+        let full = Limits {
+            orphan_tombstones: Some(at),
+            ..Limits::default()
+        };
+        assert_eq!(
+            purge_as(
+                &store,
+                &compacted.topic(),
+                &compacted.by_compaction_key(),
+                false,
+                &full
+            )
+            .await,
+            Ok(()),
+            "{name}"
+        );
+        if name == "memory" {
+            assert_eq!(orphans(store.clone()).await, at, "{name}: counted");
+        }
     }
 }
 
@@ -292,6 +566,7 @@ async fn subscribers_are_told_and_later_ones_refused() {
 
     let refused = easynotes_core::sync::purge::purge(
         &relay.http_base(),
+        None,
         &[(note.id, note.by_compaction_key())],
     )
     .await
@@ -336,6 +611,7 @@ async fn a_refusal_names_the_topic_and_the_rest_still_go() {
 
     let refused = easynotes_core::sync::purge::purge(
         &relay.http_base(),
+        None,
         &[
             (shared.id, shared.by_compaction_key()),
             (plain.id, plain.by_compaction_key()),
@@ -417,4 +693,122 @@ async fn an_unseen_topic_costs_a_purge_without_a_token() {
             .status(),
         429
     );
+}
+
+/// On a relay that gates writes, a purge of a topic it never stored is a
+/// write like any other: refused without a device token, by name, and the
+/// rest of the request still goes. With a token, the topic is left gone, so a
+/// device that never uploaded it cannot bring it back.
+#[tokio::test]
+async fn a_gated_relay_purges_a_topic_it_never_saw_only_with_a_token() {
+    use easynotes_core::relay_access::{RelayAccess, RelayToken};
+    use easynotes_relay::{Access, RelayConfig};
+    let access = RelayAccess::random();
+    let store = MemoryStore::new();
+    let log: Arc<dyn RelayStore> = Arc::new(store.clone());
+    let relay = Relay::serve_with(
+        Arc::new(store),
+        "127.0.0.1:0".parse().unwrap(),
+        RelayConfig {
+            access: Access::Keys(vec![access.clone()]),
+            ..RelayConfig::default()
+        },
+    )
+    .await
+    .unwrap();
+    let http = relay.http_base();
+
+    // A list someone shared goes on its owner's key alone: a person whose
+    // access was taken away can still delete it.
+    let shared = Note::new();
+    let owner = DeviceIdentity::generate();
+    log.append(&shared.topic(), &shared.package(&owner))
+        .await
+        .unwrap();
+    let mut unseen = Note::new();
+    let refused = easynotes_core::sync::purge::purge(
+        &http,
+        None,
+        &[
+            (unseen.id, unseen.by_compaction_key()),
+            (shared.id, Request::sign(shared.id, &owner)),
+        ],
+    )
+    .await
+    .unwrap();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(refused[0].0, unseen.id);
+    assert!(refused[0].1.contains("token"), "{}", refused[0].1);
+    assert!(is_gone(&log, &shared.topic()).await);
+    assert!(!log.topic(&unseen.topic()).await.unwrap().gone);
+
+    // A token from the relay's key, as the app gets before purging.
+    let device = DeviceIdentity::generate();
+    let token = easynotes_core::sync::authenticate(&http, Some(&RelayToken::from(access)), &device)
+        .await
+        .unwrap();
+    let refused = easynotes_core::sync::purge::purge(
+        &http,
+        Some(&token),
+        &[(unseen.id, unseen.by_compaction_key())],
+    )
+    .await
+    .unwrap();
+    assert!(refused.is_empty(), "{refused:?}");
+    assert!(is_gone(&log, &unseen.topic()).await);
+    assert_eq!(
+        log.append_within(&unseen.topic(), &unseen.update(), &Limits::default())
+            .await
+            .unwrap(),
+        Appended::Gone
+    );
+
+    // A token that does not verify is no token.
+    let other = Note::new();
+    let refused = easynotes_core::sync::purge::purge(
+        &http,
+        Some("not-a-token"),
+        &[(other.id, other.by_compaction_key())],
+    )
+    .await
+    .unwrap();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+}
+
+/// The cap holds through the endpoint too, on an open relay where anyone may
+/// purge: past it, the topic is refused by name rather than written.
+#[tokio::test]
+async fn an_open_relay_refuses_orphan_tombstones_past_the_cap() {
+    use easynotes_relay::RelayConfig;
+    let store = MemoryStore::new();
+    let log: Arc<dyn RelayStore> = Arc::new(store.clone());
+    let relay = Relay::serve_with(
+        Arc::new(store),
+        "127.0.0.1:0".parse().unwrap(),
+        RelayConfig {
+            storage: Limits {
+                orphan_tombstones: Some(1),
+                ..Limits::default()
+            },
+            ..RelayConfig::default()
+        },
+    )
+    .await
+    .unwrap();
+    let (first, second) = (Note::new(), Note::new());
+    let refused = easynotes_core::sync::purge::purge(
+        &relay.http_base(),
+        None,
+        &[
+            (first.id, first.by_compaction_key()),
+            (second.id, second.by_compaction_key()),
+        ],
+    )
+    .await
+    .unwrap();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(refused[0].0, second.id);
+    assert!(is_gone(&log, &first.topic()).await);
+    assert!(!log.topic(&second.topic()).await.unwrap().gone);
+    assert_eq!(log.usage().await.unwrap().orphan_tombstones, 1);
 }

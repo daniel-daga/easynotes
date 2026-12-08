@@ -40,7 +40,19 @@ pub struct Limits {
     /// new notes (`relay_full`). Appends to notes it already has still go:
     /// a flood harms people creating notes, not people using them.
     pub ceiling: Option<u64>,
+    /// How many tombstones the relay keeps for topics that had no owner and
+    /// no registered compaction key when they were purged
+    /// ([ADR 0026](../../docs/decisions.md#adr-0026)). Past it, such a purge
+    /// is refused rather than written: a tombstone holds no bytes, so no
+    /// ceiling above would ever stop them. `None` keeps every one.
+    pub orphan_tombstones: Option<u64>,
 }
+
+/// [`Limits::orphan_tombstones`] unless a deployment says otherwise. A
+/// tombstone row is a few hundred bytes with its index, so this is a few
+/// hundred MiB at most, and far more than the notes of every account a
+/// household relay will ever delete.
+pub const DEFAULT_ORPHAN_TOMBSTONES: u64 = 1_000_000;
 
 impl Default for Limits {
     fn default() -> Self {
@@ -49,6 +61,7 @@ impl Default for Limits {
             crowded_envelopes: 1024,
             crowded_bytes: 4 << 20,
             ceiling: None,
+            orphan_tombstones: Some(DEFAULT_ORPHAN_TOMBSTONES),
         }
     }
 }
@@ -96,6 +109,14 @@ impl Topic {
     /// Who may compact now.
     pub fn authority(&self) -> Option<[u8; 32]> {
         self.current.map(|c| c.compaction).or(self.registered)
+    }
+
+    /// Whether purging this topic would leave an orphan tombstone: one for a
+    /// topic with no owner and no registered key, which only a caller the
+    /// relay lets write may ask for, and which [`Limits::orphan_tombstones`]
+    /// caps. A topic the relay has never stored is one.
+    pub fn orphan(&self) -> bool {
+        !self.gone && self.owner.is_none() && self.registered.is_none()
     }
 }
 
@@ -214,6 +235,12 @@ pub enum Refusal {
     NotABase,
     /// The topic was purged.
     Gone,
+    /// A purge of a topic with no owner and no registered key, from a caller
+    /// with no device token, on a relay that gates writes.
+    TokenRequired,
+    /// A purge that would leave an orphan tombstone past
+    /// [`Limits::orphan_tombstones`].
+    TooManyTombstones,
 }
 
 impl Refusal {
@@ -224,6 +251,10 @@ impl Refusal {
             Refusal::Stale => "stale",
             Refusal::NotABase => "not a base for this note",
             Refusal::Gone => crate::protocol::GONE,
+            Refusal::TokenRequired => {
+                "this topic has no owner on the relay; purging it needs a device token"
+            }
+            Refusal::TooManyTombstones => "the relay holds as many deleted topics as it may",
         }
     }
 }
@@ -267,15 +298,19 @@ pub fn authorise(topic: &Topic, note: &str, proposal: &Proposal<'_>) -> Result<b
 /// The authority is the one compaction already has, except that a shared
 /// note's owner key outranks the compaction key its package names: every guest
 /// holds the note key and so the compaction key, and a guest must not be able
-/// to delete the owner's list for everyone. A topic with neither is trusted on
-/// first use, as an unshared topic's compaction is. Purging what is already
-/// gone is not checked at all: it succeeds, so an interrupted deletion can be
-/// run again.
+/// to delete the owner's list for everyone. A topic with neither, which
+/// includes one the relay has never stored, is trusted on first use, as an
+/// unshared topic's compaction is, but only by a caller that may write here
+/// (`may_write`: one holding a device token, or anyone on an open relay): its
+/// tombstone is permanent and nobody's key is checked for it. Purging what is
+/// already gone is not checked at all: it succeeds, so an interrupted deletion
+/// can be run again.
 pub fn authorise_purge(
     topic: &Topic,
     note: &str,
     key: [u8; 32],
     signature: [u8; SIG_LEN],
+    may_write: bool,
 ) -> Result<(), Refusal> {
     if topic.gone {
         return Ok(());
@@ -284,7 +319,8 @@ pub fn authorise_purge(
     let allowed = match (topic.owner, topic.registered) {
         (Some(owner), _) => key == owner,
         (None, Some(registered)) => key == registered,
-        (None, None) => true,
+        (None, None) if may_write => true,
+        (None, None) => return Err(Refusal::TokenRequired),
     };
     if !allowed {
         return Err(Refusal::Unauthorised);
@@ -355,12 +391,12 @@ mod tests {
         };
         let guest = purge::Request::sign(note, &easynotes_core::compaction::identity(note, &key));
         assert_eq!(
-            authorise_purge(&topic, &note.encode(), guest.key.0, guest.signature),
+            authorise_purge(&topic, &note.encode(), guest.key.0, guest.signature, true),
             Err(Refusal::Unauthorised)
         );
         let owner = purge::Request::sign(note, &owner);
         assert_eq!(
-            authorise_purge(&topic, &note.encode(), owner.key.0, owner.signature),
+            authorise_purge(&topic, &note.encode(), owner.key.0, owner.signature, false),
             Ok(())
         );
     }
