@@ -35,7 +35,9 @@ For a persistent relay:
 
 The root [Dockerfile](../Dockerfile) builds a non-root relay image. For a
 complete container, reverse-proxy and backup example, use the
-[Synology deployment guide](../deploy/synology/README.md). Its
+[Synology deployment guide](../deploy/synology/README.md), or the
+[VPS deployment guide](../deploy/vps/README.md) for a Linux server with Caddy
+in front. Its
 [Compose file](../compose.synology.yaml) and [`.env.example`](../.env.example)
 include deployment-specific settings; the standalone binary reads environment
 variables, not `.env` files automatically.

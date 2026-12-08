@@ -1,0 +1,117 @@
+# The relay on a small Linux server: Postgres, the relay, and Caddy in front for
+# HTTPS. See deploy/vps/README.md. Run from this directory, so Compose reads
+# deploy/vps/.env.
+#
+# Only Caddy publishes ports. The relay listens on the Compose network alone, and
+# its admin listener on the relay container's own loopback.
+#
+# Run exactly one of this stack per relay: account transfers pair in process
+# memory, so a second relay instance would break them.
+name: easynotes
+
+# One network with a known subnet, so that the relay can be told which peer is
+# Caddy. RELAY_TRUSTED_PROXIES below lets the relay read the real client from the
+# X-Forwarded-For header Caddy sets, instead of rate-limiting every device as
+# one. Nothing outside the server connects from this range.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${RELAY_NETWORK:-172.30.87.0/24}
+
+services:
+  db:
+    container_name: easynotes-db
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: easynotes
+      POSTGRES_USER: easynotes
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U easynotes -d easynotes"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  relay:
+    container_name: easynotes-relay
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    # Up, and its database answering. The runtime image has no curl, so the
+    # binary asks itself.
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/easynotes-relay", "check"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    # Room for RELAY_DRAIN_SECONDS (8 by default) before Docker kills it.
+    stop_grace_period: 15s
+    environment:
+      RELAY_ADDR: 0.0.0.0:8080
+      DATABASE_URL: postgres://easynotes:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/easynotes
+      # Native apps send no origin; the relay's own origin is the safe value
+      # unless a browser app is served from somewhere else.
+      RELAY_ALLOWED_ORIGINS: ${RELAY_ALLOWED_ORIGINS:-https://${RELAY_DOMAIN:?Set RELAY_DOMAIN in .env}}
+      RELAY_TOKEN_SIGNING_KEY: ${RELAY_TOKEN_SIGNING_KEY:?Set RELAY_TOKEN_SIGNING_KEY in .env}
+      # Required: a relay reachable from the Internet is never open by accident.
+      RELAY_ACCESS_KEYS: ${RELAY_ACCESS_KEYS:?Set RELAY_ACCESS_KEYS in .env}
+      # Per-device tokens (ADR 0038) and the admin listener that mints them. The
+      # listener is on the relay container's loopback: only
+      # `docker compose exec relay easynotes-relay token ...` reaches it.
+      RELAY_TOKENS: ${RELAY_TOKENS:-}
+      RELAY_ADMIN_ADDR: ${RELAY_ADMIN_ADDR:-}
+      RELAY_ADMIN_SECRET: ${RELAY_ADMIN_SECRET:-}
+      RELAY_WRITE_BURST: ${RELAY_WRITE_BURST:-}
+      RELAY_WRITE_PER_HOUR: ${RELAY_WRITE_PER_HOUR:-}
+      RELAY_STORAGE_CEILING: ${RELAY_STORAGE_CEILING:-}
+      RELAY_MEDIA_DIR: /var/lib/easynotes-media
+      RELAY_MEDIA_PER_NOTE: ${RELAY_MEDIA_PER_NOTE:-}
+      RELAY_MEDIA_CEILING: ${RELAY_MEDIA_CEILING:-}
+      RELAY_MEDIA_STAGING_CEILING: ${RELAY_MEDIA_STAGING_CEILING:-}
+      RELAY_TRUSTED_PROXIES: ${RELAY_NETWORK:-172.30.87.0/24}
+      # Prometheus metrics on a port Caddy does not serve; published on the
+      # server's loopback only, below.
+      RELAY_METRICS_ADDR: 0.0.0.0:9090
+      RUST_LOG: easynotes_relay=info
+    volumes:
+      # Attachment bytes (ADR 0027): a host directory, so backup.sh can archive
+      # it. Must be writable by uid 10001; see README.md.
+      - /srv/easynotes/media:/var/lib/easynotes-media
+    expose:
+      - "8080"
+    ports:
+      - "127.0.0.1:${RELAY_METRICS_PORT:-19090}:9090"
+
+  caddy:
+    container_name: easynotes-caddy
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    depends_on:
+      - relay
+    environment:
+      RELAY_DOMAIN: ${RELAY_DOMAIN:?Set RELAY_DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates and the ACME account. Losing it means a new certificate,
+      # and Let's Encrypt rate-limits how often a hostname may get one.
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  postgres:
+  caddy_data:
+  caddy_config:
