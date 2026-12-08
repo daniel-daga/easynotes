@@ -6,6 +6,8 @@ import 'dart:math';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'default_relay.dart';
+
 class RelayProfile {
   const RelayProfile({required this.id, required this.url, this.access});
 
@@ -34,8 +36,14 @@ class RelayProfile {
 }
 
 class RelayProfiles {
-  RelayProfiles({FlutterSecureStorage? storage})
+  RelayProfiles({FlutterSecureStorage? storage, this.defaultRelay})
     : _storage = storage ?? const FlutterSecureStorage();
+
+  /// The relay this build comes with, if any. Its key is not saved with a
+  /// profile: a profile on that relay with no key of its own uses whatever
+  /// key the running build has, so rotating the key and shipping a new build
+  /// carries every install over without anyone entering anything.
+  final DefaultRelay? defaultRelay;
 
   static const _key = 'easynotes.relay-profiles';
   static const _onboardingKey = 'easynotes.onboarding';
@@ -96,7 +104,9 @@ class RelayProfiles {
           RelayProfile(
             id: item['id'] as String,
             url: item['url'] as String?,
-            access: await _storage.read(key: _accessKey(item['id'] as String)),
+            access:
+                await _storage.read(key: _accessKey(item['id'] as String)) ??
+                _builtInAccess(item['url'] as String?),
           ),
       ];
       _selectedId = json['selected'] as String?;
@@ -156,11 +166,7 @@ class RelayProfiles {
     if (access != null && key == null) {
       throw const FormatException('That is not an access key or device token.');
     }
-    if (key == null) {
-      await _storage.delete(key: _accessKey(profile.id));
-    } else {
-      await _storage.write(key: _accessKey(profile.id), value: key);
-    }
+    await _keepAccess(profile.id, profile.url, key);
     final updated = profile.withAccess(key);
     _profiles = [
       for (final p in _profiles)
@@ -225,11 +231,7 @@ class RelayProfiles {
     }
     // Save the key first without mutating the in-memory profile list. If
     // settings refuse the move, both the live and stored selection stay local.
-    if (key != null) {
-      await _storage.write(key: _accessKey(local.id), value: key);
-    } else {
-      await _storage.delete(key: _accessKey(local.id));
-    }
+    await _keepAccess(local.id, url, key);
     final target = RelayProfile(id: local.id, url: url, access: key);
     await _write([
       for (final profile in _profiles)
@@ -240,6 +242,23 @@ class RelayProfiles {
   }
 
   Future<void> _save() => _write(_profiles, _selectedId!);
+
+  /// The build's own key for a profile on its relay, or null.
+  String? _builtInAccess(String? url) {
+    final builtIn = defaultRelay;
+    return builtIn != null && url == builtIn.url ? builtIn.access : null;
+  }
+
+  /// Save [key] as the key of profile [id] on [url], or forget it when null.
+  /// The build's own key for its own relay is not saved, only remembered by
+  /// the build ([defaultRelay]).
+  Future<void> _keepAccess(String id, String? url, String? key) async {
+    if (key == null || (key == _builtInAccess(url) && url != null)) {
+      await _storage.delete(key: _accessKey(id));
+    } else {
+      await _storage.write(key: _accessKey(id), value: key);
+    }
+  }
 
   Future<void> _write(List<RelayProfile> profiles, String selected) async {
     final value = jsonEncode({

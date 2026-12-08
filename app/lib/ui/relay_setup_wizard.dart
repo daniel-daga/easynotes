@@ -9,6 +9,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../core/default_relay.dart';
 import '../core/relay_profiles.dart';
 import '../core/relay_session.dart'
     show SyncNotStartedAfterMove, SyncSetupCancelled;
@@ -48,12 +49,17 @@ class RelaySetupWizard extends StatefulWidget {
     this.profile,
     this.profiles = const [],
     this.hasLocalNotes = false,
+    this.preset,
     bool? servedOverHttps,
     bool? mobileRelease,
   }) : assert(
          mode != RelaySetupMode.accessKey ||
              (onSetAccess != null && profile?.url != null),
          'changing a key needs a relay and somewhere to keep the key',
+       ),
+       assert(
+         preset == null || mode == RelaySetupMode.connect,
+         'a preconfigured relay is only ever a first connection',
        ),
        servedOverHttps = servedOverHttps ?? platformServedOverHttps,
        mobileRelease = mobileRelease ?? platformMobileRelease;
@@ -94,6 +100,11 @@ class RelaySetupWizard extends StatefulWidget {
   /// A released phone app cannot reach a relay without TLS either.
   final bool mobileRelease;
 
+  /// The relay this build comes with, when the person chose it. Its address
+  /// and key are already known, so the wizard starts at the handshake: no
+  /// address field, no key field, and neither is ever shown.
+  final DefaultRelay? preset;
+
   @override
   State<RelaySetupWizard> createState() => _RelaySetupWizardState();
 }
@@ -103,10 +114,12 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
   final _url = TextEditingController();
   final _access = TextEditingController();
 
-  late _Step _step = switch (widget.mode) {
-    RelaySetupMode.accessKey => _Step.access,
-    _ => _Step.url,
-  };
+  late _Step _step = widget.preset != null
+      ? _Step.verify
+      : switch (widget.mode) {
+          RelaySetupMode.accessKey => _Step.access,
+          _ => _Step.url,
+        };
 
   /// The address as read at step one, and the key as read at step two. Both
   /// survive a failed verification so a retry does not start over.
@@ -124,7 +137,24 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
       _canonical = widget.profile?.url;
       _accessKey = widget.profile?.access;
     }
+    final preset = widget.preset;
+    if (preset != null) {
+      // Straight to the handshake, which starts once the first frame is up:
+      // there is nothing to fill in.
+      _canonical = preset.url;
+      _accessKey = preset.access;
+      _busy = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _busy = false;
+        _verify();
+      });
+    }
   }
+
+  /// Whether this is the preconfigured relay, whose address and key are not
+  /// the person's to see or change here.
+  bool get _preset => widget.preset != null;
 
   @override
   void dispose() {
@@ -141,14 +171,19 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
           ? 'Switch sync server'
           : 'Sync server address',
     _Step.access => 'Sync server access key',
-    _Step.verify => _changingKey ? 'Checking access key' : 'Connecting',
+    _Step.verify =>
+      _changingKey
+          ? 'Checking access key'
+          : _preset
+          ? 'Turning on sync'
+          : 'Connecting',
     _Step.move => 'Your notes',
   };
 
   /// The host of the address being connected to: what a person recognises.
   String? get _host {
     final url = _canonical;
-    if (url == null) return null;
+    if (url == null || _preset) return null;
     final host = Uri.tryParse(url)?.host;
     return host == null || host.isEmpty ? url : host;
   }
@@ -294,8 +329,14 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
     } on SyncSetupCancelled {
       // The person backed out of the account step before an account existed.
       // Nothing was committed, so this is a choice rather than a failure:
-      // return to the address they can change or leave.
+      // return to the address they can change or leave. A preconfigured
+      // relay has no address to return to, so it returns to the choice that
+      // opened it.
       if (!mounted) return;
+      if (_preset) {
+        Navigator.of(context).pop(false);
+        return;
+      }
       setState(() {
         _busy = false;
         _step = _Step.url;
@@ -331,11 +372,21 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
   }
 
   /// Where "go back and try again" goes: the step whose answer was wrong.
-  _Step get _retryStep => _changingKey ? _Step.access : _Step.url;
+  _Step get _retryStep => _changingKey
+      ? _Step.access
+      : _preset
+      ? _Step.verify
+      : _Step.url;
 
   /// Back one step, or out of the setup from the first.
   void _back() {
     if (_busy) return;
+    if (_preset) {
+      // Every step of a preconfigured setup is before the commit, and there
+      // is no address step to go back to.
+      Navigator.of(context).pop(false);
+      return;
+    }
     switch (_step) {
       case _Step.verify:
         setState(() {
@@ -359,14 +410,14 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: _step == _Step.url && !_busy,
+    canPop: (_step == _Step.url || _preset) && !_busy,
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop) _back();
     },
     child: Scaffold(
       appBar: AppBar(
         title: Text(_title),
-        leading: _step == _Step.url
+        leading: _step == _Step.url && !_preset
             ? const BackButton()
             : IconButton(
                 icon: const Icon(Icons.arrow_back),
@@ -544,14 +595,18 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
               const CircularProgressIndicator(),
               const SizedBox(height: 24),
               Text(
-                'Checking ${_canonical ?? ''}…',
+                _preset
+                    ? 'Checking the sync server…'
+                    : 'Checking ${_canonical ?? ''}…',
                 key: const Key('relay-setup-checking'),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 8),
-              const Text(
-                'This confirms the server is reachable and accepts your access '
-                'key.',
+              Text(
+                _preset
+                    ? 'This confirms the sync server is reachable.'
+                    : 'This confirms the server is reachable and accepts your '
+                          'access key.',
                 textAlign: TextAlign.center,
               ),
             ],
@@ -576,7 +631,7 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
         ),
         const SizedBox(height: 12),
         Text(
-          '${_canonical ?? ''}\n$_error',
+          _preset ? '$_error' : '${_canonical ?? ''}\n$_error',
           key: const Key('relay-setup-error'),
           textAlign: TextAlign.center,
         ),
@@ -590,11 +645,13 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
         else ...[
           FilledButton(
             key: const Key('relay-setup-retry'),
-            onPressed: () => setState(() {
-              _step = _retryStep;
-              _error = null;
-            }),
-            child: const Text('Go back and try again'),
+            onPressed: _preset
+                ? _verify
+                : () => setState(() {
+                    _step = _retryStep;
+                    _error = null;
+                  }),
+            child: Text(_preset ? 'Try again' : 'Go back and try again'),
           ),
           const SizedBox(height: 8),
           OutlinedButton(

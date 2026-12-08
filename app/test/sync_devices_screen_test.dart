@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'support/fake_note_library.dart';
+import 'package:easynotes/core/default_relay.dart';
 import 'package:easynotes/core/invites.dart';
 import 'package:easynotes/core/relay_profiles.dart';
 import 'package:easynotes/core/sync_status.dart';
@@ -26,6 +27,7 @@ void main() {
     RelayProfile profile = relay,
     List<RelayProfile> profiles = const [local, relay],
     Future<void> Function(String?)? onSetAccess,
+    DefaultRelay? defaultRelay,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -35,10 +37,90 @@ void main() {
           profiles: profiles,
           onSetAccess: onSetAccess,
           onSwitchRelay: (url, {access}) async {},
+          defaultRelay: defaultRelay,
         ),
       ),
     );
   }
+
+  group('a build that comes with a sync server', () {
+    late DefaultRelay builtIn;
+    setUp(() {
+      builtIn = DefaultRelay.parse(
+        relay: 'https://sync.example.com',
+        access: key,
+      )!;
+    });
+
+    testWidgets('setting sync up later starts at the built-in server', (
+      tester,
+    ) async {
+      final library = FakeNoteLibrary();
+      await pump(tester, library, profile: local, defaultRelay: builtIn);
+
+      await tester.tap(find.byKey(const Key('sync-setup-step')));
+      await tester.pumpAndSettle();
+      expect(
+        library.calls,
+        contains('verifyRelay(https://sync.example.com, $key)'),
+      );
+      expect(find.byKey(const Key('relay-setup-url')), findsNothing);
+      expect(find.textContaining(key), findsNothing);
+    });
+
+    testWidgets('your own server is still one tap away', (tester) async {
+      final library = FakeNoteLibrary();
+      await pump(tester, library, profile: local, defaultRelay: builtIn);
+
+      await tester.tap(find.byKey(const Key('sync-own-server')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('relay-setup-url')), findsOneWidget);
+      expect(library.calls, isNot(contains(startsWith('verifyRelay('))));
+    });
+
+    testWidgets('the built-in key is never offered as a server link', (
+      tester,
+    ) async {
+      final library = FakeNoteLibrary()..setUpSharing();
+      final profile = RelayProfile(
+        id: 'beta',
+        url: 'https://sync.example.com',
+        access: key,
+      );
+      await pump(
+        tester,
+        library,
+        profile: profile,
+        profiles: [profile],
+        defaultRelay: builtIn,
+      );
+
+      expect(find.byKey(const Key('relay-access-change')), findsOneWidget);
+      expect(find.byKey(const Key('relay-link-copy')), findsNothing);
+      expect(find.textContaining(key), findsNothing);
+    });
+
+    testWidgets('a key of your own can still be shared as before', (
+      tester,
+    ) async {
+      final library = FakeNoteLibrary()..setUpSharing();
+      final own = base64Url.encode(List<int>.filled(32, 8)).replaceAll('=', '');
+      final profile = RelayProfile(
+        id: 'mine',
+        url: 'https://relay.example',
+        access: own,
+      );
+      await pump(
+        tester,
+        library,
+        profile: profile,
+        profiles: [profile],
+        defaultRelay: builtIn,
+      );
+
+      expect(find.byKey(const Key('relay-link-copy')), findsOneWidget);
+    });
+  });
 
   testWidgets('a server without an account is one unfinished setup', (
     tester,

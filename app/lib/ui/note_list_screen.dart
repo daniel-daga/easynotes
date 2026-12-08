@@ -23,6 +23,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/attachments.dart';
+import '../core/default_relay.dart';
 import '../core/keep_import.dart';
 import '../core/keep_import_apply.dart';
 import '../core/note_core.dart';
@@ -140,6 +141,7 @@ class NoteListScreen extends StatefulWidget {
     this.onInviteHandled,
     this.initialSharedText,
     this.sharedTexts,
+    this.defaultRelay,
   }) : profiles = profiles ?? RelayProfiles();
 
   final NoteLibrary library;
@@ -171,6 +173,10 @@ class NoteListScreen extends StatefulWidget {
   /// launch, and then whenever the app is sent more while it runs.
   final SharedText? initialSharedText;
   final Stream<SharedText>? sharedTexts;
+
+  /// The sync server this build comes with, if any. Its key stays out of
+  /// every invite and server link made here: each install already has it.
+  final DefaultRelay? defaultRelay;
 
   // Standalone screen tests do not need profile management.
   static Future<void> _ignoreRelaySwitch(String? _, {String? access}) async {}
@@ -481,7 +487,7 @@ class _NoteListScreenState extends State<NoteListScreen> {
           autofocusBody: autofocusBody,
           seedBlankItem: seedBlankItem,
           relayUrl: widget.profile.url,
-          relayAccess: widget.profile.access,
+          relayAccess: _shareableAccess,
           onLabels: () async {
             final note = widget.library.notes
                 .where((note) => note.id == id)
@@ -761,8 +767,17 @@ class _NoteListScreenState extends State<NoteListScreen> {
     invites: widget.library,
     noteId: noteId,
     relayUrl: widget.profile.url,
-    relayAccess: widget.profile.access,
+    relayAccess: _shareableAccess,
   );
+
+  /// The key an invite from this profile may carry: none for the key this
+  /// build comes with, the profile's own otherwise.
+  String? get _shareableAccess {
+    final builtIn = widget.defaultRelay;
+    return builtIn == null
+        ? widget.profile.access
+        : builtIn.shareableAccess(widget.profile);
+  }
 
   /// A request that was waiting in the background was let in.
   ///
@@ -805,6 +820,7 @@ class _NoteListScreenState extends State<NoteListScreen> {
           onMoveLocalToRelay: widget.onMoveLocalToRelay,
           onSetAccess: widget.onSetAccess,
           onSwitchRelay: widget.onSwitchRelay,
+          defaultRelay: widget.defaultRelay,
         ),
       ),
     );

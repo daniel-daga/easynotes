@@ -8,6 +8,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
+import '../core/default_relay.dart';
 import '../core/note_library.dart';
 import '../core/relay_profiles.dart';
 import '../core/sync_status.dart';
@@ -31,10 +32,16 @@ class SyncDevicesScreen extends StatefulWidget {
     this.onMoveLocalToRelay,
     this.onSetAccess,
     this.onSwitchRelay = _ignoreRelaySwitch,
+    this.defaultRelay,
   });
 
   final NoteLibrary library;
   final RelayProfile profile;
+
+  /// The sync server this build comes with, if any. Setting sync up offers it
+  /// first, with the person's own server still one tap away, and its key is
+  /// never offered as a server link.
+  final DefaultRelay? defaultRelay;
 
   /// Every profile this device knows, so that a first connection only offers
   /// to move notes to a server that does not already hold some.
@@ -125,8 +132,21 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
                             'server and an account, set up together.',
                   done: false,
                   enabled: true,
-                  onTap: _connected ? _createAccount : _connectServer,
+                  onTap: _connected
+                      ? _createAccount
+                      : widget.defaultRelay != null
+                      ? _turnOnSync
+                      : _connectServer,
                 ),
+                if (!_connected && widget.defaultRelay != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton(
+                      key: const Key('sync-own-server'),
+                      onPressed: _connectServer,
+                      child: const Text('Use your own sync server'),
+                    ),
+                  ),
                 if (!_hasAccount && widget.library is AccountTransfers) ...[
                   const SizedBox(height: 8),
                   ListTile(
@@ -174,7 +194,8 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
                   trailing: const Icon(Icons.chevron_right),
                   onTap: _changeAccess,
                 ),
-                if (_profile.relayLink != null)
+                if (_profile.relayLink != null &&
+                    !(widget.defaultRelay?.isProfile(_profile) ?? false))
                   ListTile(
                     key: const Key('relay-link-copy'),
                     contentPadding: EdgeInsets.zero,
@@ -271,6 +292,26 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
       MaterialPageRoute<bool>(
         builder: (_) => RelaySetupWizard(
           mode: RelaySetupMode.connect,
+          onSwitchRelay: widget.onSwitchRelay,
+          onVerifyRelay: widget.library.verifyRelay,
+          onMoveLocalToRelay: widget.onMoveLocalToRelay,
+          profile: _profile,
+          profiles: widget.profiles,
+          hasLocalNotes: widget.library.notes.isNotEmpty,
+        ),
+      ),
+    );
+    _leaveIfChanged(connected);
+  }
+
+  /// Sync on the server this build comes with: the same setup as any other,
+  /// with the address and key already known and never shown.
+  Future<void> _turnOnSync() async {
+    final connected = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => RelaySetupWizard(
+          mode: RelaySetupMode.connect,
+          preset: widget.defaultRelay,
           onSwitchRelay: widget.onSwitchRelay,
           onVerifyRelay: widget.library.verifyRelay,
           onMoveLocalToRelay: widget.onMoveLocalToRelay,

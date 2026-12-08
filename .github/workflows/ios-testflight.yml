@@ -9,8 +9,19 @@ name: iOS TestFlight
 # EASYNOTES_PRIVACY_URL and EASYNOTES_SUPPORT variables the Android release
 # workflow also uses (they are baked into the About screen). EASYNOTES_BILLING
 # is optional: the hosted build's billing service, empty for self-hosted.
+# EASYNOTES_DEFAULT_RELAY (variable) and EASYNOTES_DEFAULT_ACCESS_KEY (secret)
+# are read only when the `beta` input is set: a sync server the first run
+# offers ready to use, as in release.yml and docs/relay.md. Anyone with a beta
+# build can extract the key, so never submit a beta build for App Store review
+# or an external (public link) beta; an ordinary run never contains the key.
 on:
   workflow_dispatch:
+    inputs:
+      beta:
+        description: Tester build with the default relay baked in (internal TestFlight testers only, never App Store)
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -126,7 +137,15 @@ jobs:
           PRIVACY_URL: ${{ vars.EASYNOTES_PRIVACY_URL }}
           SUPPORT: ${{ vars.EASYNOTES_SUPPORT }}
           BILLING: ${{ vars.EASYNOTES_BILLING }}
+          # Empty unless this is a beta run, whatever the variable and secret hold.
+          DEFAULT_RELAY: ${{ inputs.beta && vars.EASYNOTES_DEFAULT_RELAY || '' }}
+          DEFAULT_ACCESS_KEY: ${{ inputs.beta && secrets.EASYNOTES_DEFAULT_ACCESS_KEY || '' }}
+          BETA: ${{ inputs.beta }}
         run: |
+          if [ "$BETA" = "true" ] && { [ -z "$DEFAULT_RELAY" ] || [ -z "$DEFAULT_ACCESS_KEY" ]; }; then
+            echo "::error::beta needs the EASYNOTES_DEFAULT_RELAY variable and the EASYNOTES_DEFAULT_ACCESS_KEY secret"
+            exit 1
+          fi
           # Start above the existing pubspec build number and make re-runs unique.
           build_number=$((1000 + GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT))
           echo "BUILD_NUMBER=$build_number" >> "$GITHUB_ENV"
@@ -138,7 +157,9 @@ jobs:
             --dart-define=EASYNOTES_VERSION="$version" \
             --dart-define=EASYNOTES_PRIVACY_URL="$PRIVACY_URL" \
             --dart-define=EASYNOTES_SUPPORT="$SUPPORT" \
-            --dart-define=EASYNOTES_BILLING="$BILLING"
+            --dart-define=EASYNOTES_BILLING="$BILLING" \
+            --dart-define=EASYNOTES_DEFAULT_RELAY="$DEFAULT_RELAY" \
+            --dart-define=EASYNOTES_DEFAULT_ACCESS_KEY="$DEFAULT_ACCESS_KEY"
 
       - name: Archive and export signed IPA
         working-directory: app/ios

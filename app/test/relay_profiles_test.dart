@@ -8,6 +8,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:easynotes/core/default_relay.dart';
 import 'package:easynotes/core/relay_profiles.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -461,6 +462,68 @@ void main() {
       final profiles = RelayProfiles();
       await profiles.load();
       expect(profiles.selected.id, 'local');
+    });
+  });
+
+  group('the key a preconfigured build comes with', () {
+    String keyOf(int byte) =>
+        base64Url.encode(List<int>.filled(32, byte)).replaceAll('=', '');
+    DefaultRelay builtIn(String key) =>
+        DefaultRelay.parse(relay: 'https://sync.example.com', access: key)!;
+
+    setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+    test('is used but not saved, so a new build carries a new key', () async {
+      final old = keyOf(4), rotated = keyOf(5);
+      final storage = const FlutterSecureStorage();
+      final profiles = RelayProfiles(defaultRelay: builtIn(old));
+      await profiles.load();
+      final moved = await profiles.moveLocalToRelay(
+        'https://sync.example.com',
+        access: old,
+      );
+      expect(moved.access, old);
+      expect(
+        await storage.read(key: 'easynotes.relay-access.${moved.id}'),
+        isNull,
+      );
+
+      final same = RelayProfiles(defaultRelay: builtIn(old));
+      await same.load();
+      expect(same.selected.access, old);
+
+      final updated = RelayProfiles(defaultRelay: builtIn(rotated));
+      await updated.load();
+      expect(updated.selected.id, moved.id);
+      expect(updated.selected.access, rotated);
+    });
+
+    test('a key of your own for that relay is saved and wins', () async {
+      final own = keyOf(6);
+      final profiles = RelayProfiles(defaultRelay: builtIn(keyOf(4)));
+      await profiles.load();
+      final moved = await profiles.moveLocalToRelay(
+        'https://sync.example.com',
+        access: own,
+      );
+      final again = RelayProfiles(defaultRelay: builtIn(keyOf(5)));
+      await again.load();
+      expect(again.profiles.singleWhere((p) => p.id == moved.id).access, own);
+    });
+
+    test('a build without one keeps saving keys as before', () async {
+      final key = keyOf(4);
+      final storage = const FlutterSecureStorage();
+      final profiles = RelayProfiles();
+      await profiles.load();
+      final moved = await profiles.moveLocalToRelay(
+        'https://sync.example.com',
+        access: key,
+      );
+      expect(
+        await storage.read(key: 'easynotes.relay-access.${moved.id}'),
+        key,
+      );
     });
   });
 }

@@ -14,6 +14,7 @@ import 'core/address_bar_stub.dart'
 import 'core/app_visibility.dart';
 import 'core/browser_store.dart';
 import 'core/deep_links.dart';
+import 'core/default_relay.dart';
 import 'core/invite_links.dart';
 import 'core/local_notifications.dart';
 import 'core/master_key.dart';
@@ -150,7 +151,7 @@ Future<void> _startUp() async {
       : null;
   // Read, so gone from the address: a reload must not make the note twice.
   if (kIsWeb) address_bar.dropQuery();
-  final profiles = RelayProfiles();
+  final profiles = RelayProfiles(defaultRelay: buildDefaultRelay);
   await profiles.load();
   if (profiles.shouldShowOnboarding &&
       (initialInvite != null || initialShare != null)) {
@@ -181,6 +182,7 @@ Future<void> _startUp() async {
       initialInviteLink: initialInvite,
       initialSharedText: initialShare,
       showOnboarding: profiles.shouldShowOnboarding,
+      defaultRelay: buildDefaultRelay,
     ),
   );
 }
@@ -342,12 +344,17 @@ class EasyNotesApp extends StatefulWidget {
     this.initialInviteLink,
     this.initialSharedText,
     this.showOnboarding = false,
+    this.defaultRelay,
   });
 
   final RelaySession session;
   final String? initialInviteLink;
   final SharedText? initialSharedText;
   final bool showOnboarding;
+
+  /// The sync server this build comes with ([buildDefaultRelay]), or null for
+  /// a build without one, which behaves as every self-hosted build does.
+  final DefaultRelay? defaultRelay;
 
   @override
   State<EasyNotesApp> createState() => _EasyNotesAppState();
@@ -462,7 +469,11 @@ class _EasyNotesAppState extends State<EasyNotesApp> {
         _setUpAccount(library, profile, joining: joining),
   );
 
-  Future<void> _setUpSync() async {
+  /// Sync on the server this build comes with: the same setup, starting at
+  /// the handshake because the address and key are already known.
+  Future<void> _turnOnDefaultSync() => _setUpSync(preset: widget.defaultRelay);
+
+  Future<void> _setUpSync({DefaultRelay? preset}) async {
     final profile = _session.profile;
     // A setup interrupted after its server was saved: finish the account on
     // the profile already selected, then start syncing. Asking for the server
@@ -498,6 +509,7 @@ class _EasyNotesAppState extends State<EasyNotesApp> {
           profile: _session.profile,
           profiles: _session.profiles.profiles,
           hasLocalNotes: _session.library.notes.isNotEmpty,
+          preset: preset,
         ),
       ),
     );
@@ -624,7 +636,11 @@ class _EasyNotesAppState extends State<EasyNotesApp> {
       // join request goes anywhere.
       await _connectNewServer(
         target,
-        access: relay.access,
+        // An invite from this build's own server carries no key: every
+        // install already has it.
+        access:
+            widget.defaultRelay?.accessFor(target, relay.access) ??
+            relay.access,
         moveNotes: false,
         joining: true,
       );
@@ -707,6 +723,9 @@ class _EasyNotesAppState extends State<EasyNotesApp> {
               serverUrl: _session.profile.url,
               onContinue: _finishOnboarding,
               onSetUpSync: _setUpSync,
+              onTurnOnSync: widget.defaultRelay == null
+                  ? null
+                  : _turnOnDefaultSync,
             )
           : _noteList(library),
     );
@@ -735,6 +754,7 @@ class _EasyNotesAppState extends State<EasyNotesApp> {
       onInviteHandled: _inviteHandled,
       initialSharedText: initialShare,
       sharedTexts: _hasNativeShares ? SharedTexts.incoming : null,
+      defaultRelay: widget.defaultRelay,
     );
   }
 }
