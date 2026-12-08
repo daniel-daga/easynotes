@@ -11,6 +11,10 @@ name: Release
 #             EASYNOTES_KEYSTORE_PASSWORD
 #             EASYNOTES_KEY_ALIAS
 #             EASYNOTES_KEY_PASSWORD
+#             EASYNOTES_PLAY_SERVICE_ACCOUNT_JSON   optional: a Google Play service
+#                                          account's JSON key, allowed to release
+#                                          to testing tracks; with it, a tagged
+#                                          build goes to Play's internal track
 #   variables EASYNOTES_CERT_SHA256        the signing certificate's SHA-256, as
 #                                          `apksigner verify --print-certs` prints it
 #             EASYNOTES_PRIVACY_URL        shown in the app (lib/ui/about_screen.dart)
@@ -294,8 +298,9 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      # A draft, never a published release: the store upload and the release
-      # notes are a person's decision, made after looking at the checks above.
+      # A draft, never a published release: the release notes and any track
+      # beyond internal testing are a person's decision, made after looking at
+      # the checks above.
       # The notes are the store changelog for this versionCode, the same file
       # F-Droid reads, so the two cannot say different things.
       - name: Draft the GitHub release
@@ -316,3 +321,37 @@ jobs:
           gh release create "$RELEASE_TAG" dist/* \
             --draft --verify-tag --title "EasyNotes $VERSION_NAME" \
             --notes-file "$RUNNER_TEMP/notes.md"
+
+      # Play's internal track reaches only the testers listed in the Play
+      # Console, so a tagged build goes there by itself; closed, open and
+      # production stay manual. Skipped, with a warning, when the service
+      # account secret is not set. The store changelog doubles as the
+      # testers' "what's new", as it does for the draft above.
+      - name: Check for the Play service account
+        id: play
+        if: inputs.test_release != true
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.EASYNOTES_PLAY_SERVICE_ACCOUNT_JSON }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::warning::EASYNOTES_PLAY_SERVICE_ACCOUNT_JSON is not set; the bundle was not uploaded to Play"
+            echo "upload=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/whatsnew"
+          cp "fastlane/metadata/android/en-US/changelogs/$VERSION_CODE.txt" \
+            "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
+          echo "upload=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload to Play's internal track
+        if: steps.play.outputs.upload == 'true'
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.EASYNOTES_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: eu.fraisl.easynotes
+          releaseFiles: dist/easynotes-${{ steps.version.outputs.name }}.aab
+          releaseName: ${{ steps.version.outputs.name }}
+          track: internal
+          status: completed
+          whatsNewDirectory: ${{ runner.temp }}/whatsnew

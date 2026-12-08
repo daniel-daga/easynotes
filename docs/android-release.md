@@ -160,9 +160,17 @@ unless the APK:
 
 It then writes `SHA256SUMS`, a Rust dependency and licence list, the Dart lock
 file and a build provenance attestation, and leaves a **draft** GitHub release.
-Publishing it, and uploading the bundle to Play's internal track, is a
-person's decision. The top of the workflow lists the secrets and variables it
-needs; it stops at its first step if any is missing.
+Publishing it is a person's decision. If the optional
+`EASYNOTES_PLAY_SERVICE_ACCOUNT_JSON` secret is set, the bundle also goes to
+Play's **internal** track, with this version's store changelog as the testers'
+"what's new"; without it the step is skipped with a warning. Internal testing
+reaches only the testers listed in the Play Console; promoting a build to
+closed, open or production testing stays manual. The service account needs
+**Release to testing tracks** for the app under Play Console → Users and
+permissions, and Play accepts API uploads only once one bundle has been
+uploaded by hand. A `test_release` run never uploads. The top of the workflow
+lists the secrets and variables it needs; it stops at its first step if a
+required one is missing.
 
 ## Validate before publishing
 
