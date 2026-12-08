@@ -81,8 +81,10 @@ their twelve words). Nobody types or pastes an address, a key or a relay link.
 
 - Set the repository variable `EASYNOTES_DEFAULT_RELAY` to
   `https://sync.example.com` and the repository secret
-  `EASYNOTES_DEFAULT_ACCESS_KEY` to the beta key, then build with the release
-  workflow and hand the build out through a closed testing track.
+  `EASYNOTES_DEFAULT_ACCESS_KEY` to the beta key, then dispatch the release
+  workflow with `beta` checked (and its own version tag). Only a beta run bakes
+  the two in; it goes to Play's internal track and publishes nothing else.
+  The TestFlight workflow has the same `beta` input, for internal testers only.
 - The beta key is an extra entry in `RELAY_ACCESS_KEYS`, separate from your
   operator key: `RELAY_ACCESS_KEYS=<operator key>,<beta key>`.
 - The beta key can be read out of the build, and every tester shares it, so
@@ -90,7 +92,8 @@ their twelve words). Nobody types or pastes an address, a key or a relay link.
   a new beta key in `.env`, restart the relay (`sudo ./update.sh`), update the
   repository secret and ship a new build. Testers on the old build stop
   syncing until they update; the app picks the new key up with the update.
-- Keep the beta key out of any build meant for a public store.
+- Keep the beta key out of any build meant for a public store: never promote a
+  beta build; a public release is an ordinary run, which leaves the key out.
 
 For your own devices, keep the operator key, or with `RELAY_TOKENS=on` mint a
 device token and connect with the relay link
