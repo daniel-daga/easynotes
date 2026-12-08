@@ -714,7 +714,7 @@ async fn purging_a_topic_takes_its_objects() {
         // Nobody registered a key for this topic, so any signer may purge it
         // (ADR 0026); the purge tests hold the rules themselves.
         let request = easynotes_core::purge::Request::sign(up.note, &DeviceIdentity::generate());
-        let refused = easynotes_core::sync::purge::purge(&up.base, &[(up.note, request)])
+        let refused = easynotes_core::sync::purge::purge(&up.base, None, &[(up.note, request)])
             .await
             .unwrap();
         assert!(refused.is_empty(), "{name}: {refused:?}");

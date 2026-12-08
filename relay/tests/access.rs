@@ -1,6 +1,6 @@
 //! Who may write to a relay ([ADR 0028](../../docs/decisions.md#adr-0028)):
 //! a relay gated on an access key lets in only devices proving it, at the
-//! handshake and on every invite call, and leaves purge open; and every relay
+//! handshake and on every invite call, and leaves purge reachable; and every relay
 //! holds each client address to a write budget, over the socket and for
 //! attachment chunks alike.
 
@@ -839,8 +839,9 @@ async fn a_billed_token_creates_a_pairing_on_a_key_and_tokens_relay() {
 
 #[tokio::test]
 async fn purge_needs_no_key() {
-    // Someone whose access was taken away can still delete what they put here:
-    // purge's authority is the note key, and it can only destroy.
+    // Someone whose access was taken away can still reach purge: what they
+    // shared or compacted goes on its key alone. A topic nobody owns on the
+    // relay needs a token (`purge.rs`).
     let relay = gated(&[&RelayAccess::random()]).await;
     let status = reqwest::Client::new()
         .post(format!("{}/v1/purge?p=2", relay.http_base()))

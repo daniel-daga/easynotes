@@ -7,9 +7,11 @@
 //!
 //! What a gate covers is issuing a token, and so everything a token opens —
 //! the sync socket and media — and every invite call, since an open invite
-//! endpoint would store bytes without a token. Not purge, which only destroys
-//! and only with authority from the note key, so a person whose access was
-//! taken away can still delete what they put here. Not health, readiness or
+//! endpoint would store bytes without a token. Purge only in part: a topic
+//! with an owner or a registered compaction key goes on that key alone, so a
+//! person whose access was taken away can still delete what they shared or
+//! compacted, but a topic with neither leaves a tombstone nobody's key
+//! protects, and that takes a token (ADR 0026). Not health, readiness or
 //! metrics, which carry nothing anyone wrote.
 
 use crate::error::{RelayError, Result};

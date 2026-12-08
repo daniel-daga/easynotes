@@ -1,0 +1,14 @@
+# HTTPS for the relay. Caddy gets and renews the certificate for RELAY_DOMAIN
+# itself, once the DNS record points here and ports 80 and 443 are open.
+#
+# reverse_proxy forwards WebSocket upgrades (/v1/sync) without extra settings,
+# and sets X-Forwarded-For to the address the request came from, ignoring any
+# value the client sent. The relay trusts that header only from the Compose
+# network (RELAY_TRUSTED_PROXIES).
+#
+# The whole host goes to the relay, not only /v1: its root serves the join page
+# that invite links open. Metrics and the admin listener are separate ports and
+# are not routed here. Access logging stays off, as Caddy's default.
+{$RELAY_DOMAIN} {
+	reverse_proxy relay:8080
+}

@@ -911,9 +911,10 @@ pub(crate) async fn append(
 }
 
 /// What a tombstone for a topic the relay has never stored costs a purge that
-/// carries no device token. A row that lasts for ever is charged far more than
-/// its few bytes: a whole account's worth fits in one burst of the write
-/// budget, and a flood of them slows to a few thousand an hour.
+/// carries no device token, on an open relay, where anyone may write. A row
+/// that lasts for ever is charged far more than its few bytes: a whole
+/// account's worth fits in one burst of the write budget, and a flood of them
+/// slows to a few thousand an hour. A gated relay refuses such a purge instead.
 const UNSEEN_PURGE_BYTES: usize = 64 << 10;
 
 /// Purge topics ([ADR 0026](../../docs/decisions.md#adr-0026)).
@@ -933,16 +934,22 @@ async fn purge(
         )));
     }
     // A device token is optional here: a purge's authority is the signature
-    // on each topic, and a person whose access was taken away must still be
-    // able to delete what they put here. But a topic the relay has never
-    // stored has no authority to check, so purging it writes a tombstone for
-    // anyone who asks. Without a token, each costs the address's write budget.
+    // on each topic, checked against the owner or compaction key the relay
+    // recorded, and a person whose access was taken away must still be able
+    // to delete a list they shared or compacted. A topic with neither key,
+    // which includes one the relay has never stored, has no authority to
+    // check, and its tombstone lasts for ever: purging one is a write, so it
+    // takes what a write takes. A gated relay asks for a token; an open one
+    // charges the address's write budget for each topic it never stored.
+    // A read-only token counts: a lapsed household may still delete.
     let authenticated = headers
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .and_then(|token| state.auth.device_for(token))
         .is_some();
+    let gated = state.access.gated() || state.device_tokens;
+    let may_write = authenticated || !gated;
     let client = client.map(|c| c.0);
     let mut response = PurgeResponse::default();
     for topic in request.topics {
@@ -969,7 +976,7 @@ async fn purge(
             continue;
         };
         let _append = state.append_lock(&topic.note).await;
-        if !authenticated {
+        if !authenticated && !gated {
             let known = state.store.topic(&topic.note).await?;
             if !known.gone && known.head == 0 {
                 // Whatever went before in this request is purged; the
@@ -979,7 +986,11 @@ async fn purge(
                     .map_err(RelayError::RateLimited)?;
             }
         }
-        match state.store.purge(&topic.note, key, signature).await? {
+        match state
+            .store
+            .purge(&topic.note, key, signature, may_write, &state.limits)
+            .await?
+        {
             Ok(()) => {
                 // The metadata went in the same transaction; the bytes follow.
                 // A crash in between leaves bytes nothing names, which only a
@@ -990,7 +1001,14 @@ async fn purge(
                 }
                 state.broadcast_gone(&topic.note)
             }
-            Err(refusal) => response.refused.push(refuse(refusal.as_str())),
+            Err(refusal) => {
+                if refusal == crate::quota::Refusal::TooManyTombstones {
+                    state
+                        .metrics
+                        .refused(crate::metrics::Refused::OrphanTombstones);
+                }
+                response.refused.push(refuse(refusal.as_str()))
+            }
         }
     }
     Ok(Json(response))

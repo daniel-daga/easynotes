@@ -62,6 +62,11 @@ In that folder, copy `.env.example` to `.env`. Edit `.env`:
 - Optionally set `RELAY_STORAGE_CEILING` to the number of bytes the relay
   may hold before it refuses to start new notes. Notes it already has keep
   working. Leave it empty for the default of 16 GiB, or set it to `off`.
+- Optionally set `RELAY_MAX_ORPHAN_TOMBSTONES`, how many tombstones the relay
+  keeps for deleted notes that nobody owned on it: never shared, never
+  compacted, or never uploaded at all. Past it, deleting such a note is
+  refused. Leave it empty for the default of a million, or set it to `off`.
+  `easynotes_relay_orphan_tombstones` says how many there are.
 - Optionally set `RELAY_MEDIA_PER_NOTE` and `RELAY_MEDIA_CEILING`, the bytes
   one note's attachments may hold (default 1 GiB) and all of them together
   (default 64 GiB, or `off`). A removed attachment stops counting against

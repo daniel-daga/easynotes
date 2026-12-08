@@ -46,6 +46,7 @@ const UNLIMITED: Limits = Limits {
     crowded_envelopes: u64::MAX,
     crowded_bytes: u64::MAX,
     ceiling: None,
+    orphan_tombstones: None,
 };
 
 #[async_trait]
@@ -204,14 +205,19 @@ pub trait RelayStore: Send + Sync + 'static {
     async fn purge_revoked_access_tokens(&self, before: i64) -> Result<u64>;
 
     /// Delete every envelope of a topic and leave it gone, if `key` and
-    /// `signature` are what [`quota::authorise_purge`] accepts. A topic the
-    /// relay has never seen is left gone too: an owner's offline device must
-    /// not be able to bring back a note that was deleted before it synced.
+    /// `signature` are what [`quota::authorise_purge`] accepts from a caller
+    /// who `may_write`. A topic the relay has never seen is left gone too: an
+    /// owner's offline device must not be able to bring back a note that was
+    /// deleted before it synced. A purge that leaves an orphan tombstone
+    /// ([`Topic::orphan`]) counts it, and is refused once
+    /// [`Limits::orphan_tombstones`] are kept.
     async fn purge(
         &self,
         note: &str,
         key: [u8; 32],
         signature: [u8; easynotes_core::crypto::SIG_LEN],
+        may_write: bool,
+        limits: &Limits,
     ) -> Result<std::result::Result<(), Refusal>>;
 
     // -- media (ADR 0027) ------------------------------------------------
@@ -281,6 +287,9 @@ pub struct Usage {
     /// Bytes reserved by uploads not yet committed. They count against the
     /// media ceiling as committed bytes do.
     pub media_reserved_bytes: u64,
+    /// Tombstones of topics purged with no owner and no registered key: what
+    /// [`Limits::orphan_tombstones`] caps.
+    pub orphan_tombstones: u64,
 }
 
 pub struct NewInvite<'a> {
@@ -437,6 +446,8 @@ pub struct MemoryStore {
     invites: Arc<Mutex<HashMap<String, Invite>>>,
     auth_challenges: Arc<Mutex<Challenges>>,
     access_tokens: Arc<Mutex<HashMap<String, AccessToken>>>,
+    /// [`Usage::orphan_tombstones`]. Changed only under the `notes` lock.
+    orphan_tombstones: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl MemoryStore {
@@ -596,13 +607,34 @@ impl RelayStore for MemoryStore {
         note: &str,
         key: [u8; 32],
         signature: [u8; easynotes_core::crypto::SIG_LEN],
+        may_write: bool,
+        limits: &Limits,
     ) -> Result<std::result::Result<(), Refusal>> {
+        use std::sync::atomic::Ordering;
         let mut notes = self.notes.lock().unwrap();
-        let log = notes.entry(note.to_string()).or_default();
-        recover_memory_access(log, note);
-        if let Err(refusal) = quota::authorise_purge(&log.topic, note, key, signature) {
+        let mut log = notes.remove(note).unwrap_or_default();
+        recover_memory_access(&mut log, note);
+        let refused =
+            quota::authorise_purge(&log.topic, note, key, signature, may_write).and_then(|()| {
+                if !log.topic.orphan() {
+                    return Ok(());
+                }
+                let kept = self.orphan_tombstones.load(Ordering::SeqCst);
+                if limits.orphan_tombstones.is_some_and(|cap| kept >= cap) {
+                    return Err(Refusal::TooManyTombstones);
+                }
+                self.orphan_tombstones.store(kept + 1, Ordering::SeqCst);
+                Ok(())
+            });
+        if let Err(refusal) = refused {
+            // Put back what was there; a topic the relay never saw stays
+            // unseen, so a refused purge leaves no row behind.
+            if log.topic != Topic::default() || !log.rows.is_empty() {
+                notes.insert(note.to_string(), log);
+            }
             return Ok(Err(refusal));
         }
+        let log = notes.entry(note.to_string()).or_default();
         *log = Log {
             rows: Vec::new(),
             topic: gone(log.topic.head),
@@ -750,6 +782,9 @@ impl RelayStore for MemoryStore {
             }
             usage.log_bytes += log.topic.live_bytes;
         }
+        usage.orphan_tombstones = self
+            .orphan_tombstones
+            .load(std::sync::atomic::Ordering::SeqCst);
         for m in self.media.lock().unwrap().values() {
             if m.row.committed.is_some() {
                 usage.media_objects += 1;
@@ -1155,6 +1190,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "access_tokens",
         sql: include_str!("../migrations/0005_access_tokens.sql"),
     },
+    Migration {
+        version: 6,
+        name: "orphan_tombstones",
+        sql: include_str!("../migrations/0006_orphan_tombstones.sql"),
+    },
 ];
 
 #[async_trait]
@@ -1336,6 +1376,8 @@ impl RelayStore for PostgresStore {
         note: &str,
         key: [u8; 32],
         signature: [u8; easynotes_core::crypto::SIG_LEN],
+        may_write: bool,
+        limits: &Limits,
     ) -> Result<std::result::Result<(), Refusal>> {
         let mut tx = self.pool.begin().await.map_err(pg)?;
         // The row first, so the purge holds the same lock an append does: an
@@ -1352,8 +1394,29 @@ impl RelayStore for PostgresStore {
             .await?
             .ok_or_else(|| RelayError::Storage("topic row vanished".into()))?;
         recover_postgres_access(&mut tx, note, &mut topic).await?;
-        if let Err(refusal) = quota::authorise_purge(&topic, note, key, signature) {
+        if let Err(refusal) = quota::authorise_purge(&topic, note, key, signature, may_write) {
             return Ok(Err(refusal));
+        }
+        if topic.orphan() {
+            // One row every instance takes in turn: the count and the cap
+            // are checked and moved in one statement, so two purges cannot
+            // both take the last place. Only orphan purges touch it.
+            let cap = limits
+                .orphan_tombstones
+                .map_or(i64::MAX, |cap| i64::try_from(cap).unwrap_or(i64::MAX));
+            let counted = sqlx::query(
+                "UPDATE relay_counter SET value = value + 1 \
+                 WHERE name = 'orphan_tombstones' AND value < $1",
+            )
+            .bind(cap)
+            .execute(&mut *tx)
+            .await
+            .map_err(pg)?;
+            if counted.rows_affected() == 0 {
+                // Dropping the transaction rolls back the head row it may
+                // have inserted, so a refused unseen topic leaves nothing.
+                return Ok(Err(Refusal::TooManyTombstones));
+            }
         }
         sqlx::query("DELETE FROM note_log WHERE note_id = $1")
             .bind(note)
@@ -1372,8 +1435,15 @@ impl RelayStore for PostgresStore {
 
     async fn usage(&self) -> Result<Usage> {
         // One statement, so the numbers are from one snapshot.
-        let (notes, log_bytes, objects, committed, doomed, reserved): (i64, i64, i64, i64, i64, i64) =
-            sqlx::query_as(
+        let (notes, log_bytes, objects, committed, doomed, reserved, orphans): (
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+        ) = sqlx::query_as(
                 "SELECT \
                    (SELECT count(*) FROM note_head WHERE NOT gone), \
                    (SELECT COALESCE(sum(live_bytes), 0)::BIGINT FROM note_head), \
@@ -1382,7 +1452,8 @@ impl RelayStore for PostgresStore {
                       WHERE digest IS NOT NULL AND doomed_at IS NULL), \
                    (SELECT COALESCE(sum(sealed_len), 0)::BIGINT FROM media_objects \
                       WHERE doomed_at IS NOT NULL), \
-                   (SELECT COALESCE(sum(sealed_len), 0)::BIGINT FROM media_objects WHERE digest IS NULL)",
+                   (SELECT COALESCE(sum(sealed_len), 0)::BIGINT FROM media_objects WHERE digest IS NULL), \
+                   (SELECT COALESCE(max(value), 0) FROM relay_counter WHERE name = 'orphan_tombstones')",
             )
             .fetch_one(&self.pool)
             .await
@@ -1394,6 +1465,7 @@ impl RelayStore for PostgresStore {
             media_committed_bytes: committed as u64,
             media_doomed_bytes: doomed as u64,
             media_reserved_bytes: reserved as u64,
+            orphan_tombstones: orphans as u64,
         })
     }
 

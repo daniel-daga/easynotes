@@ -415,7 +415,11 @@ pub struct AnswerInvite {
 pub const MAX_PURGE_TOPICS: usize = 512;
 
 /// `POST /v1/purge`: forget these topics for good
-/// ([ADR 0026](../../docs/decisions.md#adr-0026)).
+/// ([ADR 0026](../../docs/decisions.md#adr-0026)). A device token may ride
+/// along as `Authorization: Bearer`; on a relay that gates writes, a topic
+/// with no owner and no registered compaction key, one never stored among
+/// them, is purged only with one, and is otherwise named in
+/// [`PurgeResponse::refused`].
 #[derive(Debug, Serialize, Deserialize)]
 pub struct PurgeRequest {
     pub topics: Vec<PurgeTopic>,

@@ -1,0 +1,3 @@
+Updates since v0.1.12:
+
+- Maintenance release: no changes to how the app works

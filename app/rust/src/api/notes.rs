@@ -2824,8 +2824,17 @@ impl Library {
             })
             .await;
         }
+        // A device token, when the relay still gives this device one: a
+        // relay that gates writes purges a note it never stored, or one
+        // nobody shared or compacted, only for a device that may write there.
+        // Without one, what this person shared or compacted still goes, so a
+        // failed handshake is not the end of the deletion.
+        let peer = self.shared.core.clone();
         let purged = on_network(async move {
-            easynotes_core::sync::purge::purge_all(&http, &plan)
+            let token = easynotes_core::sync::authenticate(&http, access.as_ref(), &peer)
+                .await
+                .ok();
+            easynotes_core::sync::purge::purge_all(&http, token.as_deref(), &plan)
                 .await
                 .map_err(|e| e.to_string())
         })

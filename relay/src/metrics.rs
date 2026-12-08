@@ -52,14 +52,17 @@ pub(crate) enum Refused {
     MediaRelay,
     /// Uploads in progress hold all the room they may.
     MediaStaging,
+    /// A purge would leave an orphan tombstone past the relay's cap.
+    OrphanTombstones,
 }
 
-const REFUSALS: [(Refused, &str, &str); 5] = [
+const REFUSALS: [(Refused, &str, &str); 6] = [
     (Refused::LogNote, "log", "note"),
     (Refused::LogRelay, "log", "relay"),
     (Refused::MediaNote, "media", "note"),
     (Refused::MediaRelay, "media", "relay"),
     (Refused::MediaStaging, "media", "staging"),
+    (Refused::OrphanTombstones, "tombstones", "relay"),
 ];
 
 /// The relay's running counts. Relaxed atomics throughout: each number stands
@@ -70,7 +73,7 @@ pub struct Metrics {
     sockets_open: AtomicU64,
     sockets_opened: AtomicU64,
     rate_limited: [AtomicU64; 5],
-    refused: [AtomicU64; 5],
+    refused: [AtomicU64; 6],
     /// By status class, 1xx to 5xx. A socket's upgrade is a 1xx.
     responses: [AtomicU64; 5],
     /// Requests by the protocol they named, from `PROTOCOL_MIN` up.
@@ -247,6 +250,20 @@ pub async fn render(state: &AppState) -> String {
                 ("{state=\"doomed\"}".into(), usage.media_doomed_bytes),
                 ("{state=\"reserved\"}".into(), usage.media_reserved_bytes),
             ],
+        );
+        family(
+            "easynotes_relay_orphan_tombstones",
+            "gauge",
+            "Tombstones of topics purged with no owner and no registered key: what RELAY_MAX_ORPHAN_TOMBSTONES caps.",
+            &one(usage.orphan_tombstones),
+        );
+    }
+    if let Some(cap) = state.limits.orphan_tombstones {
+        family(
+            "easynotes_relay_orphan_tombstones_max",
+            "gauge",
+            "Orphan tombstones at which the relay refuses such purges. Absent when off.",
+            &one(cap),
         );
     }
     if let Some(ceiling) = state.limits.ceiling {

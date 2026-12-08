@@ -49,6 +49,15 @@ groups:
         annotations:
           summary: Attachments hold {{ $value | humanizePercentage }} of RELAY_MEDIA_CEILING.
 
+      # Past the cap the relay refuses to delete notes nobody owned on it, so
+      # an account deletion can fail. A steep climb is a flood of purges.
+      - alert: EasyNotesRelayOrphanTombstonesNearCap
+        expr: easynotes_relay_orphan_tombstones / easynotes_relay_orphan_tombstones_max > 0.8
+        for: 10m
+        labels: { severity: warn }
+        annotations:
+          summary: Orphan tombstones are at {{ $value | humanizePercentage }} of RELAY_MAX_ORPHAN_TOMBSTONES.
+
       # Any refusal at a ceiling means somebody's write did not land.
       - alert: EasyNotesRelayRefusingWrites
         expr: increase(easynotes_relay_quota_refusals_total{scope="relay"}[15m]) > 0
