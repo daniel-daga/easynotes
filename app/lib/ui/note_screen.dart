@@ -139,11 +139,6 @@ class _NoteScreenState extends State<NoteScreen> {
   /// either ([ADR 0037]).
   Set<String> _folded = const {};
 
-  /// The blank row somebody is about to type in, and the lines this note offers
-  /// back for it. Asked for when a blank row takes focus and dropped as soon as
-  /// anything is typed, so the strip is only ever beside an empty row.
-  String? _focusedBlank;
-  List<String> _suggestions = const [];
   bool _deletionPopScheduled = false;
 
   /// How long the app bar's stack of people may go without asking the core
@@ -201,18 +196,6 @@ class _NoteScreenState extends State<NoteScreen> {
     _viewWatch = _noteViewStream.listen((note) {
       _settleDrop(note);
       _refreshPending();
-      // The strip is for an empty row. The first letter typed is the answer to
-      // it, and the row it belonged to is no longer blank.
-      final blank = _focusedBlank;
-      if (blank != null &&
-          note.items.any(
-            (item) => item.id == blank && item.text.trim().isNotEmpty,
-          )) {
-        setState(() {
-          _focusedBlank = null;
-          _suggestions = const [];
-        });
-      }
       final id = _playingAttachment;
       if (id != null && !note.attachments.any((a) => a.id == id)) {
         unawaited(_stopPlayback());
@@ -672,56 +655,10 @@ class _NoteScreenState extends State<NoteScreen> {
   }
 
   // -- what this person adds over and over ---------------------------------
-
-  /// A row took or lost the caret. Only an empty row asks for suggestions: a
-  /// half-typed line is not what the strip is for.
-  void _onRowFocus(ItemView item, bool focused) {
-    if (!focused) {
-      if (_focusedBlank == item.id) {
-        setState(() {
-          _focusedBlank = null;
-          _suggestions = const [];
-        });
-      }
-      return;
-    }
-    final blank = item.text.trim().isEmpty ? item.id : null;
-    setState(() {
-      _focusedBlank = blank;
-      _suggestions = const [];
-    });
-    if (blank != null) unawaited(_refreshSuggestions());
-  }
-
-  Future<void> _refreshSuggestions() async {
-    final blank = _focusedBlank;
-    if (blank == null) return;
-    try {
-      final lines = await widget.core.suggestions('', limit: 4);
-      if (!mounted || _focusedBlank != blank) return;
-      setState(() => _suggestions = lines);
-    } catch (_) {
-      // Suggestions are a convenience; a note that cannot read its history is
-      // a note with no suggestions, not a note with a problem.
-    }
-  }
-
-  /// Fill the blank row with one of the offered lines, and open the next one.
-  ///
-  /// The row is filled rather than a second row added, so the list ends up with
-  /// exactly what was asked for and the caret stays where the next thing goes.
-  Future<void> _acceptSuggestion(String text) async {
-    final blank = _focusedBlank;
-    if (blank == null) return;
-    await widget.core.setItemText(blank, text);
-    await widget.core.rememberItem(text);
-    if (!mounted) return;
-    setState(() {
-      _focusedBlank = null;
-      _suggestions = const [];
-    });
-    await _addListEntry();
-  }
+  //
+  // Remembered, and not offered back for now: the strip that did so is gone
+  // until it is reworked (#89, #90). The history keeps growing meanwhile, so
+  // the rework starts with something to show.
 
   /// A row was left with [text] in it. This is where a line is remembered, and
   /// where a `# ` at the start turns the row into a section heading.
@@ -882,7 +819,6 @@ class _NoteScreenState extends State<NoteScreen> {
     onWriteStateChanged: _itemWriteStateChanged,
     onDelete: () async => _removeItem(await _resolve(item.id)),
     onSettled: widget.library?.sendHeldEdits,
-    onFocusChanged: (focused) => _onRowFocus(item, focused),
     onCommit: (text) => _itemCommitted(item, text),
     onBackspaceEmpty: () async {
       final id = await _resolve(item.id);
@@ -1148,8 +1084,6 @@ class _NoteScreenState extends State<NoteScreen> {
               onSubmitted: () => _insertItemAfter(item.id),
               onSplit: (tail) => _splitItemAt(item.id, tail),
             );
-          case _ListRowKind.suggestions:
-            return _suggestionStrip();
           case _ListRowKind.add:
             return _addRow();
           case _ListRowKind.addSection:
@@ -1256,9 +1190,6 @@ class _NoteScreenState extends State<NoteScreen> {
       }
     }
 
-    if (_suggestions.isNotEmpty) {
-      rows.add(const _ListRow(_ListRowKind.suggestions));
-    }
     rows.add(const _ListRow(_ListRowKind.add));
     rows.add(const _ListRow(_ListRowKind.addSection));
 
@@ -1408,29 +1339,6 @@ class _NoteScreenState extends State<NoteScreen> {
     if (to == from) return null;
     return rest..insert(to, moving);
   }
-
-  /// The lines this note offers back, beside the blank row about to be typed
-  /// in. Gone the moment anything is typed, and empty when the list has nothing
-  /// to offer.
-  Widget _suggestionStrip() => SizedBox(
-    key: const ValueKey('suggestions'),
-    height: 48,
-    child: ListView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      children: [
-        for (final line in _suggestions)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-            child: ActionChip(
-              key: Key('suggestion:$line'),
-              label: Text(line),
-              onPressed: () => _acceptSuggestion(line),
-            ),
-          ),
-      ],
-    ),
-  );
 
   /// The row that makes the next item.
   Widget _addRow() => ListTile(
@@ -2292,7 +2200,6 @@ class _ItemRow extends StatefulWidget {
     this.onSubmitted,
     this.onSplit,
     this.caretAtStart = false,
-    this.onFocusChanged,
     this.onCommit,
   });
 
@@ -2326,11 +2233,7 @@ class _ItemRow extends StatefulWidget {
   /// rather than after them, for the second half of a split line.
   final bool caretAtStart;
 
-  /// The caret came to this row, or left it. What a suggestion strip waits for:
-  /// an empty row with the caret in it is somebody about to add something.
-  final ValueChanged<bool>? onFocusChanged;
-
-  /// The row settled with [text] in it: what is remembered for suggestions, and
+  /// The row settled with [text] in it: what is remembered of this list, and
   /// where a leading `# ` turns the row into a section heading.
   final Future<void> Function(String text)? onCommit;
 
@@ -2387,7 +2290,6 @@ class _ItemRowState extends State<_ItemRow> {
 
   void _onFocusChange() {
     if (mounted) setState(() {});
-    widget.onFocusChanged?.call(_focus.hasFocus);
     if (!_focus.hasFocus && !_submitting) {
       unawaited(_commit());
       // Leaving a row is the end of typing on it, so what was held for a pause
@@ -2811,9 +2713,6 @@ enum _ListRowKind {
 
   /// Something still to do.
   item,
-
-  /// The lines this note offers back, above the row that makes the next item.
-  suggestions,
 
   /// The row that makes the next item.
   add,

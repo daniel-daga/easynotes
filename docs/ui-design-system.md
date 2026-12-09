@@ -77,7 +77,7 @@ appears.
   the owning screen responsible for navigation and confirmation when those
   actions outlive the sheet.
 
-## Sections and suggestions in a checklist
+## Sections in a checklist
 
 - **A section heading** is a row, not a container. It is drawn bold, in the same
   column as the items, with a chevron where the checkbox would be and a counter
@@ -91,11 +91,14 @@ appears.
   aisle it came from.
 - **Sections are made from the row under the items**, next to "Checklist item",
   or by typing `# ` at the start of a new line. Both routes produce the same row.
-- **The suggestion strip** appears only under an empty row, directly above the
-  add rows, and never for a note with nothing to offer. It is up to four chips in
-  a single horizontal run. Tapping one fills the row rather than adding another.
-  The strip disappears as soon as something is typed, so it never sits under a
-  half-typed line.
+- **Suggestions are not offered for now.** The strip that offered them was
+  removed until it is reworked ([#89], [#90]): it skipped crossed-off items, sat
+  away from the row it was for and moved the list as it came and went. What
+  this person adds is still remembered on the device, so the rework has
+  something to show.
+
+[#89]: https://github.com/daniel-daga/easynotes/issues/89
+[#90]: https://github.com/daniel-daga/easynotes/issues/90
 
 ## Text and hierarchy
 

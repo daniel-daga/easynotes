@@ -2293,66 +2293,17 @@ void main() {
   });
 
   group('what this person adds over and over', () {
-    testWidgets('a blank row offers back what this list keeps needing', (
+    testWidgets('is not offered back: no strip, even with a history', (
       tester,
     ) async {
-      final core = FakeNoteCore(items: const []);
-      await core.rememberItem('Milk');
-      await core.rememberItem('Bread');
-      await core.rememberItem('Milk');
-      await pumpScreen(tester, core);
-
-      expect(find.byKey(const ValueKey('suggestions')), findsOneWidget);
-      expect(find.byKey(const Key('suggestion:Milk')), findsOneWidget);
-      expect(find.byKey(const Key('suggestion:Bread')), findsOneWidget);
-    });
-
-    testWidgets('tapping a suggestion fills the row and remembers it', (
-      tester,
-    ) async {
+      // The strip is gone until suggestions are reworked (#89, #90).
       final core = FakeNoteCore(items: const []);
       await core.rememberItem('Milk');
       await pumpScreen(tester, core);
 
-      await tester.tap(find.byKey(const Key('suggestion:Milk')));
-      await tester.pumpAndSettle();
-
-      expect(core.current.items.map((i) => i.text), ['Milk', '']);
-      expect(visibleItems(tester), ['Milk', '']);
-      // What is on the list is no longer offered.
+      expect(find.byKey(const ValueKey('suggestions')), findsNothing);
       expect(find.byKey(const Key('suggestion:Milk')), findsNothing);
-      // And the row that was filled is the one that was already there.
-      expect(core.edits, isNot(contains('addItem(Milk)')));
-    });
-
-    testWidgets('typing the first letter takes the strip away', (tester) async {
-      final core = FakeNoteCore(items: const []);
-      await core.rememberItem('Milk');
-      await pumpScreen(tester, core);
-      expect(find.byKey(const ValueKey('suggestions')), findsOneWidget);
-
-      await tester.enterText(
-        find.byKey(Key('text:${core.current.items.single.id}')),
-        'M',
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const ValueKey('suggestions')), findsNothing);
-    });
-
-    testWidgets('a list with nothing to offer draws no strip', (tester) async {
-      final core = FakeNoteCore(items: const []);
-      await pumpScreen(tester, core);
-
-      expect(find.byKey(const ValueKey('suggestions')), findsNothing);
-    });
-
-    testWidgets('a text note offers nothing', (tester) async {
-      final core = FakeNoteCore(kind: NoteKind.text, body: 'milk');
-      await core.rememberItem('Milk');
-      await pumpScreen(tester, core);
-
-      expect(find.byKey(const ValueKey('suggestions')), findsNothing);
+      expect(find.byType(ActionChip), findsNothing);
     });
 
     testWidgets('leaving a row remembers what was typed into it', (
