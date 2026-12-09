@@ -285,6 +285,35 @@ fn a_split_at_either_end<D: NoteDoc>() {
     assert_eq!(texts(&a.view(id).unwrap()), ["", "milk", "eggs", ""]);
 }
 
+/// Enter at the end of a line: one edit puts the new item right after it, so a
+/// peer never sees it at the foot of the list on its way there.
+fn an_insert_after_lands_in_place_in_one_edit<D: NoteDoc>() {
+    let (mut a, mut b, id) = pair::<D>();
+    let mut wire = Vec::new();
+    let mut ids = Vec::new();
+    for item in ["milk", "bread", "eggs"] {
+        let (item, e) = a.add_item(id, item).unwrap();
+        ids.push(item);
+        wire.push(e);
+    }
+    deliver(&mut b, id, &wire);
+
+    let (new, envelope) = a.insert_item_after(id, ids[0], "").unwrap();
+    let view = a.view(id).unwrap();
+    assert_eq!(texts(&view), ["milk", "", "bread", "eggs"]);
+    assert_eq!(view.items[1].id, new);
+
+    b.apply_remote(id, &envelope).unwrap();
+    assert_eq!(b.view(id).unwrap(), view);
+
+    // After the last item is the end of the list.
+    a.insert_item_after(id, ids[2], "jam").unwrap();
+    assert_eq!(
+        texts(&a.view(id).unwrap()),
+        ["milk", "", "bread", "eggs", "jam"]
+    );
+}
+
 /// A crossed-off line keeps its tick on the half that stays; the half that
 /// moves out is something new to do.
 fn a_split_of_a_crossed_off_item<D: NoteDoc>() {
@@ -849,6 +878,11 @@ macro_rules! backend_suite {
             #[test]
             fn a_split_at_either_end() {
                 super::a_split_at_either_end::<$backend>()
+            }
+
+            #[test]
+            fn an_insert_after_lands_in_place_in_one_edit() {
+                super::an_insert_after_lands_in_place_in_one_edit::<$backend>()
             }
             #[test]
             fn a_split_of_a_crossed_off_item() {

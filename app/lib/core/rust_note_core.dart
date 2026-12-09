@@ -114,6 +114,10 @@ class RustNoteCore implements NoteCore {
   Future<String> addItem(String text) => _note.addItem(text: text);
 
   @override
+  Future<String> insertItemAfter(String afterId, String text) =>
+      _note.insertItemAfter(after: afterId, text: text);
+
+  @override
   Future<String> addHeading(String text) => _note.addHeading(text: text);
 
   @override

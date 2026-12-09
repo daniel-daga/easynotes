@@ -142,6 +142,18 @@ class FakeNoteCore implements NoteCore {
   }
 
   @override
+  Future<String> insertItemAfter(String afterId, String text) async {
+    edits.add('insertItemAfter($afterId, $text)');
+    final item = _Item(id: _nextId(), text: text, order: '');
+    _items.insert(_items.indexOf(_find(afterId)) + 1, item);
+    for (var i = 0; i < _items.length; i++) {
+      _items[i].order = _key(i);
+    }
+    _emit();
+    return item.id;
+  }
+
+  @override
   Future<String> addHeading(String text) async {
     edits.add('addHeading($text)');
     final item = _Item(id: _nextId(), text: text, order: _appendKey())

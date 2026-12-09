@@ -647,6 +647,10 @@ abstract class Note implements RustOpaqueInterface {
     BigInt? durationMs,
   });
 
+  /// Enter at the end of an item: a new one right after it, placed in the
+  /// same edit that adds it, so it never shows at the foot of the list first.
+  Future<String> insertItemAfter({required String after, required String text});
+
   /// Move an attachment so it lands at `to_index` among the note's.
   Future<void> moveAttachment({
     required String attachment,

@@ -121,6 +121,11 @@ class _NoteScreenState extends State<NoteScreen> {
   final Map<String, String> _standInFor = {};
   int _pendingItemWrites = 0;
   Completer<void>? _itemWritesDone;
+
+  /// A drop the core's view does not show yet. The list draws it at once, as
+  /// [ReorderableListView] expects: drawn from the old view, the row snapped
+  /// back to where it was picked up and then jumped to where it was dropped.
+  _Drop? _drop;
   bool _allowPop = false;
   bool _waitingToPop = false;
 
@@ -194,6 +199,7 @@ class _NoteScreenState extends State<NoteScreen> {
       if (mounted && widget.seedBlankItem) unawaited(_startEmptyChecklist());
     });
     _viewWatch = _noteViewStream.listen((note) {
+      _settleDrop(note);
       _refreshPending();
       // The strip is for an empty row. The first letter typed is the answer to
       // it, and the row it belonged to is no longer blank.
@@ -799,17 +805,12 @@ class _NoteScreenState extends State<NoteScreen> {
   Future<void> _addListEntry() async {
     _itemWriteStateChanged(true);
     try {
+      // Appended, and left there: the end of the note is the last open row
+      // drawn. Crossed-off items keep their place in the order and are drawn
+      // in their own block, so there is nothing to skip past — moving the new
+      // row to the first of them put it in the middle of the list.
       final id = await widget.core.addItem('');
       _newBlankItems.add(id);
-      final items = widget.core.current.items;
-      final itemIndex = items.indexWhere((item) => item.id == id);
-      if (itemIndex < 0) return;
-
-      // Keep a new unchecked entry at the end of the unchecked group, above the
-      // crossed-off section, even when checked rows were originally interleaved.
-      final firstChecked = items.indexWhere((item) => item.checked);
-      final target = firstChecked < 0 ? items.length - 1 : firstChecked;
-      if (itemIndex != target) await widget.core.moveItem(id, target);
       if (mounted) _focusForItem(id).requestFocus();
     } finally {
       _itemWriteStateChanged(false);
@@ -937,12 +938,12 @@ class _NoteScreenState extends State<NoteScreen> {
     _itemWriteStateChanged(true);
     try {
       final after = await _resolve(itemId);
-      final id = await widget.core.addItem('');
+      // One edit that adds the item where the stand-in is drawn. An append and
+      // then a move published a view in between with the row at the end of
+      // the list, and the row went there and came back.
+      final id = await widget.core.insertItemAfter(after, '');
       _newBlankItems.add(id);
       _answer(pending, id);
-      final current = widget.core.current.items;
-      final index = current.indexWhere((item) => item.id == after);
-      if (index >= 0) await widget.core.moveItem(id, index + 1);
       pending.placed = true;
     } catch (e) {
       if (!pending.id.isCompleted) pending.id.completeError(e);
@@ -1105,7 +1106,8 @@ class _NoteScreenState extends State<NoteScreen> {
   /// disagree with the rows it holds. A folded run is left out of the drawing
   /// and stays in the note; the crossed-off block at the bottom is unchanged,
   /// and says which section each tick came from.
-  Widget _checklist(NoteView note) {
+  Widget _checklist(NoteView view) {
+    final note = _withDrop(view);
     final rows = _listRows(note);
 
     return ReorderableListView.builder(
@@ -1333,10 +1335,78 @@ class _NoteScreenState extends State<NoteScreen> {
     final anchor = below?.item ?? without.where(place).lastOrNull?.item;
     if (anchor == null) return;
 
-    final remaining = note.items.where((item) => item.id != moving.id).toList();
-    final at = remaining.indexWhere((item) => item.id == anchor.id);
-    if (at < 0) return;
-    widget.core.moveItem(moving.id, below == null ? at + 1 : at);
+    final drop = _Drop(moving.id, anchor.id, before: below != null);
+    setState(() => _drop = drop);
+    unawaited(_moveDropped(drop));
+  }
+
+  Future<void> _moveDropped(_Drop drop) async {
+    // Counted against the core's order, not the one drawn: a drop still in
+    // flight is in the drawing and not yet in the core.
+    final remaining = widget.core.current.items
+        .where((item) => item.id != drop.moving)
+        .toList();
+    final at = remaining.indexWhere((item) => item.id == drop.anchor);
+    if (at < 0) {
+      setState(() => _drop = null);
+      return;
+    }
+    try {
+      await widget.core.moveItem(drop.moving, drop.before ? at : at + 1);
+    } catch (_) {
+      if (!mounted || _drop != drop) return;
+      setState(() => _drop = null);
+      _say("That item couldn't be moved.");
+      return;
+    }
+    if (!mounted || _drop != drop) return;
+    // The core has it. The view with the move may still be on its way, so the
+    // drop is let go when that view arrives — or now, if it already has.
+    drop.landed = true;
+    _settleDrop(widget.core.current);
+  }
+
+  /// Let go of the drop once [note] shows it, or once the core has answered
+  /// and a view after that says otherwise: somebody else's move wins, as it
+  /// would with no drop in flight.
+  void _settleDrop(NoteView note) {
+    final drop = _drop;
+    if (drop == null) return;
+    if (!drop.landed && _dropOrder(note, drop) != null) return;
+    if (mounted) setState(() => _drop = null);
+  }
+
+  /// [view] with the drop in flight drawn where it was let go.
+  NoteView _withDrop(NoteView view) {
+    final drop = _drop;
+    if (drop == null) return view;
+    final items = _dropOrder(view, drop);
+    if (items == null) return view;
+    return NoteView(
+      title: view.title,
+      items: items,
+      rev: view.rev,
+      kind: view.kind,
+      body: view.body,
+      colour: view.colour,
+      colourSet: view.colourSet,
+      attachments: view.attachments,
+    );
+  }
+
+  /// [view]'s items with [drop] applied, or null when there is nothing to
+  /// apply: the view shows it already, or one of its two rows has gone.
+  List<ItemView>? _dropOrder(NoteView view, _Drop drop) {
+    final items = view.items;
+    final from = items.indexWhere((item) => item.id == drop.moving);
+    if (from < 0) return null;
+    final moving = items[from];
+    final rest = [...items]..removeAt(from);
+    final anchor = rest.indexWhere((item) => item.id == drop.anchor);
+    if (anchor < 0) return null;
+    final to = drop.before ? anchor : anchor + 1;
+    if (to == from) return null;
+    return rest..insert(to, moving);
   }
 
   /// The lines this note offers back, beside the blank row about to be typed
@@ -2189,6 +2259,19 @@ class _BodyFieldState extends State<_BodyField> {
       onChanged: _send,
     );
   }
+}
+
+/// A row dropped beside [anchor] (above it when [before]) that the core's view
+/// does not show there yet.
+class _Drop {
+  _Drop(this.moving, this.anchor, {required this.before});
+
+  final String moving;
+  final String anchor;
+  final bool before;
+
+  /// The core has answered for the move.
+  bool landed = false;
 }
 
 /// One item row: drag handle when reorderable, checkbox, editable text, delete.
