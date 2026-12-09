@@ -168,7 +168,10 @@ endpoint is `/v1/sync`.
 For the browser app, open `https://your-app-hostname` and choose the relay URL
 in **Sync & devices → Switch server → Connect another server**. The web
 container serves the static app
-with the cross-origin isolation headers required by threaded WebAssembly.
+with the cross-origin isolation headers required by threaded WebAssembly, and
+with headers that stop other sites framing it. Keep those if you put the files
+behind a different web server: copy the `add_header` lines in
+`nginx-web.conf`.
 
 ## 4. Backups and updates
 

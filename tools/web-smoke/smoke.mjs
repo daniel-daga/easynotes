@@ -45,6 +45,22 @@ const page = await (await browser.newContext()).newPage();
 const crashes = [];
 page.on('pageerror', e => crashes.push(e.message));
 
+// What the page's Content-Security-Policy refused. The policy is a second line
+// of defence, so it must not be loose; and it must not refuse anything the app
+// itself does, or a reload some day finds a feature dead. The console message
+// covers workers too, whose violation events never reach the document.
+const refused = [];
+await page.addInitScript(() => {
+  document.addEventListener('securitypolicyviolation', e => {
+    console.error(`CSP refused ${e.effectiveDirective}: ${e.blockedURI}`);
+  });
+});
+const watchConsole = source => source.on('console', m => {
+  if (/Content.Security.Policy|CSP refused/i.test(m.text())) refused.push(m.text());
+});
+watchConsole(page);
+page.on('worker', watchConsole);
+
 // Every URL the page asks for, so that the off-origin check below is about what
 // the browser actually did rather than about what the source appears to say.
 // `request` fires for the request being made, whether or not it is answered —
@@ -80,8 +96,8 @@ const database = () => page.evaluate(async () => {
 });
 
 /// Load the app and wait for it to have done its first frame's worth of work.
-async function open() {
-  await page.goto(url, { waitUntil: 'load' });
+async function open(to = url) {
+  await page.goto(to, { waitUntil: 'load' });
   await page.waitForSelector('flutter-view', { timeout: 120_000 });
   // The app opens its database before the first frame, so the wait is for the
   // writes that opening a device makes rather than for anything drawn.
@@ -130,7 +146,27 @@ check(
   Object.keys(second.notes ?? {}).length >= Object.keys(first.notes ?? {}).length,
   'a reloaded tab reads the rows the first one wrote rather than starting over',
 );
+// A link that names the old share target's parameters makes no note: the web
+// app takes no shares (`app/lib/core/shared_text.dart`), and the query leaves
+// the address bar rather than sitting in the history.
+await open(`${url}?share-title=Smoke&share-text=${encodeURIComponent('a link made this')}`);
+const third = await database();
+// A note is a `k/<id>` key; the account document's is the all-zero one.
+const noteKeys = db => Object.keys(db.keys ?? {}).filter(k => k.startsWith('k/') && k !== `k/${account}`);
+check(
+  noteKeys(third).length === noteKeys(second).length,
+  'a link carrying share parameters makes no note',
+);
+check(!(await page.evaluate(() => location.search)), 'the query is gone from the address bar');
+
 check(crashes.length === 0, `the page threw nothing: ${crashes.slice(0, 3).join(' | ')}`);
+check(
+  (await page.evaluate(() =>
+    document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content ?? '',
+  )).includes("script-src 'self' 'wasm-unsafe-eval';"),
+  'the page runs under a policy that lets only its own scripts run',
+);
+check(refused.length === 0, `the policy refused nothing: ${refused.slice(0, 3).join(' | ')}`);
 
 // Nothing off this origin. Not a CDN, not a font, not an analytics beacon —
 // there is no third party this app has any business talking to, and the one it

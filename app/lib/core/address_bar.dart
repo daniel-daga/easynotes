@@ -1,9 +1,9 @@
 /// The address bar, for the one thing the app changes in it.
 ///
-/// A Web Share Target arrives as the app's own URL with the shared text in its
-/// query (`shared_text.dart`). Once that has become a note the query has to go,
-/// or a reload — or reopening the installed app from its history — would make
-/// the same note again.
+/// The app reads nothing from its query. An install whose browser still has an
+/// earlier manifest's share target cached can arrive with shared text there
+/// (`shared_text.dart`), so the query is dropped rather than left in the
+/// address bar and the history.
 library;
 
 import 'package:web/web.dart' as web;

@@ -92,9 +92,16 @@ regenerate a released set; add a migration instead.
 `just setup-web` installs the web toolchain, `just build-web` builds the
 threaded-WASM app. The build needs cross-origin isolation when served
 (`Cross-Origin-Opener-Policy: same-origin` and
-`Cross-Origin-Embedder-Policy: require-corp`). The browser recipes
+`Cross-Origin-Embedder-Policy: require-corp`). Its Content-Security-Policy is a
+`<meta>` in `app/web/index.html`, so it ships with the build; a host should also
+send `Content-Security-Policy: frame-ancestors 'none'`,
+`X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`, as
+`deploy/synology/nginx-web.conf` and `tools/web-smoke/serve.py` do. A change that
+makes the app load something new (a host, a `blob:` or `data:` kind, an inline
+script) has to widen that policy too, and `just web-smoke` fails until it does.
+The browser recipes
 (`just web-smoke`, `just web-sync-smoke`, `just web-converge`,
-`just web-storage-failure`, `just web-shared-text`) exercise the result
+`just web-storage-failure`) exercise the result
 headlessly.
 
 ## Using an AI assistant
