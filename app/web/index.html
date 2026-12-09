@@ -17,6 +17,22 @@
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
+  <!--
+    On the web the master key lives in browser storage (master_key.dart), so a
+    script that runs on this origin can read every note. This policy is the
+    second line of defence: only the app's own files may run. It ships with the
+    build, so it holds on any host; the headers a <meta> cannot carry
+    (frame-ancestors, nosniff) are in deploy/synology/nginx-web.conf.
+
+    - 'wasm-unsafe-eval': CanvasKit and the Rust core are WebAssembly.
+    - style-src 'unsafe-inline': the Flutter engine injects its own styles.
+    - blob: workers: the bridge starts its thread pool from a blob: script.
+    - blob: media and images: attachments are played and shown from memory.
+    - connect-src: a relay can be any https/wss server the person chooses;
+      plain http/ws only on this machine, which is all a secure page may reach.
+  -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' https: wss: http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'">
+  <meta name="referrer" content="no-referrer">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="Private, end-to-end encrypted notes and lists.">
 

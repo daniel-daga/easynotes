@@ -17,6 +17,7 @@ import 'note_core.dart';
 import 'note_colour_map.dart';
 import 'note_view.dart';
 import 'sync_status.dart';
+import 'web_core_stub.dart' if (dart.library.js_interop) 'web_core.dart';
 
 class RustNoteCore implements NoteCore {
   /// Wraps a note handle the library opened. Made by [RustNoteLibrary.open] and
@@ -51,12 +52,17 @@ class RustNoteCore implements NoteCore {
   /// [library] is for tests, which load the cdylib from the Cargo target
   /// directory rather than from wherever the bundled app would put it.
   static Future<void> ensureInitialized({ExternalLibrary? library}) =>
-      _initialized ??= RustLib.init(externalLibrary: library ?? defaultLibrary);
+      _initialized ??= _initialize(library ?? defaultLibrary);
+
+  /// On the web the core is loaded here rather than by the bridge, whose
+  /// loader evaluates a string the page's policy refuses (`web_core.dart`).
+  static Future<void> _initialize(ExternalLibrary? library) async =>
+      RustLib.init(externalLibrary: library ?? await loadWebCore());
 
   /// What [ensureInitialized] loads when the caller names nothing.
   ///
-  /// Null in the app, where the bridge's own loader finds the library the
-  /// bundle ships. Tests set it to the cdylib in the Cargo target directory, so
+  /// Null in the app, where the library the bundle ships is found by the
+  /// bridge's own loader, or on the web by `web_core.dart`. Tests set it to the cdylib in the Cargo target directory, so
   /// that a code path which initialises the bridge *itself* — which is what a
   /// first launch does, through `MasterKeyStore.forDirectory` — can be run
   /// without the test having initialised it first and hidden the thing under

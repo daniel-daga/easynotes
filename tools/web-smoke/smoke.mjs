@@ -45,6 +45,22 @@ const page = await (await browser.newContext()).newPage();
 const crashes = [];
 page.on('pageerror', e => crashes.push(e.message));
 
+// What the page's Content-Security-Policy refused. The policy is a second line
+// of defence, so it must not be loose; and it must not refuse anything the app
+// itself does, or a reload some day finds a feature dead. The console message
+// covers workers too, whose violation events never reach the document.
+const refused = [];
+await page.addInitScript(() => {
+  document.addEventListener('securitypolicyviolation', e => {
+    console.error(`CSP refused ${e.effectiveDirective}: ${e.blockedURI}`);
+  });
+});
+const watchConsole = source => source.on('console', m => {
+  if (/Content.Security.Policy|CSP refused/i.test(m.text())) refused.push(m.text());
+});
+watchConsole(page);
+page.on('worker', watchConsole);
+
 // Every URL the page asks for, so that the off-origin check below is about what
 // the browser actually did rather than about what the source appears to say.
 // `request` fires for the request being made, whether or not it is answered —
@@ -144,6 +160,13 @@ check(
 check(!(await page.evaluate(() => location.search)), 'the query is gone from the address bar');
 
 check(crashes.length === 0, `the page threw nothing: ${crashes.slice(0, 3).join(' | ')}`);
+check(
+  (await page.evaluate(() =>
+    document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content ?? '',
+  )).includes("script-src 'self' 'wasm-unsafe-eval';"),
+  'the page runs under a policy that lets only its own scripts run',
+);
+check(refused.length === 0, `the policy refused nothing: ${refused.slice(0, 3).join(' | ')}`);
 
 // Nothing off this origin. Not a CDN, not a font, not an analytics beacon —
 // there is no third party this app has any business talking to, and the one it

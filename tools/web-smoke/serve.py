@@ -15,6 +15,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+        # The same extra headers as deploy/synology/nginx-web.conf, so the
+        # smoke tests run under what a deployment sends.
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
         # So a reload in the smoke test reloads the app and not a cached copy of
         # the one before the change being tested.
         self.send_header("Cache-Control", "no-store")

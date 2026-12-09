@@ -3,7 +3,8 @@
 ## `flutter_rust_bridge` 2.13.0
 
 The published crate, byte for byte, with two fixes and opt-in lifetime tracing in
-`src/generalized_arc/moi_arc.rs`. [`flutter_rust_bridge.patch`](flutter_rust_bridge.patch)
+`src/generalized_arc/moi_arc.rs`, and one in `src/misc/web_utils.rs` so the web
+core starts without `eval`. [`flutter_rust_bridge.patch`](flutter_rust_bridge.patch)
 contains those changes and nothing else. The root `Cargo.toml` puts this copy in place of the
 registry's with `[patch.crates-io]`, and keeps it out of the workspace with `exclude`,
 so `cargo clippy --workspace`, `cargo fmt --all` and `cargo test --workspace` leave
@@ -40,15 +41,25 @@ and stacks on WASM. It does not change counts or suppress invalid releases, and
 the calls optimize away when the variable is absent. The browser harness and
 capture instructions are in [the smoke-test README](../tools/web-smoke/README.md).
 
+**Without `eval`.** The web thread pool finds the script that starts its
+workers from a stack trace. Upstream gets that trace by evaluating a string,
+which the web app's Content-Security-Policy (`app/web/index.html`) refuses: the
+policy has no `'unsafe-eval'`, because on the web a script on the page can read
+every note. The patch reads the same trace off an `Error` constructed from Rust
+and matches it with the same pattern. The bridge's Dart loader has the same
+problem, and the app does not use it on the web (`app/lib/core/web_core.dart`).
+`just web-smoke` fails if either comes back.
+
 [ADR 0002](../docs/decisions.md#adr-0002) describes the shared native/WASM core.
 The patch retains the `Moi` codec's checked handle pool rather than switching
 to `Nom`: unchecked raw-pointer ownership would make a double release a
 potential use-after-free instead of a pool diagnostic. The lifetime harness
 above is for investigating this risk; a clean run is not proof of a fix.
 
-**On an upgrade.** Check the new release's `moi_arc.rs` first. If it no longer
-takes a blocking lock on the web **and** releases cached Arcs before decrementing
-the pool count, delete this directory, the `[patch.crates-io]`
+**On an upgrade.** Check the new release's `moi_arc.rs` and `web_utils.rs`
+first. If it no longer takes a blocking lock on the web, releases cached Arcs
+before decrementing the pool count, **and** finds its script path without
+`eval`, delete this directory, the `[patch.crates-io]`
 entry and the `exclude`, and you are done. Otherwise:
 
 ```sh

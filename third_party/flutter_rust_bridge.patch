@@ -178,3 +178,42 @@ diff -ruN a/src/generalized_arc/moi_arc.rs b/src/generalized_arc/moi_arc.rs
 +                let _ = (raw, operation, count);
              }
          }
+diff -ruN a/src/misc/web_utils.rs b/src/misc/web_utils.rs
+--- a/src/misc/web_utils.rs
++++ b/src/misc/web_utils.rs
+@@ -19,22 +19,21 @@
+     pub fn js_console_error(msg: &str);
+ }
+
+-/// Copied from https://github.com/chemicstry/wasm_thread/blob/main/src/script_path.js
+ /// Extracts current script file path from artificially generated stack trace
++///
++/// EasyNotes patch (see third_party/README.md): without `eval`. Upstream copies
++/// https://github.com/chemicstry/wasm_thread/blob/main/src/script_path.js and
++/// evaluates it as a string, which a page whose Content-Security-Policy has no
++/// `'unsafe-eval'` refuses, so the thread pool never starts. An `Error` made
++/// from here has the same stack: its first frame with a URL is the
++/// wasm-bindgen glue that constructed it, which is the script wanted.
+ pub(crate) fn script_path() -> Option<String> {
+-    js_sys::eval(
+-        r#"
+-(() => {
+-    try {
+-        throw new Error("Harmless thrown-and-caught error to get script_path");
+-    } catch (e) {
+-        let parts = e.stack.match(/(?:\(|@)(\S+):\d+:\d+/);
+-        return parts[1];
+-    }
+-})()"#,
+-    )
+-    .ok()?
+-    .as_string()
++    let error = js_sys::Error::new("Harmless error to get script_path");
++    let stack = js_sys::Reflect::get(&error, &JsValue::from_str("stack"))
++        .ok()?
++        .as_string()?;
++    let parts = js_sys::RegExp::new(r"(?:\(|@)(\S+):\d+:\d+", "").exec(&stack)?;
++    parts.get(1).as_string()
+ }
+
+ #[cfg(feature = "log")]
