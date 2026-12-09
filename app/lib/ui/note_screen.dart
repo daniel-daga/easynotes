@@ -121,6 +121,11 @@ class _NoteScreenState extends State<NoteScreen> {
   final Map<String, String> _standInFor = {};
   int _pendingItemWrites = 0;
   Completer<void>? _itemWritesDone;
+
+  /// A drop the core's view does not show yet. The list draws it at once, as
+  /// [ReorderableListView] expects: drawn from the old view, the row snapped
+  /// back to where it was picked up and then jumped to where it was dropped.
+  _Drop? _drop;
   bool _allowPop = false;
   bool _waitingToPop = false;
 
@@ -134,11 +139,6 @@ class _NoteScreenState extends State<NoteScreen> {
   /// either ([ADR 0037]).
   Set<String> _folded = const {};
 
-  /// The blank row somebody is about to type in, and the lines this note offers
-  /// back for it. Asked for when a blank row takes focus and dropped as soon as
-  /// anything is typed, so the strip is only ever beside an empty row.
-  String? _focusedBlank;
-  List<String> _suggestions = const [];
   bool _deletionPopScheduled = false;
 
   /// How long the app bar's stack of people may go without asking the core
@@ -194,19 +194,8 @@ class _NoteScreenState extends State<NoteScreen> {
       if (mounted && widget.seedBlankItem) unawaited(_startEmptyChecklist());
     });
     _viewWatch = _noteViewStream.listen((note) {
+      _settleDrop(note);
       _refreshPending();
-      // The strip is for an empty row. The first letter typed is the answer to
-      // it, and the row it belonged to is no longer blank.
-      final blank = _focusedBlank;
-      if (blank != null &&
-          note.items.any(
-            (item) => item.id == blank && item.text.trim().isNotEmpty,
-          )) {
-        setState(() {
-          _focusedBlank = null;
-          _suggestions = const [];
-        });
-      }
       final id = _playingAttachment;
       if (id != null && !note.attachments.any((a) => a.id == id)) {
         unawaited(_stopPlayback());
@@ -666,56 +655,10 @@ class _NoteScreenState extends State<NoteScreen> {
   }
 
   // -- what this person adds over and over ---------------------------------
-
-  /// A row took or lost the caret. Only an empty row asks for suggestions: a
-  /// half-typed line is not what the strip is for.
-  void _onRowFocus(ItemView item, bool focused) {
-    if (!focused) {
-      if (_focusedBlank == item.id) {
-        setState(() {
-          _focusedBlank = null;
-          _suggestions = const [];
-        });
-      }
-      return;
-    }
-    final blank = item.text.trim().isEmpty ? item.id : null;
-    setState(() {
-      _focusedBlank = blank;
-      _suggestions = const [];
-    });
-    if (blank != null) unawaited(_refreshSuggestions());
-  }
-
-  Future<void> _refreshSuggestions() async {
-    final blank = _focusedBlank;
-    if (blank == null) return;
-    try {
-      final lines = await widget.core.suggestions('', limit: 4);
-      if (!mounted || _focusedBlank != blank) return;
-      setState(() => _suggestions = lines);
-    } catch (_) {
-      // Suggestions are a convenience; a note that cannot read its history is
-      // a note with no suggestions, not a note with a problem.
-    }
-  }
-
-  /// Fill the blank row with one of the offered lines, and open the next one.
-  ///
-  /// The row is filled rather than a second row added, so the list ends up with
-  /// exactly what was asked for and the caret stays where the next thing goes.
-  Future<void> _acceptSuggestion(String text) async {
-    final blank = _focusedBlank;
-    if (blank == null) return;
-    await widget.core.setItemText(blank, text);
-    await widget.core.rememberItem(text);
-    if (!mounted) return;
-    setState(() {
-      _focusedBlank = null;
-      _suggestions = const [];
-    });
-    await _addListEntry();
-  }
+  //
+  // Remembered, and not offered back for now: the strip that did so is gone
+  // until it is reworked (#89, #90). The history keeps growing meanwhile, so
+  // the rework starts with something to show.
 
   /// A row was left with [text] in it. This is where a line is remembered, and
   /// where a `# ` at the start turns the row into a section heading.
@@ -799,17 +742,12 @@ class _NoteScreenState extends State<NoteScreen> {
   Future<void> _addListEntry() async {
     _itemWriteStateChanged(true);
     try {
+      // Appended, and left there: the end of the note is the last open row
+      // drawn. Crossed-off items keep their place in the order and are drawn
+      // in their own block, so there is nothing to skip past — moving the new
+      // row to the first of them put it in the middle of the list.
       final id = await widget.core.addItem('');
       _newBlankItems.add(id);
-      final items = widget.core.current.items;
-      final itemIndex = items.indexWhere((item) => item.id == id);
-      if (itemIndex < 0) return;
-
-      // Keep a new unchecked entry at the end of the unchecked group, above the
-      // crossed-off section, even when checked rows were originally interleaved.
-      final firstChecked = items.indexWhere((item) => item.checked);
-      final target = firstChecked < 0 ? items.length - 1 : firstChecked;
-      if (itemIndex != target) await widget.core.moveItem(id, target);
       if (mounted) _focusForItem(id).requestFocus();
     } finally {
       _itemWriteStateChanged(false);
@@ -881,7 +819,6 @@ class _NoteScreenState extends State<NoteScreen> {
     onWriteStateChanged: _itemWriteStateChanged,
     onDelete: () async => _removeItem(await _resolve(item.id)),
     onSettled: widget.library?.sendHeldEdits,
-    onFocusChanged: (focused) => _onRowFocus(item, focused),
     onCommit: (text) => _itemCommitted(item, text),
     onBackspaceEmpty: () async {
       final id = await _resolve(item.id);
@@ -937,12 +874,12 @@ class _NoteScreenState extends State<NoteScreen> {
     _itemWriteStateChanged(true);
     try {
       final after = await _resolve(itemId);
-      final id = await widget.core.addItem('');
+      // One edit that adds the item where the stand-in is drawn. An append and
+      // then a move published a view in between with the row at the end of
+      // the list, and the row went there and came back.
+      final id = await widget.core.insertItemAfter(after, '');
       _newBlankItems.add(id);
       _answer(pending, id);
-      final current = widget.core.current.items;
-      final index = current.indexWhere((item) => item.id == after);
-      if (index >= 0) await widget.core.moveItem(id, index + 1);
       pending.placed = true;
     } catch (e) {
       if (!pending.id.isCompleted) pending.id.completeError(e);
@@ -1105,7 +1042,8 @@ class _NoteScreenState extends State<NoteScreen> {
   /// disagree with the rows it holds. A folded run is left out of the drawing
   /// and stays in the note; the crossed-off block at the bottom is unchanged,
   /// and says which section each tick came from.
-  Widget _checklist(NoteView note) {
+  Widget _checklist(NoteView view) {
+    final note = _withDrop(view);
     final rows = _listRows(note);
 
     return ReorderableListView.builder(
@@ -1146,8 +1084,6 @@ class _NoteScreenState extends State<NoteScreen> {
               onSubmitted: () => _insertItemAfter(item.id),
               onSplit: (tail) => _splitItemAt(item.id, tail),
             );
-          case _ListRowKind.suggestions:
-            return _suggestionStrip();
           case _ListRowKind.add:
             return _addRow();
           case _ListRowKind.addSection:
@@ -1254,9 +1190,6 @@ class _NoteScreenState extends State<NoteScreen> {
       }
     }
 
-    if (_suggestions.isNotEmpty) {
-      rows.add(const _ListRow(_ListRowKind.suggestions));
-    }
     rows.add(const _ListRow(_ListRowKind.add));
     rows.add(const _ListRow(_ListRowKind.addSection));
 
@@ -1333,34 +1266,79 @@ class _NoteScreenState extends State<NoteScreen> {
     final anchor = below?.item ?? without.where(place).lastOrNull?.item;
     if (anchor == null) return;
 
-    final remaining = note.items.where((item) => item.id != moving.id).toList();
-    final at = remaining.indexWhere((item) => item.id == anchor.id);
-    if (at < 0) return;
-    widget.core.moveItem(moving.id, below == null ? at + 1 : at);
+    final drop = _Drop(moving.id, anchor.id, before: below != null);
+    setState(() => _drop = drop);
+    unawaited(_moveDropped(drop));
   }
 
-  /// The lines this note offers back, beside the blank row about to be typed
-  /// in. Gone the moment anything is typed, and empty when the list has nothing
-  /// to offer.
-  Widget _suggestionStrip() => SizedBox(
-    key: const ValueKey('suggestions'),
-    height: 48,
-    child: ListView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      children: [
-        for (final line in _suggestions)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-            child: ActionChip(
-              key: Key('suggestion:$line'),
-              label: Text(line),
-              onPressed: () => _acceptSuggestion(line),
-            ),
-          ),
-      ],
-    ),
-  );
+  Future<void> _moveDropped(_Drop drop) async {
+    // Counted against the core's order, not the one drawn: a drop still in
+    // flight is in the drawing and not yet in the core.
+    final remaining = widget.core.current.items
+        .where((item) => item.id != drop.moving)
+        .toList();
+    final at = remaining.indexWhere((item) => item.id == drop.anchor);
+    if (at < 0) {
+      setState(() => _drop = null);
+      return;
+    }
+    try {
+      await widget.core.moveItem(drop.moving, drop.before ? at : at + 1);
+    } catch (_) {
+      if (!mounted || _drop != drop) return;
+      setState(() => _drop = null);
+      _say("That item couldn't be moved.");
+      return;
+    }
+    if (!mounted || _drop != drop) return;
+    // The core has it. The view with the move may still be on its way, so the
+    // drop is let go when that view arrives — or now, if it already has.
+    drop.landed = true;
+    _settleDrop(widget.core.current);
+  }
+
+  /// Let go of the drop once [note] shows it, or once the core has answered
+  /// and a view after that says otherwise: somebody else's move wins, as it
+  /// would with no drop in flight.
+  void _settleDrop(NoteView note) {
+    final drop = _drop;
+    if (drop == null) return;
+    if (!drop.landed && _dropOrder(note, drop) != null) return;
+    if (mounted) setState(() => _drop = null);
+  }
+
+  /// [view] with the drop in flight drawn where it was let go.
+  NoteView _withDrop(NoteView view) {
+    final drop = _drop;
+    if (drop == null) return view;
+    final items = _dropOrder(view, drop);
+    if (items == null) return view;
+    return NoteView(
+      title: view.title,
+      items: items,
+      rev: view.rev,
+      kind: view.kind,
+      body: view.body,
+      colour: view.colour,
+      colourSet: view.colourSet,
+      attachments: view.attachments,
+    );
+  }
+
+  /// [view]'s items with [drop] applied, or null when there is nothing to
+  /// apply: the view shows it already, or one of its two rows has gone.
+  List<ItemView>? _dropOrder(NoteView view, _Drop drop) {
+    final items = view.items;
+    final from = items.indexWhere((item) => item.id == drop.moving);
+    if (from < 0) return null;
+    final moving = items[from];
+    final rest = [...items]..removeAt(from);
+    final anchor = rest.indexWhere((item) => item.id == drop.anchor);
+    if (anchor < 0) return null;
+    final to = drop.before ? anchor : anchor + 1;
+    if (to == from) return null;
+    return rest..insert(to, moving);
+  }
 
   /// The row that makes the next item.
   Widget _addRow() => ListTile(
@@ -2191,6 +2169,19 @@ class _BodyFieldState extends State<_BodyField> {
   }
 }
 
+/// A row dropped beside [anchor] (above it when [before]) that the core's view
+/// does not show there yet.
+class _Drop {
+  _Drop(this.moving, this.anchor, {required this.before});
+
+  final String moving;
+  final String anchor;
+  final bool before;
+
+  /// The core has answered for the move.
+  bool landed = false;
+}
+
 /// One item row: drag handle when reorderable, checkbox, editable text, delete.
 class _ItemRow extends StatefulWidget {
   const _ItemRow({
@@ -2209,7 +2200,6 @@ class _ItemRow extends StatefulWidget {
     this.onSubmitted,
     this.onSplit,
     this.caretAtStart = false,
-    this.onFocusChanged,
     this.onCommit,
   });
 
@@ -2243,11 +2233,7 @@ class _ItemRow extends StatefulWidget {
   /// rather than after them, for the second half of a split line.
   final bool caretAtStart;
 
-  /// The caret came to this row, or left it. What a suggestion strip waits for:
-  /// an empty row with the caret in it is somebody about to add something.
-  final ValueChanged<bool>? onFocusChanged;
-
-  /// The row settled with [text] in it: what is remembered for suggestions, and
+  /// The row settled with [text] in it: what is remembered of this list, and
   /// where a leading `# ` turns the row into a section heading.
   final Future<void> Function(String text)? onCommit;
 
@@ -2304,7 +2290,6 @@ class _ItemRowState extends State<_ItemRow> {
 
   void _onFocusChange() {
     if (mounted) setState(() {});
-    widget.onFocusChanged?.call(_focus.hasFocus);
     if (!_focus.hasFocus && !_submitting) {
       unawaited(_commit());
       // Leaving a row is the end of typing on it, so what was held for a pause
@@ -2728,9 +2713,6 @@ enum _ListRowKind {
 
   /// Something still to do.
   item,
-
-  /// The lines this note offers back, above the row that makes the next item.
-  suggestions,
 
   /// The row that makes the next item.
   add,

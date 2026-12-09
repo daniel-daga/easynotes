@@ -69,6 +69,11 @@ abstract class NoteCore {
   /// Append an item. Returns its ID.
   Future<String> addItem(String text);
 
+  /// A new item right after [afterId], placed in the same edit that adds it,
+  /// so it is never drawn at the end of the list on its way there. Returns its
+  /// ID.
+  Future<String> insertItemAfter(String afterId, String text);
+
   /// Append a section heading: a row with no checkbox that owns the rows under
   /// it until the next one. Returns its ID.
   ///

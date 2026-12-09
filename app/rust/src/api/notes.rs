@@ -4527,6 +4527,18 @@ impl Note {
         Ok(id.encode())
     }
 
+    /// Enter at the end of an item: a new one right after it, placed in the
+    /// same edit that adds it, so it never shows at the foot of the list first.
+    pub fn insert_item_after(&self, after: String, text: String) -> Result<String, String> {
+        let (id, envelope) = {
+            let mut core = self.shared.locked()?;
+            core.insert_item_after(self.id, item_id(&after)?, text)
+                .map_err(core_text)?
+        };
+        self.send(envelope, false);
+        Ok(id.encode())
+    }
+
     /// Add a section heading: a row with no checkbox that owns the rows under it
     /// until the next one. One edit, so a peer never sees it flash from item to
     /// heading.

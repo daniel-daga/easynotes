@@ -844,10 +844,10 @@ class _NoteListScreenState extends State<NoteListScreen> {
             children: [
               SwitchListTile(
                 key: const Key('suggestions-setting'),
-                title: const Text('Suggest what I add'),
+                title: const Text('Remember what I add'),
                 subtitle: const Text(
-                  'Offers back the things you add to a list. Kept on this '
-                  'device, never sent anywhere.',
+                  'Keeps a list of the things you add to each list, for '
+                  'suggestions. Kept on this device, never sent anywhere.',
                 ),
                 value: widget.library.suggestionsEnabled,
                 onChanged: (on) async {

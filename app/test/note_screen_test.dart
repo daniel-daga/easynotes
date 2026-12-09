@@ -939,7 +939,7 @@ void main() {
 
       expect(visibleItems(tester), ['milk', '', 'bread']);
       expect(core.edits.where((edit) => edit.startsWith('splitItem')), isEmpty);
-      expect(core.edits, contains('addItem()'));
+      expect(core.edits, contains('insertItemAfter($milk, )'));
       expect(focusedFieldText(tester), '');
     });
 
@@ -1803,6 +1803,97 @@ void main() {
     expect(visibleItems(tester), ['three', 'one', 'two']);
   });
 
+  testWidgets('a dropped row is drawn where it landed before the core answers', (
+    tester,
+  ) async {
+    // ReorderableListView expects the list to change in the frame the drop
+    // lands. Drawn from the old view until the core's came back, the row snapped
+    // back to where it was picked up and then jumped to the drop.
+    final core = _SlowMoveCore(items: const ['one', 'two', 'three']);
+    await pumpScreen(tester, core);
+    final id = core.current.items[0].id;
+
+    core.gate = Completer<void>();
+    final list = tester.widget<ReorderableListView>(
+      find.byType(ReorderableListView),
+    );
+    list.onReorderItem!(0, 2);
+    await tester.pump();
+    expect(visibleItems(tester), ['two', 'three', 'one']);
+    expect(core.current.items.map((item) => item.text), [
+      'one',
+      'two',
+      'three',
+    ]);
+
+    core.gate!.complete();
+    for (var i = 0; i < 5; i++) {
+      await tester.pump();
+      expect(visibleItems(tester), ['two', 'three', 'one']);
+    }
+    await tester.pumpAndSettle();
+    expect(core.edits, contains('moveItem($id, 2)'));
+    expect(visibleItems(tester), ['two', 'three', 'one']);
+  });
+
+  testWidgets('a drop the core refuses goes back, and says so', (tester) async {
+    final core = _SlowMoveCore(items: const ['one', 'two', 'three'])
+      ..fail = true;
+    await pumpScreen(tester, core);
+
+    final list = tester.widget<ReorderableListView>(
+      find.byType(ReorderableListView),
+    );
+    list.onReorderItem!(0, 2);
+    await tester.pumpAndSettle();
+
+    expect(visibleItems(tester), ['one', 'two', 'three']);
+    expect(find.text("That item couldn't be moved."), findsOneWidget);
+  });
+
+  testWidgets('enter puts the new row in place in one edit, with no frame '
+      'drawing it anywhere else', (tester) async {
+    final core = FakeNoteCore(items: const ['milk', 'bread', 'eggs']);
+    await pumpScreen(tester, core);
+    final milk = core.current.items[0].id;
+
+    await tester.showKeyboard(find.byKey(Key('text:$milk')));
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(visibleItems(tester), ['milk', '', 'bread', 'eggs']);
+    }
+    await tester.pumpAndSettle();
+
+    expect(core.edits, ['insertItemAfter($milk, )']);
+    expect(core.current.items.map((item) => item.text), [
+      'milk',
+      '',
+      'bread',
+      'eggs',
+    ]);
+  });
+
+  testWidgets(
+    '"Checklist item" adds the new row at the end, past a crossed-off '
+    'one in the middle',
+    (tester) async {
+      // Crossed-off items keep their place in the order and are drawn in their
+      // own block. Moving the new row to the first of them put it mid-list.
+      final core = FakeNoteCore(items: const ['milk', 'bread', 'eggs']);
+      await core.setChecked(core.current.items[1].id, true);
+      core.edits.clear();
+      await pumpScreen(tester, core);
+
+      await tester.tap(find.byKey(const Key('add-list-entry')));
+      await tester.pumpAndSettle();
+
+      expect(visibleItems(tester), ['milk', 'eggs', '']);
+      expect(core.edits, ['addItem()']);
+      expect(focusedFieldText(tester), '');
+    },
+  );
+
   testWidgets('dragging beside a folded section never lands inside it', (
     tester,
   ) async {
@@ -2202,66 +2293,17 @@ void main() {
   });
 
   group('what this person adds over and over', () {
-    testWidgets('a blank row offers back what this list keeps needing', (
+    testWidgets('is not offered back: no strip, even with a history', (
       tester,
     ) async {
-      final core = FakeNoteCore(items: const []);
-      await core.rememberItem('Milk');
-      await core.rememberItem('Bread');
-      await core.rememberItem('Milk');
-      await pumpScreen(tester, core);
-
-      expect(find.byKey(const ValueKey('suggestions')), findsOneWidget);
-      expect(find.byKey(const Key('suggestion:Milk')), findsOneWidget);
-      expect(find.byKey(const Key('suggestion:Bread')), findsOneWidget);
-    });
-
-    testWidgets('tapping a suggestion fills the row and remembers it', (
-      tester,
-    ) async {
+      // The strip is gone until suggestions are reworked (#89, #90).
       final core = FakeNoteCore(items: const []);
       await core.rememberItem('Milk');
       await pumpScreen(tester, core);
 
-      await tester.tap(find.byKey(const Key('suggestion:Milk')));
-      await tester.pumpAndSettle();
-
-      expect(core.current.items.map((i) => i.text), ['Milk', '']);
-      expect(visibleItems(tester), ['Milk', '']);
-      // What is on the list is no longer offered.
+      expect(find.byKey(const ValueKey('suggestions')), findsNothing);
       expect(find.byKey(const Key('suggestion:Milk')), findsNothing);
-      // And the row that was filled is the one that was already there.
-      expect(core.edits, isNot(contains('addItem(Milk)')));
-    });
-
-    testWidgets('typing the first letter takes the strip away', (tester) async {
-      final core = FakeNoteCore(items: const []);
-      await core.rememberItem('Milk');
-      await pumpScreen(tester, core);
-      expect(find.byKey(const ValueKey('suggestions')), findsOneWidget);
-
-      await tester.enterText(
-        find.byKey(Key('text:${core.current.items.single.id}')),
-        'M',
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const ValueKey('suggestions')), findsNothing);
-    });
-
-    testWidgets('a list with nothing to offer draws no strip', (tester) async {
-      final core = FakeNoteCore(items: const []);
-      await pumpScreen(tester, core);
-
-      expect(find.byKey(const ValueKey('suggestions')), findsNothing);
-    });
-
-    testWidgets('a text note offers nothing', (tester) async {
-      final core = FakeNoteCore(kind: NoteKind.text, body: 'milk');
-      await core.rememberItem('Milk');
-      await pumpScreen(tester, core);
-
-      expect(find.byKey(const ValueKey('suggestions')), findsNothing);
+      expect(find.byType(ActionChip), findsNothing);
     });
 
     testWidgets('leaving a row remembers what was typed into it', (
@@ -2335,6 +2377,22 @@ class _GoneCore extends FakeNoteCore {
   }
 }
 
+/// A core that moves items only when told to, or not at all, so a test can look
+/// at the frames between a drop and the core's answer.
+class _SlowMoveCore extends FakeNoteCore {
+  _SlowMoveCore({super.items});
+
+  Completer<void>? gate;
+  bool fail = false;
+
+  @override
+  Future<void> moveItem(String itemId, int toIndex) async {
+    await gate?.future;
+    if (fail) throw StateError('refused');
+    return super.moveItem(itemId, toIndex);
+  }
+}
+
 /// A core that makes items only when told to, so a test can type into the
 /// time it takes.
 class _SlowAddCore extends FakeNoteCore {
@@ -2346,6 +2404,12 @@ class _SlowAddCore extends FakeNoteCore {
   Future<String> addItem(String text) async {
     await gate?.future;
     return super.addItem(text);
+  }
+
+  @override
+  Future<String> insertItemAfter(String afterId, String text) async {
+    await gate?.future;
+    return super.insertItemAfter(afterId, text);
   }
 
   @override

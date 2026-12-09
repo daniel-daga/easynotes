@@ -3199,6 +3199,27 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
         Ok((new_item, envelopes))
     }
 
+    /// Enter at the end of an item: a new item with `text`, right after `after`.
+    ///
+    /// Placed in the same edit that adds it, like [`split_item`](Self::split_item):
+    /// an append followed by a move is two edits, and between them the row is
+    /// drawn at the foot of the list, here and on every peer.
+    pub fn insert_item_after(
+        &mut self,
+        id: NoteId,
+        after: ItemId,
+        text: impl Into<String>,
+    ) -> Result<(ItemId, Vec<u8>)> {
+        self.ensure_open(id)?;
+        let at = self
+            .view(id)?
+            .items
+            .iter()
+            .position(|shown| shown.id == after)
+            .ok_or_else(|| CoreError::UnknownItem(after.encode()))?;
+        self.insert_item_at(id, text, at + 1, false)
+    }
+
     pub fn set_checked(&mut self, id: NoteId, item: ItemId, checked: bool) -> Result<Vec<u8>> {
         self.require_item(id, item)?;
         self.apply_local(id, Edit::SetChecked { id: item, checked })
