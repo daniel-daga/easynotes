@@ -30,17 +30,6 @@ void main() {
         'Look at https://a.example',
       );
     });
-
-    test('a web share target arrives in the query', () {
-      final uri = Uri.parse(
-        'https://notes.example/?share-title=Hi&share-text=milk#join#abc',
-      );
-      expect(
-        sharedTextFromUri(uri),
-        const SharedText(text: 'milk', subject: 'Hi'),
-      );
-      expect(sharedTextFromUri(Uri.parse('https://notes.example/')), isNull);
-    });
   });
 
   group('text or list', () {

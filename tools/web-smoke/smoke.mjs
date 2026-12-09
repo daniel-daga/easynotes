@@ -80,8 +80,8 @@ const database = () => page.evaluate(async () => {
 });
 
 /// Load the app and wait for it to have done its first frame's worth of work.
-async function open() {
-  await page.goto(url, { waitUntil: 'load' });
+async function open(to = url) {
+  await page.goto(to, { waitUntil: 'load' });
   await page.waitForSelector('flutter-view', { timeout: 120_000 });
   // The app opens its database before the first frame, so the wait is for the
   // writes that opening a device makes rather than for anything drawn.
@@ -130,6 +130,19 @@ check(
   Object.keys(second.notes ?? {}).length >= Object.keys(first.notes ?? {}).length,
   'a reloaded tab reads the rows the first one wrote rather than starting over',
 );
+// A link that names the old share target's parameters makes no note: the web
+// app takes no shares (`app/lib/core/shared_text.dart`), and the query leaves
+// the address bar rather than sitting in the history.
+await open(`${url}?share-title=Smoke&share-text=${encodeURIComponent('a link made this')}`);
+const third = await database();
+// A note is a `k/<id>` key; the account document's is the all-zero one.
+const noteKeys = db => Object.keys(db.keys ?? {}).filter(k => k.startsWith('k/') && k !== `k/${account}`);
+check(
+  noteKeys(third).length === noteKeys(second).length,
+  'a link carrying share parameters makes no note',
+);
+check(!(await page.evaluate(() => location.search)), 'the query is gone from the address bar');
+
 check(crashes.length === 0, `the page threw nothing: ${crashes.slice(0, 3).join(' | ')}`);
 
 // Nothing off this origin. Not a CDN, not a font, not an analytics beacon —

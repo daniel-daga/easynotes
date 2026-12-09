@@ -6,10 +6,14 @@
 ///
 /// Android delivers `ACTION_SEND` of `text/plain` to `MainActivity`, which
 /// hands it over on the channels below — on a cold start through
-/// [SharedTexts.initial], on a warm one through [SharedTexts.incoming]. An
-/// installed web app receives it as a Web Share Target, which is a GET of the
-/// app's own URL with the parts in the query ([sharedTextFromUri]). iOS needs a
-/// share extension, which is its own target and waits for a Mac.
+/// [SharedTexts.initial], on a warm one through [SharedTexts.incoming]. iOS
+/// needs a share extension, which is its own target and waits for a Mac.
+///
+/// The web app takes no shares. A Web Share Target declared with GET puts the
+/// shared text in the URL, so the server hosting the app reads it in clear
+/// before the app does, and any link can make a note with no question asked.
+/// A POST target received by a service worker would avoid both; until there is
+/// one, the manifest declares no target and the app reads no share from its URL.
 library;
 
 import 'package:flutter/services.dart';
@@ -51,21 +55,6 @@ SharedText? sharedTextFrom({String? subject, String? text, String? url}) {
   return SharedText(
     text: body,
     subject: title == null || title.isEmpty ? null : title,
-  );
-}
-
-/// The query parameters `web/manifest.json`'s `share_target` names.
-const shareTitleParam = 'share-title';
-const shareTextParam = 'share-text';
-const shareUrlParam = 'share-url';
-
-/// A Web Share Target arrival, read off the URL the browser opened.
-SharedText? sharedTextFromUri(Uri uri) {
-  final query = uri.queryParameters;
-  return sharedTextFrom(
-    subject: query[shareTitleParam],
-    text: query[shareTextParam],
-    url: query[shareUrlParam],
   );
 }
 

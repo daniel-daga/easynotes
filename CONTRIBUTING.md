@@ -94,7 +94,7 @@ threaded-WASM app. The build needs cross-origin isolation when served
 (`Cross-Origin-Opener-Policy: same-origin` and
 `Cross-Origin-Embedder-Policy: require-corp`). The browser recipes
 (`just web-smoke`, `just web-sync-smoke`, `just web-converge`,
-`just web-storage-failure`, `just web-shared-text`) exercise the result
+`just web-storage-failure`) exercise the result
 headlessly.
 
 ## Using an AI assistant

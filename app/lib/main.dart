@@ -144,12 +144,10 @@ Future<void> _startUp() async {
       : _hasNativeDeepLinks
       ? await DeepLinks.initialInvite()
       : null;
-  final initialShare = kIsWeb
-      ? sharedTextFromUri(Uri.base)
-      : _hasNativeShares
-      ? await SharedTexts.initial()
-      : null;
-  // Read, so gone from the address: a reload must not make the note twice.
+  // The web app reads no share from its URL (`shared_text.dart` says why).
+  final initialShare = _hasNativeShares ? await SharedTexts.initial() : null;
+  // Nothing in a query is read, so none is kept: an install that still has the
+  // old share target cached would otherwise leave shared text in the history.
   if (kIsWeb) address_bar.dropQuery();
   final profiles = RelayProfiles(defaultRelay: buildDefaultRelay);
   await profiles.load();
