@@ -1,0 +1,121 @@
+# Play Console declarations (draft)
+
+> **Draft, 2026-12-10 — not yet entered in Play Console.** Answers for the
+> eleven "Deine App fertig einrichten" tasks, derived from the code and docs as
+> of `0c9f533`. Items marked **DECIDE** need the developer's answer; items
+> marked **BLOCKER** must be fixed before the app is sent for review. Once
+> entered, change this header to say when, and keep the file in step with the
+> console.
+
+Facts the answers rest on:
+
+- Permissions (`app/android/app/src/main/AndroidManifest.xml`): `INTERNET`,
+  `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `RECORD_AUDIO` (voice notes),
+  `SCHEDULE_EXACT_ALARM` (reminders, see `docs/android-release.md`); the
+  camera is used by `mobile_scanner` for QR codes, on the device.
+- No analytics, advertising, crash reporting or third-party SDK that sends data
+  (`app/pubspec.yaml`). `EASYNOTES_BILLING` is not set, so the Play build has
+  no billing.
+- Beta builds on the internal track bake in the default relay
+  `https://sync.easynotes.fraisl.eu`, which the developer operates. Note
+  contents, labels, reminders and attachments reach it end-to-end encrypted.
+  It does see IP addresses (rate limiting, in memory; logged only at `debug`),
+  device public keys, opaque note identifiers, request times and sizes
+  (`docs/public/privacy.md`, "Encryption does not hide all metadata").
+- The "account" is a recovery phrase made on the device; no name, email or
+  password. Accounts can be deleted in the app;
+  `https://easynotes.fraisl.eu/account-deletion.html` is live.
+
+## App content
+
+### 1. Datenschutzerklärung (privacy policy)
+
+URL: `https://easynotes.fraisl.eu/privacy.html`
+
+**BLOCKER.** The live page is still the template: it shows
+`[your full legal name or registered organisation]`, `[postal address and
+country]`, the website host, email provider, retention periods and the data
+protection authority as placeholders. It also says the app "does not
+automatically connect to a relay run by EasyNotes", which is not true of a
+beta build with the default relay. Fill in `docs/public/privacy.md` (and its
+`.html`), name `sync.easynotes.fraisl.eu` as a relay EasyNotes operates and what
+it logs, and deploy it (`store-ops/web.py --app easynotes deploy`) before
+submitting.
+
+### 2. Anmeldedaten (app access)
+
+"All functionality is available without special access." The first run makes
+the account on the device; a beta build syncs through the default relay with
+its baked-in key, so a reviewer needs no login.
+
+### 3. Anzeigen (ads)
+
+No, the app contains no ads.
+
+### 4. Einstufung des Inhalts (content rating)
+
+Category: utility, productivity, communication or other. Answer "no" to
+violence, sexuality, language, controlled substances, gambling. **Yes** to
+"users can interact or exchange content": lists are shared with other people
+through a link. No location sharing, no digital purchases. Expected result:
+everyone / PEGI 3 / USK 0, with the "Users interact" descriptor.
+
+### 5. Zielgruppe (target audience)
+
+**DECIDE.** Suggested: 18 and over only; not designed for children, does not
+appeal to children. Choosing any group under 13 puts the app under the Families
+policy and its extra requirements.
+
+### 6. Datensicherheit (data safety)
+
+- Collects or shares user data: **yes** (sync sends identifiers to the
+  developer's relay).
+- Encrypted in transit: yes (TLS, and contents end-to-end).
+- Users can request deletion: yes (in-app account deletion; URL above).
+- Data types, collected, not shared:
+  - **Device or other IDs** — device public keys and opaque note identifiers.
+    Purpose: app functionality. Optional: yes (the app works without a relay).
+    Processed ephemerally: no.
+- Not declared: note text, lists, labels, reminders, voice recordings, images
+  and attachments. They leave the device only end-to-end encrypted, which
+  Google's data-safety guidance does not count as collection; confirm against
+  the current help text when entering it. IP addresses are not a separate data
+  type in the form.
+- Account creation: "My app lets users create an account" → **yes**, method
+  "other" (recovery phrase); deletion URL
+  `https://easynotes.fraisl.eu/account-deletion.html`.
+
+### 7. Behörden-Apps (government apps)
+
+No.
+
+### 8. Finanzfunktionen (financial features)
+
+None.
+
+### 9. Gesundheit (health)
+
+None.
+
+## Store presence
+
+### 10. App-Kategorie und Kontaktdaten
+
+- App or game: app. Category: **Productivity**.
+- Email: `easynotes@fraisl.eu` (repo variable `EASYNOTES_SUPPORT`).
+- Website: `https://easynotes.fraisl.eu`.
+- Phone: **DECIDE** (optional; it is shown publicly — suggested: leave empty).
+
+### 11. Store-Eintrag einrichten
+
+Entered and saved as a draft on 2026-12-10 from
+`fastlane/metadata/android/en-US/`. Remaining: the "Erklärung zu KI-Assets" in
+its review step — **DECIDE**: were the icon (and the feature graphic, which
+contains it) made or edited with AI? Then "Speichern".
+
+## Outside these eleven
+
+- **Exact alarms**: Play asks separately under App content → sensitive
+  permissions; the case is in `docs/android-release.md` ("Exact alarms").
+- The internal track keeps working without any of this; review only matters
+  for the closed test and production.
