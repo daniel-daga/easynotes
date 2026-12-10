@@ -11,12 +11,12 @@
 > the icon is AI-made and the feature graphic contains it; phone screenshots
 > not labelled), and the advertising ID (no).
 >
-> Nothing is sent for review yet. "Veröffentlichungen – Übersicht" keeps
-> "App zur Überprüfung senden" locked until a closed test track is set up
-> (countries, testers, a release); production then needs ≥12 opted-in
-> testers for ≥14 days. The privacy policy was completed 2026-12-10 (see 1);
-> it must be live before anything is sent. Keep this file in step with the
-> console.
+> **Sent for review 2026-12-10** together with the first closed test:
+> track "Geschlossener Test - Alpha", vc 1014 (0.1.14), 177 countries, the
+> email list "testers" (the testerscommunity.com list, 133 addresses, also
+> used for Wordful), feedback to easynotes@fraisl.eu. Production access needs
+> ≥12 of them opted in for ≥14 days, then an application in the dashboard.
+> Keep this file in step with the console.
 
 Facts the answers rest on:
 
