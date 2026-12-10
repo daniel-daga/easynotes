@@ -1,3 +1,5 @@
-Updates since v0.1.12:
+Updates since v0.1.13:
 
-- Maintenance release: no changes to how the app works
+- Checklists: new items appear where you add them, and dragged items stay where you drop them
+- The item suggestions above a checklist are gone for now; they will come back reworked
+- Web app: runs under a stricter security policy and no longer accepts shared text, which kept it off the server
