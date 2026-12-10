@@ -14,9 +14,9 @@
 > Nothing is sent for review yet. "Veröffentlichungen – Übersicht" keeps
 > "App zur Überprüfung senden" locked until a closed test track is set up
 > (countries, testers, a release); production then needs ≥12 opted-in
-> testers for ≥14 days. **BLOCKER** items (the privacy policy is still the
-> template) must be fixed before anything is sent. Keep this file in step
-> with the console.
+> testers for ≥14 days. The privacy policy was completed 2026-12-10 (see 1);
+> it must be live before anything is sent. Keep this file in step with the
+> console.
 
 Facts the answers rest on:
 
@@ -43,15 +43,15 @@ Facts the answers rest on:
 
 URL: `https://easynotes.fraisl.eu/privacy.html`
 
-**BLOCKER.** The live page is still the template: it shows
-`[your full legal name or registered organisation]`, `[postal address and
-country]`, the website host, email provider, retention periods and the data
-protection authority as placeholders. It also says the app "does not
-automatically connect to a relay run by EasyNotes", which is not true of a
-beta build with the default relay. Fill in `docs/public/privacy.md` (and its
-`.html`), name `sync.easynotes.fraisl.eu` as a relay EasyNotes operates and what
-it logs, and deploy it (`store-ops/web.py --app easynotes deploy`) before
-submitting.
+Completed 2026-12-10 in `docs/public/privacy.md` and its `.html`: controller
+Daniel Fraisl, Austria; the relay `sync.easynotes.fraisl.eu` (netcup VPS,
+Germany) named as one EasyNotes operates, offered by Play builds and used only
+once sync is turned on; website and mailbox at Stablepoint (hosting.com UK
+Services Ltd, server in Frankfurt); Austrian Datenschutzbehörde. It commits the
+operator to: server logs with IP addresses deleted after ≤14 days, website logs
+≤30 days, relay backups ≤30 days, support mail 12 months after resolution —
+the relay server and hosting must actually be configured that way. Deploy with
+`store-ops/web.py --app easynotes deploy` before submitting.
 
 ### 2. Anmeldedaten (app access)
 
