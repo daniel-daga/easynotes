@@ -11,54 +11,58 @@
     h1, h2 { line-height: 1.2; }
     h1 { margin-bottom: .35rem; }
     h2 { margin-top: 2.25rem; }
-    .draft { border-left: .25rem solid #bd6b00; padding: .75rem 1rem; background: color-mix(in srgb, CanvasText 7%, Canvas); }
     a { overflow-wrap: anywhere; }
   </style>
 </head>
 <body>
 <main>
   <h1>EasyNotes privacy policy</h1>
-  <p class="draft"><strong>Draft for review.</strong> Before publishing, replace every bracketed item and confirm the website and email hosting details reflect the services you use.</p>
-  <p><strong>Last updated: 17 October 2026</strong></p>
-
-  <p>This notice explains what happens to information when you use the EasyNotes app or visit the EasyNotes website. EasyNotes is a local-first, end-to-end encrypted notes app. It does not ask you to create an account with a name, email address or password.</p>
+  <p><strong>Last updated: 10 December 2026</strong></p>
+  <p>This notice explains what happens to information when you use the EasyNotes app, its sync server, or the EasyNotes website. EasyNotes is a local-first, end-to-end encrypted notes app. It does not ask you to create an account with a name, email address or password.</p>
 
   <h2>Who is responsible</h2>
-  <p>For this website and messages sent to EasyNotes support, the data controller is <strong>[your full legal name or registered organisation]</strong>, at <strong>[postal address and country]</strong>. Contact: <a href="mailto:easynotes@fraisl.eu">easynotes@fraisl.eu</a>.</p>
-  <p>The app does not automatically connect to a relay run by EasyNotes. You choose whether to use a relay and which one. The person or organisation operating that relay is responsible for its operation and its own privacy practices. Check the operator's privacy notice before using its relay.</p>
+  <p>The controller for the EasyNotes website, the EasyNotes relay at <code>sync.easynotes.fraisl.eu</code> and messages sent to EasyNotes support is Daniel Fraisl, Austria. Contact: <a href="mailto:easynotes@fraisl.eu">easynotes@fraisl.eu</a>.</p>
+  <p>The EasyNotes builds on Google Play offer sync through that relay. The app does not connect to it until you turn sync on. You can also use the app without sync, or choose a relay run by someone else. Another relay's operator is responsible for that relay and its own privacy practices; this notice does not cover it.</p>
 
   <h2>Notes and app data</h2>
   <p>Notes, lists, labels, reminders, account settings and attachments are created and managed on your device. The recovery phrase is generated and displayed on your device. EasyNotes has no analytics, advertising or crash-reporting service. Reminders are scheduled on your device.</p>
-  <p>If you use EasyNotes without a relay, the app does not send your notes to an EasyNotes server. If you choose a relay, the app encrypts note contents and attachments on your device before sending them. The relay stores and forwards encrypted data; it does not receive the keys needed to read note titles, text, labels, colours, reminders or attachment contents. Your recovery phrase is not sent to EasyNotes or to the relay. It derives information used to protect and find your encrypted account document; that encrypted document is synced like other data.</p>
-  <p>Encryption does not hide all metadata. The relay operator can see the IP address connecting to it, device public keys, opaque note identifiers, which devices connect to which identifiers, request times, data sizes and sharing requests. A relay or its hosting provider may process or retain connection and security logs, including IP addresses, according to that operator's configuration and policy. EasyNotes cannot set or verify another operator's retention period.</p>
+  <p>If you use EasyNotes without sync, the app does not send your notes anywhere. If you turn sync on, the app encrypts note contents and attachments on your device before sending them. The relay stores and forwards encrypted data; it does not receive the keys needed to read note titles, text, labels, colours, reminders or attachment contents. Your recovery phrase is not sent to the relay. It derives information used to protect and find your encrypted account document; that encrypted document is synced like other data.</p>
+
+  <h2>The EasyNotes relay</h2>
+  <p>Encryption does not hide all metadata. When you sync through the EasyNotes relay, it processes:</p>
+  <ul>
+    <li>the IP address your device connects from,</li>
+    <li>device public keys and opaque note identifiers,</li>
+    <li>which devices are linked to which identifiers, and sharing requests,</li>
+    <li>request times and data sizes,</li>
+    <li>the encrypted notes, attachments and account document themselves.</li>
+  </ul>
+  <p>We use this only to store and deliver your encrypted data, to let the people you share a list with receive it, and to protect the relay against abuse. The relay uses IP addresses to limit how much one address can send; it holds them in memory for that and does not write them to its logs in normal operation. Server logs that do contain IP addresses are deleted after at most 14 days, unless they are needed to investigate a specific attack. The legal basis is providing the sync service you turned on (GDPR Article 6(1)(b)) and our legitimate interest in keeping it secure (Article 6(1)(f)).</p>
+  <p>The relay runs on a virtual server rented from netcup GmbH, Karlsruhe, Germany (<a href="https://www.netcup.com/de/kontakt/datenschutzerklaerung">privacy notice</a>), which processes the data on our behalf in Germany.</p>
   <p>People you share a list with can read and copy information they receive. Removing access or deleting an account cannot erase copies already stored on their devices.</p>
 
   <h2>Website and support messages</h2>
-  <p>When you visit this website, its hosting provider may receive ordinary request information such as your IP address, the page requested, the time of the request, and browser or device details. <strong>Website host: [provider name and link to its privacy notice].</strong> The host's server-log retention and any cookies or other storage depend on its configuration; confirm these details before publishing this policy.</p>
-  <p>If you email support, EasyNotes receives the email address and the information you include in your message, including any attachments. We use it to reply and handle the request. <strong>Email provider: [provider name and link to its privacy notice].</strong> We keep support messages for <strong>[retention period or criteria]</strong>, unless a longer period is needed to resolve the request, meet a legal duty or establish or defend a legal claim. Do not include note contents, recovery phrases, passwords or other secrets in a support email.</p>
-  <p>We do not use support messages for advertising. We do not sell personal information.</p>
+  <p>When you visit this website, its hosting provider receives ordinary request information such as your IP address, the page requested, the time of the request, and browser or device details. The website does not set cookies and uses no analytics. The site is hosted by Stablepoint, operated by hosting.com UK Services Ltd, London, United Kingdom (<a href="https://kb.stablepoint.com/choosing-stablepoint/legal/privacy-policy">privacy notice</a>), on a server in Frankfurt, Germany. Its server logs are kept for at most 30 days.</p>
+  <p>If you email support, EasyNotes receives your email address and what you include in your message, including any attachments. We use it to reply and handle the request. The support mailbox is hosted by the same provider. We keep support messages for 12 months after the request is resolved, unless a longer period is needed to meet a legal duty or to establish or defend a legal claim. Do not include note contents, recovery phrases, passwords or other secrets in a support email.</p>
+  <p>The legal basis for website logs and support messages is our legitimate interest in running a secure website and answering people who contact us (GDPR Article 6(1)(f)). We do not use support messages for advertising. We do not sell personal information.</p>
 
-  <h2>Why we use information</h2>
-  <p>For website security and to respond to support requests, the controller uses the limited information described above to operate the site, prevent abuse and answer people who contact us. The intended legal basis is the controller's legitimate interest in running a secure website and providing support (GDPR Article 6(1)(f)). <strong>Confirm that this basis and the stated purposes match your actual setup before publishing.</strong></p>
-  <p>The app's local note data is used on your device to provide the features you choose. If you use a relay, that relay's operator determines its own purposes, legal basis, recipients and retention. This policy does not replace the operator's notice.</p>
-
-  <h2>Sharing and international transfers</h2>
-  <p>The website host and email provider process information needed to provide those services. <strong>Name both providers, their locations, and any relevant international-transfer safeguards here before publishing.</strong></p>
-  <p>When you choose a relay, encrypted content and the metadata described above are sent to that relay and may be backed up by its operator. When you share a list, its encrypted data is sent to the people you invite through the relay. App stores and download services may process information under their own privacy policies when you obtain or update the app.</p>
-  <p>We may disclose information if a law requires it or to protect rights and security. <strong>Confirm the disclosure process and relevant contact details before publishing.</strong></p>
+  <h2>Recipients and international transfers</h2>
+  <p>netcup (relay) and Stablepoint (website and email) process information on our behalf to provide those services. The relay and website servers are in Germany. hosting.com UK Services Ltd is based in the United Kingdom, for which the European Commission has adopted an adequacy decision.</p>
+  <p>When you share a list, its encrypted data is sent to the people you invite through the relay. Google Play and other download services process information under their own privacy policies when you obtain or update the app.</p>
+  <p>We disclose information to authorities only where a law requires it.</p>
 
   <h2>How long information is kept</h2>
-  <p>Your local notes remain in the app's storage on your device until you delete them or clear that storage. The app does not send them to an EasyNotes server. A relay keeps encrypted data according to its operator's settings. Deleting an account asks the relay to remove the lists you own and your encrypted account document. Relay backups may retain encrypted copies for a period set by the operator. The documented EasyNotes Synology backup setup keeps backups for up to 30 days by default; other operators may use different periods. A small opaque deletion marker may remain on a relay to prevent deleted data from being re-created by an old device.</p>
-  <p>Support emails are kept for the period stated above. Website logs are kept for <strong>[period or criteria set with the hosting provider]</strong>.</p>
+  <p>Your local notes remain in the app's storage on your device until you delete them or clear that storage. On the EasyNotes relay, your encrypted data stays until you delete it. Deleting your account removes the lists you own and your encrypted account document from the relay. Encrypted copies in relay backups are deleted within 30 days. A small opaque deletion marker may remain on the relay to stop an old device from re-creating deleted data.</p>
+  <p>Support emails, server logs and website logs are kept for the periods stated above.</p>
 
   <h2>Your choices and privacy rights</h2>
-  <p>You can use the app without creating an identity account. You can use it without a relay, delete notes, and delete your account in the app. See the <a href="/account-deletion.html">account deletion page</a> for the steps and limits.</p>
-  <p>For personal information handled by the website or support inbox, you may contact <strong>[your full legal name or registered organisation]</strong> at <a href="mailto:easynotes@fraisl.eu">easynotes@fraisl.eu</a> to ask about your rights. If the GDPR applies, these may include rights to access, correct, erase or restrict your personal data, to object to processing based on legitimate interests, and to data portability, subject to the conditions and exceptions in the law. You may also complain to <strong>[name and link of the competent data protection authority]</strong>.</p>
-  <p>For information held by a relay, contact that relay's operator. EasyNotes cannot identify a person from a recovery phrase or retrieve note contents from encrypted relay data.</p>
+  <p>You can use the app without creating an identity account and without sync, delete notes, and delete your account in the app. See the <a href="https://easynotes.fraisl.eu/account-deletion.html">account deletion page</a> for the steps and limits.</p>
+  <p>You may contact <a href="mailto:easynotes@fraisl.eu">easynotes@fraisl.eu</a> to exercise your rights. Under the GDPR you have rights to access, correct, erase or restrict your personal data, to object to processing based on legitimate interests, and to data portability, subject to the conditions and exceptions in the law. You may also complain to the Austrian data protection authority, the <a href="https://dsb.gv.at/">Datenschutzbehörde</a>, or to the authority where you live.</p>
+  <p>Because the relay only holds encrypted data and opaque identifiers, we cannot identify a person from a recovery phrase or read note contents. To act on a request about relay data, we may need you to use the app's own functions, such as deleting your account.</p>
 
   <h2>Security and changes</h2>
   <p>The app encrypts note content before it leaves your device, but no software, device or network can be guaranteed secure. Keep your device protected and store your recovery phrase somewhere safe. The EasyNotes app has not received an independent external security audit.</p>
-  <p>We may update this policy when the app or its services change. The date at the top shows when it was last revised. The published version will be available at <a href="https://easynotes.fraisl.eu/privacy.html">https://easynotes.fraisl.eu/privacy.html</a>.</p>
+  <p>We may update this policy when the app or its services change. The date at the top shows when it was last revised. The current version is at <a href="https://easynotes.fraisl.eu/privacy.html">https://easynotes.fraisl.eu/privacy.html</a>.</p>
 </main>
 </body>
 </html>
