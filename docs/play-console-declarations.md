@@ -1,11 +1,14 @@
 # Play Console declarations (draft)
 
-> **Draft, 2026-12-10 — not yet entered in Play Console.** Answers for the
-> eleven "Deine App fertig einrichten" tasks, derived from the code and docs as
-> of `0c9f533`. Items marked **DECIDE** need the developer's answer; items
-> marked **BLOCKER** must be fixed before the app is sent for review. Once
-> entered, change this header to say when, and keep the file in step with the
-> console.
+> **Partly entered in Play Console, 2026-12-10.** Answers derived from the
+> code and docs as of `0c9f533` and confirmed by the developer. Saved in the
+> console: privacy policy URL (1), app access (2), ads (3), target audience
+> 18+ (5), government apps (7), financial features (8), health (9), and the
+> advertising ID (no). Data safety (6) is a saved draft without its data
+> types; content rating (4) waits on accepting the IARC terms; category and
+> contact (10) and the AI-asset declaration (11) are open. **BLOCKER** items
+> must be fixed before the app is sent for review. Keep this file in step
+> with the console.
 
 Facts the answers rest on:
 
