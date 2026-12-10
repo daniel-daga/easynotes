@@ -1,1 +1,1 @@
-Keep-style notes and lists for Android and the web. The server can't read them.
+Notes and checklists for Android and the web. The server can't read them.

@@ -1,6 +1,6 @@
-<p><b>EasyNotes is a Google Keep-style notes and lists app for Android and the web, with one difference: the relay holds ciphertext and cannot read your notes.</b></p>
+<p><b>EasyNotes is a notes and lists app for Android and the web whose relay holds only ciphertext and cannot read your notes.</b></p>
 
-<p><b>The shape you know.</b> A grid of notes and checklists, colours, pins, labels, reminders and search that works offline. If you have used Keep, you already know where everything is.</p>
+<p><b>The shape you know.</b> A grid of notes and checklists, colours, pins, labels, reminders and search that works offline. If you have used a notes app before, you already know where everything is.</p>
 
 <p><b>The difference.</b> Every note is sealed on your device before it goes anywhere. The relay that stores and forwards it holds ciphertext, not titles, text, labels, colours or reminders. You can run the relay yourself; its operator still cannot read your lists.</p>
 

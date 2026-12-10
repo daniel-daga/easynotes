@@ -1,1 +1,1 @@
-notes,checklist,keep,encrypted,private,shared,lists,sync,offline
+notes,checklist,todo,encrypted,private,shared,lists,sync,offline
