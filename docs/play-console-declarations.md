@@ -1,12 +1,13 @@
 # Play Console declarations (draft)
 
-> **Entered in Play Console, 2026-12-10 (9 of 11).** Answers derived from
+> **Entered in Play Console, 2026-12-10 (10 of 11).** Answers derived from
 > the code and docs as of `0c9f533` and confirmed by the developer. Saved in
-> the console: privacy policy URL (1), app access (2), ads (3), target
-> audience 18+ (5), data safety (6), government apps (7), financial features
-> (8), health (9), category "Effizienz" with contact email and website (10),
-> and the advertising ID (no). Still open: content rating (4) waits on the
-> developer accepting the IARC terms; the store listing (11) waits on the
+> the console: privacy policy URL (1), app access (2), ads (3), content
+> rating (4; the developer accepted the IARC terms; result PEGI 3 / USK 0 /
+> ESRB Everyone, descriptor "Interactive elements: chats"), target audience
+> 18+ (5), data safety (6), government apps (7), financial features (8),
+> health (9), category "Effizienz" with contact email and website (10), and
+> the advertising ID (no). Still open: the store listing (11) waits on the
 > AI-asset declaration. **BLOCKER** items must be fixed before the app is
 > sent for review. Keep this file in step with the console.
 
