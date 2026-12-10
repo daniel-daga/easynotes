@@ -1,14 +1,14 @@
 # Play Console declarations (draft)
 
-> **Partly entered in Play Console, 2026-12-10.** Answers derived from the
-> code and docs as of `0c9f533` and confirmed by the developer. Saved in the
-> console: privacy policy URL (1), app access (2), ads (3), target audience
-> 18+ (5), government apps (7), financial features (8), health (9), and the
-> advertising ID (no). Data safety (6) is a saved draft without its data
-> types; content rating (4) waits on accepting the IARC terms; category and
-> contact (10) and the AI-asset declaration (11) are open. **BLOCKER** items
-> must be fixed before the app is sent for review. Keep this file in step
-> with the console.
+> **Entered in Play Console, 2026-12-10 (9 of 11).** Answers derived from
+> the code and docs as of `0c9f533` and confirmed by the developer. Saved in
+> the console: privacy policy URL (1), app access (2), ads (3), target
+> audience 18+ (5), data safety (6), government apps (7), financial features
+> (8), health (9), category "Effizienz" with contact email and website (10),
+> and the advertising ID (no). Still open: content rating (4) waits on the
+> developer accepting the IARC terms; the store listing (11) waits on the
+> AI-asset declaration. **BLOCKER** items must be fixed before the app is
+> sent for review. Keep this file in step with the console.
 
 Facts the answers rest on:
 
@@ -104,7 +104,7 @@ None.
 
 ### 10. App-Kategorie und Kontaktdaten
 
-- App or game: app. Category: **Productivity**.
+- App or game: app. Category: **Productivity** ("Effizienz" in the German console).
 - Email: `easynotes@fraisl.eu` (repo variable `EASYNOTES_SUPPORT`).
 - Website: `https://easynotes.fraisl.eu`.
 - Phone: **DECIDE** (optional; it is shown publicly — suggested: leave empty).
