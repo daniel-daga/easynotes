@@ -12,9 +12,11 @@
 > not labelled), and the advertising ID (no).
 >
 > **Sent for review 2026-12-10** together with the first closed test:
-> track "Geschlossener Test - Alpha", vc 1014 (0.1.14), 177 countries, the
-> email list "testers" (the testerscommunity.com list, 133 addresses, also
-> used for Wordful), feedback to easynotes@fraisl.eu. Production access needs
+> track "Geschlossener Test - Alpha", vc 1014 (0.1.14), 177 countries,
+> testers via the Google Group `testers-community@googlegroups.com` (what
+> testerscommunity.com asks for: Google Groups, not an email list; first set
+> to the email list "testers", switched minutes later, which restarted the
+> review the same day), feedback to easynotes@fraisl.eu. Production access needs
 > ≥12 of them opted in for ≥14 days, then an application in the dashboard.
 > Keep this file in step with the console.
 
