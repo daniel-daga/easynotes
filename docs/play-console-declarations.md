@@ -1,15 +1,22 @@
 # Play Console declarations (draft)
 
-> **Entered in Play Console, 2026-12-10 (10 of 11).** Answers derived from
-> the code and docs as of `0c9f533` and confirmed by the developer. Saved in
-> the console: privacy policy URL (1), app access (2), ads (3), content
-> rating (4; the developer accepted the IARC terms; result PEGI 3 / USK 0 /
-> ESRB Everyone, descriptor "Interactive elements: chats"), target audience
-> 18+ (5), data safety (6), government apps (7), financial features (8),
-> health (9), category "Effizienz" with contact email and website (10), and
-> the advertising ID (no). Still open: the store listing (11) waits on the
-> AI-asset declaration. **BLOCKER** items must be fixed before the app is
-> sent for review. Keep this file in step with the console.
+> **All 11 entered in Play Console, 2026-12-10.** Answers derived from the
+> code and docs as of `0c9f533` and confirmed by the developer: privacy policy
+> URL (1), app access (2), ads (3), content rating (4; the developer accepted
+> the IARC terms; result PEGI 3 / USK 0 / ESRB Everyone, descriptor
+> "Interactive elements: chats"), target audience 18+ (5), data safety (6),
+> government apps (7), financial features (8), health (9), category
+> "Effizienz" with contact email and website (10), store listing (11; icon and
+> feature graphic labelled as made or edited with AI, the developer confirmed
+> the icon is AI-made and the feature graphic contains it; phone screenshots
+> not labelled), and the advertising ID (no).
+>
+> Nothing is sent for review yet. "Veröffentlichungen – Übersicht" keeps
+> "App zur Überprüfung senden" locked until a closed test track is set up
+> (countries, testers, a release); production then needs ≥12 opted-in
+> testers for ≥14 days. **BLOCKER** items (the privacy policy is still the
+> template) must be fixed before anything is sent. Keep this file in step
+> with the console.
 
 Facts the answers rest on:
 
