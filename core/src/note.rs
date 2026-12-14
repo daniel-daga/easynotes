@@ -152,6 +152,12 @@ const ACCESS_INTENTS: &str = "access-intents";
 /// The setting that says whether the note list is a grid or one column.
 pub const LAYOUT: &str = "layout";
 
+/// The setting that says which relay this account moved to: its canonical
+/// address, never a key ([ADR 0040 §5](../../docs/decisions.md#adr-0040)).
+/// Written on the old relay before a device leaves it, so that the devices
+/// still there can offer to follow.
+pub const RELAY_MOVED_TO: &str = "relay-moved-to";
+
 /// The setting that says whether a checklist's ticked items are shown or
 /// folded away under their header. One for the person rather than one per
 /// note, like [`LAYOUT`]: it is how they like lists, not a fact about a list.
@@ -2346,6 +2352,20 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
             name: name.into(),
             value: value.into(),
         })
+    }
+
+    /// The relay this account last moved to, as written by the device that
+    /// moved ([`RELAY_MOVED_TO`]). A device on that relay already has nothing
+    /// to do; one on any other is being told where the notes went.
+    pub fn relay_moved_to(&self) -> Option<&str> {
+        self.setting(RELAY_MOVED_TO).filter(|url| !url.is_empty())
+    }
+
+    /// Say this account is moving to the relay at `url`. Only an address: a
+    /// relay's key is the person's to give each device, and the account
+    /// document goes to every relay the account is ever on.
+    pub fn set_relay_moved_to(&mut self, url: &str) -> Result<()> {
+        self.set_setting(RELAY_MOVED_TO, url)
     }
 
     /// Whether the note list is drawn as a grid or as one column.

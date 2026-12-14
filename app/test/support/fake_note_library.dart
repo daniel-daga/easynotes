@@ -908,6 +908,22 @@ class FakeNoteLibrary implements NoteLibrary {
     );
   }
 
+  /// What the account says it moved to.
+  @override
+  String? relayMovedTo;
+
+  /// What the next [markRelayMoved] throws, once.
+  Object? markRelayMovedError;
+
+  @override
+  Future<void> markRelayMoved(String url) async {
+    calls.add('markRelayMoved($url)');
+    final error = markRelayMovedError;
+    markRelayMovedError = null;
+    if (error != null) throw error;
+    relayMovedTo = url;
+  }
+
   @override
   Future<OldRelayReport> clearOldRelay(String url, {String? access}) async {
     calls.add('clearOldRelay($url, access: $access)');

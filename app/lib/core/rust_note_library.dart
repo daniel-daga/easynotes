@@ -670,6 +670,13 @@ class RustNoteLibrary implements NoteLibrary, AccountTransfers {
   }
 
   @override
+  String? get relayMovedTo => _library.relayMovedTo();
+
+  @override
+  Future<void> markRelayMoved(String url) =>
+      _library.markRelayMoved(relay: url);
+
+  @override
   Future<OldRelayReport> clearOldRelay(String url, {String? access}) async {
     final report = await _library.clearOldRelay(
       oldRelay: url,

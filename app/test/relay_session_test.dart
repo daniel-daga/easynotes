@@ -11,6 +11,7 @@ import 'support/fake_note_library.dart';
 import 'package:easynotes/core/note_library.dart';
 import 'package:easynotes/core/relay_profiles.dart';
 import 'package:easynotes/core/relay_session.dart';
+import 'package:easynotes/core/sync_status.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -679,6 +680,31 @@ void main() {
         ),
       );
     });
+
+    test('a connected device tells the old relay where the notes are going '
+        'before it leaves (ADR 0040 §5)', () async {
+      final (s, library) = await onOldRelay();
+      library.pushStatus(const SyncStatus(state: SyncState.synced));
+      await s.moveToRelay('https://new.example');
+      expect(library.calls, [
+        'flush()',
+        'markRelayMoved(https://new.example)',
+        'prepareRelayMove()',
+        'connect(https://new.example)',
+      ]);
+    });
+
+    test(
+      'an old relay that does not take the marker does not stop the move',
+      () async {
+        final (s, library) = await onOldRelay();
+        library.pushStatus(const SyncStatus(state: SyncState.synced));
+        library.markRelayMovedError = StateError('no answer');
+        await s.moveToRelay('https://new.example');
+        expect(s.profile.url, 'https://new.example');
+        expect(library.calls, contains('prepareRelayMove()'));
+      },
+    );
 
     test("the new relay's key is kept with the profile", () async {
       final (s, library) = await onOldRelay();

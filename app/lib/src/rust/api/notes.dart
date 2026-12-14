@@ -267,6 +267,17 @@ abstract class Library implements RustOpaqueInterface {
   /// with this name is returned rather than a second one made.
   Future<String> makeTag({required String name});
 
+  /// Tell the devices still on this relay that the account is moving to
+  /// `relay`, and wait for this relay to have it: a marker in the account
+  /// document holding the address only, never a key
+  /// ([ADR 0040 §5](../../../../docs/decisions.md#adr-0040)).
+  ///
+  /// Fails at once when this device is not connected, and after 30 seconds
+  /// when the relay does not acknowledge. Either way the move can go ahead:
+  /// the other devices are then told by the person, as when the old relay
+  /// is gone.
+  Future<void> markRelayMoved({required String relay});
+
   /// Move a note so that it takes `target`'s place in the grid's order.
   ///
   /// Named by the note underneath rather than by an index, because that is what
@@ -391,6 +402,12 @@ abstract class Library implements RustOpaqueInterface {
   /// says when it arrives. Read from the index, so the note is not opened
   /// unless a download has to be.
   Future<Uint8List?> readCover({required String note});
+
+  /// The relay this account moved to, as the device that moved wrote it
+  /// into the account document ([ADR 0040 §5](../../../../docs/decisions.md#adr-0040)).
+  /// The caller compares it with the relay this device is on: the same one
+  /// means there is nothing to follow.
+  String? relayMovedTo();
 
   /// Every reminder this device has decrypted from its account document.
   /// `watch_notes` is also its invalidation stream for local and remote

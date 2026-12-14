@@ -453,3 +453,17 @@ String canonicalRelayUrl(String input) {
     path: path,
   ).toString();
 }
+
+/// Where the notes of [profile] went, when the account says they moved to a
+/// relay other than the one [profile] is on ([marker] is what the account
+/// says, ADR 0040 §5); null when there is nothing to follow.
+String? movedAwayTo(String? marker, RelayProfile profile) {
+  final here = profile.url;
+  if (marker == null || here == null) return null;
+  try {
+    final there = canonicalRelayUrl(marker);
+    return there == here ? null : there;
+  } on FormatException {
+    return null;
+  }
+}
