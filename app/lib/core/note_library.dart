@@ -272,6 +272,7 @@ class RelayMoveReport {
     this.unreachable = 0,
     this.tooLarge = 0,
     this.heldBack = 0,
+    this.caughtUp = false,
   });
 
   /// Notes whose whole document goes to the new relay.
@@ -287,6 +288,42 @@ class RelayMoveReport {
 
   /// Notes whose changes wait until removing a person is finished.
   final int heldBack;
+
+  /// Whether this device had everything the old relay held when it left.
+  /// Only then is deleting the copy there offered
+  /// ([NoteLibrary.clearOldRelay]).
+  final bool caughtUp;
+}
+
+/// What deleting the copy on the relay an account left did (ADR 0040 §6).
+class OldRelayReport {
+  const OldRelayReport({
+    required this.deleted,
+    required this.account,
+    this.shared = 0,
+    this.tooLarge = 0,
+    this.copied = 0,
+    this.waiting = 0,
+  });
+
+  /// Notes deleted from the old relay.
+  final int deleted;
+
+  /// Whether the account itself went from there too.
+  final bool account;
+
+  /// Notes kept there, because someone who has not moved still reads them.
+  final int shared;
+
+  /// Notes kept there, because the new relay could not be sent them whole.
+  final int tooLarge;
+
+  /// Attachment files the new relay lacked, copied across first.
+  final int copied;
+
+  /// Notes the new relay has not acknowledged yet. While there are any,
+  /// nothing was deleted; ask again once sync has caught up.
+  final int waiting;
 }
 
 class SearchHit {
@@ -590,6 +627,15 @@ abstract class NoteLibrary implements StorageHealth, Invites {
   /// relay the profile now names, uploads it. Needs no relay, and is harmless
   /// to repeat.
   Future<RelayMoveReport> prepareRelayMove();
+
+  /// Delete the copy of this account on [url], the relay it moved away from,
+  /// with [access] as that relay's key (ADR 0040 §6). Only the notes this
+  /// person shares with nobody, and the account; attachments the new relay
+  /// lacks are copied there first. Deletes nothing while the relay these
+  /// notes are on now does not hold everything, and says how much it still
+  /// lacks in [OldRelayReport.waiting]. Nothing on this device changes, and
+  /// it is safe to try again.
+  Future<OldRelayReport> clearOldRelay(String url, {String? access});
 
   /// Coordinate network work with app visibility. Hiding flushes local writes
   /// immediately and gives in-flight sync a short grace period to drain.

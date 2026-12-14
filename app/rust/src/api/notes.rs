@@ -628,6 +628,30 @@ pub struct RelayMoveReport {
     pub too_large: u32,
     /// Notes whose updates wait until a removal of a person is made.
     pub held_back: u32,
+    /// Whether this device was caught up with the old relay when it left:
+    /// connected, with everything that relay had. Only then can the copy
+    /// there be deleted without losing something only it held
+    /// ([`Library::clear_old_relay`]).
+    pub caught_up: bool,
+}
+
+/// What deleting the copy on the relay this account left did
+/// ([`Library::clear_old_relay`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OldRelayReport {
+    /// Notes deleted from the old relay.
+    pub deleted: u32,
+    /// Whether the account document went too.
+    pub account: bool,
+    /// Notes kept there because someone else reads them there.
+    pub shared: u32,
+    /// Notes kept there because the new relay could not be sent them whole.
+    pub too_large: u32,
+    /// Attachment files the new relay did not have, copied across first.
+    pub copied: u32,
+    /// Notes the new relay has not acknowledged yet. While there are any,
+    /// nothing was deleted, and the call is to be made again later.
+    pub waiting: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -4227,6 +4251,10 @@ impl Library {
         let device = crate::lock::lock(&self.shared.device)
             .map_err(|_| "sync lock poisoned".to_string())?
             .take();
+        // Read before anything stops: once disconnected, every device is
+        // offline, caught up or not.
+        let caught_up =
+            device.is_some() && self.shared.statuses.overall.get().state == SyncState::Synced;
         self.disconnect()?;
         if let Some(device) = device {
             // A frame applied after the rewind would move a cursor back onto
@@ -4250,7 +4278,107 @@ impl Library {
             unreachable: count(&report.unreachable),
             too_large: count(&report.too_large),
             held_back: count(&report.held_back),
+            caught_up,
         })
+    }
+
+    /// Delete the copy of this account that the relay it moved away from
+    /// still holds ([ADR 0040 §6](../../../../docs/decisions.md#adr-0040)),
+    /// once the relay it is on now holds it all.
+    ///
+    /// Deletes only the notes this person owns and shares with nobody, and
+    /// then the account document; a shared note stays for the members who
+    /// still read it there. Attachments the new relay lacks are copied across
+    /// first, through this device. Refuses, deleting nothing, while the new
+    /// relay has not acknowledged everything, saying so in
+    /// [`OldRelayReport::waiting`]. Nothing on this device changes, and it is
+    /// safe to call again after any failure.
+    ///
+    /// Only for a device that was caught up with the old relay when it left
+    /// ([`RelayMoveReport::caught_up`]): this cannot tell what the old relay
+    /// had that this device never received.
+    pub async fn clear_old_relay(
+        &self,
+        old_relay: String,
+        old_access: Option<String>,
+    ) -> Result<OldRelayReport, String> {
+        let old = easynotes_core::sync::RelayEndpoint::parse(&old_relay)
+            .map_err(|e| e.to_string())?
+            .http_base;
+        let old_access = match old_access.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(raw) => Some(
+                RelayToken::decode(raw)
+                    .map_err(|_| "That is not a relay access key or token.".to_string())?,
+            ),
+        };
+        let new = crate::lock::lock(&self.shared.bound)
+            .map_err(|_| "relay lock poisoned")?
+            .clone()
+            .ok_or("These notes are not on a sync server yet.")?;
+        if new == old {
+            return Err("These notes are still on that sync server.".to_string());
+        }
+        let new_access = crate::lock::lock(&self.shared.access)
+            .map_err(|_| "relay lock poisoned")?
+            .clone();
+        let plan = self
+            .shared
+            .locked()?
+            .old_relay_plan()
+            .map_err(|e| e.to_string())?;
+        if !plan.waiting.is_empty() {
+            // Not an error: the new relay may still be taking what the move
+            // sent, and the caller asks again.
+            return Ok(OldRelayReport {
+                deleted: 0,
+                account: false,
+                shared: plan.shared.len() as u32,
+                too_large: plan.too_large.len() as u32,
+                copied: 0,
+                waiting: plan.waiting.len() as u32,
+            });
+        }
+        let report = OldRelayReport {
+            deleted: plan.purge.iter().filter(|t| !t.account).count() as u32,
+            account: plan.purge.iter().any(|t| t.account),
+            shared: plan.shared.len() as u32,
+            too_large: plan.too_large.len() as u32,
+            copied: 0,
+            waiting: 0,
+        };
+        let store = self.shared.media_store().await?;
+        let peer = self.shared.core.clone();
+        let copied = on_network(async move {
+            use easynotes_core::sync::media::Side;
+            let new_token = easynotes_core::sync::authenticate(&new, new_access.as_ref(), &peer)
+                .await
+                .map_err(|e| format!("The new sync server did not let this device in: {e}"))?;
+            let old_token = easynotes_core::sync::authenticate(&old, old_access.as_ref(), &peer)
+                .await
+                .map_err(|e| format!("The old sync server did not let this device in: {e}"))?;
+            easynotes_core::sync::purge::clear_old_relay(
+                Side {
+                    http_base: &old,
+                    token: &old_token,
+                },
+                Side {
+                    http_base: &new,
+                    token: &new_token,
+                },
+                &*store,
+                &plan,
+            )
+            .await
+            .map_err(|e| {
+                format!(
+                    "The copy on the old sync server could not be deleted ({e}). Your notes \
+                     are safe on this device and the new server; try again."
+                )
+            })
+        })
+        .await?;
+        Ok(OldRelayReport { copied, ..report })
     }
 
     /// Where this device stands with the relay, over all its notes.

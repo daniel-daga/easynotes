@@ -31,6 +31,7 @@ class SyncDevicesScreen extends StatefulWidget {
     this.onAccountDeleted,
     this.onMoveLocalToRelay,
     this.onMoveToRelay,
+    this.onClearOldRelay,
     this.onExportNotes,
     this.onSetAccess,
     this.onSwitchRelay = _ignoreRelaySwitch,
@@ -57,6 +58,10 @@ class SyncDevicesScreen extends StatefulWidget {
   /// sync instead.
   final Future<RelayMoveReport> Function(String, {String? access})?
   onMoveToRelay;
+
+  /// Delete the copy on the server just left, which the move offers last.
+  final Future<OldRelayReport> Function(String, {String? access})?
+  onClearOldRelay;
 
   /// Save a readable copy of every note, which the move offers first.
   final Future<void> Function()? onExportNotes;
@@ -374,6 +379,7 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
           onSwitchRelay: widget.onSwitchRelay,
           onVerifyRelay: widget.library.verifyRelay,
           onMoveToRelay: widget.onMoveToRelay,
+          onClearOldRelay: widget.onClearOldRelay,
           onExportNotes: widget.onExportNotes,
           profile: _profile,
           profiles: widget.profiles,

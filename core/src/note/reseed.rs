@@ -48,6 +48,24 @@ pub struct ReseedReport {
     pub held_back: Vec<NoteId>,
 }
 
+/// What [`NoteCore::old_relay_plan`] found.
+#[derive(Clone, Debug, Default)]
+pub struct OldRelayPlan {
+    /// What to purge from the old relay, in order: the notes, then the
+    /// account document, which is there only if the new relay has it.
+    pub purge: Vec<PurgeTarget>,
+    /// Notes the new relay has not acknowledged yet. While there are any,
+    /// nothing should be purged.
+    pub waiting: Vec<NoteId>,
+    /// Notes that stay because someone else is, or is being, let in.
+    pub shared: Vec<NoteId>,
+    /// Notes that stay because the new relay was not sent them whole.
+    pub too_large: Vec<NoteId>,
+    /// Every attachment in the notes to purge: the new relay must hold their
+    /// bytes before the old one forgets them.
+    pub media: Vec<(NoteId, crate::attachment::Media)>,
+}
+
 impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
     /// Make the next connection give a relay everything this device holds, as
     /// if that relay had never seen any of it
@@ -82,28 +100,15 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
                 report.unreachable.push(id);
                 continue;
             }
-            self.ensure_open(id)?;
-            let identity = &self.identity;
+            let Some((sealed, envelope)) = self.seal_whole(id)? else {
+                report.too_large.push(id);
+                continue;
+            };
+            let (author, counter) = (sealed.author, sealed.counter);
             let note = self
                 .open
                 .get_mut(&id)
                 .ok_or_else(|| CoreError::UnknownNote(id.encode()))?;
-            let counter = note.next_counter;
-            let sealed =
-                match Envelope::seal(identity, id, &note.key, counter, &note.doc.snapshot()) {
-                    Ok(sealed) => sealed,
-                    Err(CoreError::TooLarge { .. }) => {
-                        report.too_large.push(id);
-                        continue;
-                    }
-                    Err(e) => return Err(e),
-                };
-            let author = sealed.author;
-            let envelope = sealed.encode();
-            if envelope.len() > MAX_ENVELOPE_BYTES {
-                report.too_large.push(id);
-                continue;
-            }
             note.next_counter += 1;
             note.seen.insert((author, counter));
             self.store.append(id, &envelope)?;
@@ -115,6 +120,102 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
             report.notes.push(id);
         }
         Ok(report)
+    }
+
+    /// The whole of note `id` as one envelope of this device's own, under its
+    /// next counter, sealed and encoded; `None` when that is larger than an
+    /// envelope may be. Nothing is written.
+    fn seal_whole(&mut self, id: NoteId) -> Result<Option<(Envelope, Vec<u8>)>> {
+        self.ensure_open(id)?;
+        let note = self
+            .open
+            .get(&id)
+            .ok_or_else(|| CoreError::UnknownNote(id.encode()))?;
+        let sealed = match Envelope::seal(
+            &self.identity,
+            id,
+            &note.key,
+            note.next_counter,
+            &note.doc.snapshot(),
+        ) {
+            Ok(sealed) => sealed,
+            Err(CoreError::TooLarge { .. }) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let envelope = sealed.encode();
+        if envelope.len() > MAX_ENVELOPE_BYTES {
+            return Ok(None);
+        }
+        Ok(Some((sealed, envelope)))
+    }
+
+    /// What may go from the relay this account has moved away from, once the
+    /// relay it moved to holds it
+    /// ([ADR 0040 §6](../../../docs/decisions.md#adr-0040)).
+    ///
+    /// Only what nobody else reads there and the new relay has whole: the
+    /// notes this person owns and shares with nobody, each acknowledged by the
+    /// relay this device syncs with now, and then the account document. A
+    /// shared note stays, because a member who has not moved still reads it
+    /// there; so does a note whose whole document did not fit one envelope,
+    /// because the new relay was never sent all of it. A note the new relay
+    /// has not acknowledged is in [`OldRelayPlan::waiting`], and while any is,
+    /// nothing should go.
+    ///
+    /// Call it while connected to the new relay: "acknowledged" means by
+    /// whichever relay this device last synced with.
+    pub fn old_relay_plan(&mut self) -> Result<OldRelayPlan> {
+        let mut plan = OldRelayPlan::default();
+        if !self.has_account() {
+            return Ok(plan);
+        }
+        let invited: HashSet<NoteId> = self.invites()?.into_iter().map(|i| i.note).collect();
+        let mut account = None;
+        for target in self.purge_plan()? {
+            let id = target.note;
+            if target.account {
+                account = Some(target);
+                continue;
+            }
+            if account::is_deleted(self.account.doc.entries(), id) {
+                continue;
+            }
+            let people = self.people(id)?;
+            if people.shared || !people.adding.is_empty() || invited.contains(&id) {
+                plan.shared.push(id);
+                continue;
+            }
+            if self.keyring.note_key(id)?.is_none() || !self.acknowledged(id)? {
+                plan.waiting.push(id);
+                continue;
+            }
+            if self.seal_whole(id)?.is_none() {
+                plan.too_large.push(id);
+                continue;
+            }
+            let view = self.open_note(id)?;
+            plan.media
+                .extend(view.attachments.into_iter().map(|a| (id, a.media)));
+            plan.purge.push(target);
+        }
+        if let Some(account) = account {
+            if self.acknowledged(account.note)? {
+                plan.purge.push(account);
+            } else {
+                plan.waiting.push(account.note);
+            }
+        }
+        Ok(plan)
+    }
+
+    /// Whether the relay this device syncs with has acknowledged everything
+    /// of its own in `id`, the reseeded whole included.
+    fn acknowledged(&self, id: NoteId) -> Result<bool> {
+        let cursor = self.sync_cursor(id)?;
+        Ok(cursor.last_seq > 0
+            && cursor.sent_upto.is_some()
+            && !self.holds_back(id)?
+            && self.unsent(id, cursor.sent_upto)?.is_empty())
     }
 
     /// Forget everything this device knows about a relay's copy of `id`: where

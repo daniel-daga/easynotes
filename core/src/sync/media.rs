@@ -217,6 +217,77 @@ pub async fn download<I: IncomingMedia>(
     Ok(())
 }
 
+/// Whether the relay holds `media` whole and committed. A reservation that is
+/// not committed yet, and an object it has never heard of, are both "no".
+pub async fn committed(
+    http_base: &str,
+    token: &str,
+    note: NoteId,
+    media: &MediaRef,
+) -> Result<bool> {
+    let (status, body, retry_after) = call(
+        "GET",
+        &url(http_base, note, media, "/status"),
+        token,
+        Request::Empty,
+    )
+    .await?;
+    match status {
+        200 => {
+            let now: Status = serde_json::from_slice(&body).map_err(|e| {
+                CoreError::Storage(format!("sync server: an unreadable media status: {e}"))
+            })?;
+            Ok(now.committed)
+        }
+        404 => Ok(false),
+        other => Err(refused(other, &body, retry_after)),
+    }
+}
+
+/// One relay's end of [`copy_between`]: its address and a device token.
+#[derive(Clone, Copy, Debug)]
+pub struct Side<'a> {
+    pub http_base: &'a str,
+    pub token: &'a str,
+}
+
+/// Make sure the relay at `to` holds every variant of an attachment that the
+/// relay at `from` does, before `from` forgets it
+/// ([ADR 0040 §6](../../../docs/decisions.md#adr-0040)). Bytes this device
+/// lacks come down from `from` into its media store first. Returns how many
+/// variants it sent.
+///
+/// A variant neither relay holds is left alone: nothing that is not there can
+/// be lost. Safe to call again after any interruption, as [`upload`] is.
+pub async fn copy_between<S: MediaStorage>(
+    from: Side<'_>,
+    to: Side<'_>,
+    store: &S,
+    note: NoteId,
+    media: &Media,
+) -> Result<u32> {
+    let variants =
+        std::iter::once(&media.original).chain(media.thumbnail.as_ref().map(|t| &t.media));
+    let mut sent = 0;
+    for variant in variants {
+        if committed(to.http_base, to.token, note, variant).await? {
+            continue;
+        }
+        if !store.has(note, variant).await {
+            if !committed(from.http_base, from.token, note, variant).await? {
+                continue;
+            }
+            download_into(from.http_base, from.token, store, note, variant).await?;
+        }
+        upload(to.http_base, to.token, note, variant, |index| {
+            store.read_sealed_chunk(note, variant, index)
+        })
+        .await?;
+        sent += 1;
+    }
+    Ok(sent)
+}
+
 /// Upload an attachment's original and thumbnail from this device's media
 /// store. What a staged import does before its descriptor is published.
 pub async fn upload_media<S: MediaStorage>(

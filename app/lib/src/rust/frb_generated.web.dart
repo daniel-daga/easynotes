@@ -215,6 +215,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NoteView dco_decode_note_view(dynamic raw);
 
   @protected
+  OldRelayReport dco_decode_old_relay_report(dynamic raw);
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
@@ -522,6 +525,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NoteView sse_decode_note_view(SseDeserializer deserializer);
+
+  @protected
+  OldRelayReport sse_decode_old_relay_report(SseDeserializer deserializer);
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
@@ -894,6 +900,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_note_view(NoteView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_old_relay_report(
+    OldRelayReport self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);

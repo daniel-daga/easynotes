@@ -8,7 +8,8 @@ library;
 import 'dart:convert';
 
 import 'package:easynotes/core/default_relay.dart';
-import 'package:easynotes/core/note_library.dart' show RelayMoveReport;
+import 'package:easynotes/core/note_library.dart'
+    show OldRelayReport, RelayMoveReport;
 import 'package:easynotes/core/relay_profiles.dart';
 import 'package:easynotes/core/relay_session.dart';
 import 'package:easynotes/ui/relay_setup_wizard.dart';
@@ -32,8 +33,14 @@ void main() {
   late int exports;
   Object? relayMoveFails;
   late RelayMoveReport relayMoveReport;
+  late List<String> clears;
+  Object? clearFails;
+  late OldRelayReport clearReport;
 
   setUp(() {
+    clears = [];
+    clearFails = null;
+    clearReport = const OldRelayReport(deleted: 2, account: true);
     relayMoves = [];
     exports = 0;
     relayMoveFails = null;
@@ -113,6 +120,12 @@ void main() {
                               return relayMoveReport;
                             }
                           : null,
+                      onClearOldRelay: (url, {access}) async {
+                        events.add('clear old relay');
+                        clears.add(access == null ? url : '$url with $access');
+                        if (clearFails case final error?) throw error;
+                        return clearReport;
+                      },
                       onExportNotes: () async {
                         events.add('export');
                         exports++;
@@ -845,6 +858,105 @@ void main() {
       expect(find.byKey(const Key('relay-setup-retry')), findsNothing);
       await tapKey(tester, 'relay-setup-close');
       expect(result, isTrue);
+    });
+
+    group('deleting the copy on the old server (ADR 0040 §6)', () {
+      const withKey = RelayProfile(
+        id: 'relay',
+        url: 'https://old.example',
+        access: 'old-key',
+      );
+
+      Future<void> moved(WidgetTester tester) async {
+        await pump(
+          tester,
+          mode: RelaySetupMode.moveCollection,
+          profile: withKey,
+        );
+        await enterUrl(tester, 'https://new.example');
+        await enterAccess(tester, null);
+        await tapKey(tester, 'relay-move-confirm');
+      }
+
+      testWidgets('is offered once the move is done, and asks first', (
+        tester,
+      ) async {
+        relayMoveReport = const RelayMoveReport(notes: 3, caughtUp: true);
+        await moved(tester);
+        expect(find.text('The copy on old.example'), findsOneWidget);
+
+        await tapKey(tester, 'relay-clear-old');
+        expect(
+          find.byKey(const Key('relay-clear-old-confirm')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('once all your devices have moved'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('cannot be moved back to old.example'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(clears, isEmpty, reason: 'nothing goes without a yes');
+
+        clearReport = const OldRelayReport(
+          deleted: 2,
+          account: true,
+          shared: 1,
+          copied: 3,
+        );
+        await tapKey(tester, 'relay-clear-old');
+        await tester.tap(find.byKey(const Key('relay-clear-old-delete')));
+        await tester.pumpAndSettle();
+        expect(clears, ['https://old.example with old-key']);
+        final report = tester
+            .widget<Text>(find.byKey(const Key('relay-clear-old-report')))
+            .data!;
+        expect(
+          report,
+          contains('Deleted from old.example: 2 notes and your account.'),
+        );
+        expect(report, contains('3 attachment files the new server'));
+        expect(report, contains('1 shared list stays on old.example'));
+        expect(find.byKey(const Key('relay-clear-old')), findsNothing);
+
+        await tapKey(tester, 'relay-move-close');
+        expect(result, isTrue);
+      });
+
+      testWidgets('is not offered by a device that was behind when it left', (
+        tester,
+      ) async {
+        relayMoveReport = const RelayMoveReport(notes: 3);
+        await moved(tester);
+        expect(find.byKey(const Key('relay-clear-old')), findsNothing);
+        expect(find.text('The copy on old.example'), findsNothing);
+      });
+
+      testWidgets('a refusal is shown and can be tried again', (tester) async {
+        relayMoveReport = const RelayMoveReport(notes: 3, caughtUp: true);
+        clearFails = 'The new sync server does not have all your notes yet';
+        await moved(tester);
+        await tapKey(tester, 'relay-clear-old');
+        await tester.tap(find.byKey(const Key('relay-clear-old-delete')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('relay-clear-old-error')), findsOneWidget);
+        expect(
+          find.textContaining('does not have all your notes'),
+          findsOneWidget,
+        );
+
+        clearFails = null;
+        await tapKey(tester, 'relay-clear-old');
+        await tester.tap(find.byKey(const Key('relay-clear-old-delete')));
+        await tester.pumpAndSettle();
+        expect(clears, hasLength(2));
+        expect(find.byKey(const Key('relay-clear-old-error')), findsNothing);
+        expect(find.byKey(const Key('relay-clear-old-report')), findsOneWidget);
+      });
     });
 
     testWidgets('back from the question leaves nothing moved', (tester) async {

@@ -629,6 +629,57 @@ void main() {
       },
     );
 
+    test('deleting the copy on the old relay waits for the new one first, '
+        'and is refused for the relay in use', () async {
+      final (s, library) = await onOldRelay();
+      await s.moveToRelay('https://new.example');
+      library.calls.clear();
+
+      final report = await s.clearOldRelay(
+        'https://old.example',
+        access: 'old-key',
+      );
+      expect(report.deleted, 1);
+      expect(library.calls, [
+        'syncNow()',
+        'clearOldRelay(https://old.example, access: old-key)',
+      ]);
+
+      library.calls.clear();
+      await expectLater(
+        s.clearOldRelay('wss://new.example/'),
+        throwsStateError,
+      );
+      expect(library.calls, isEmpty);
+    });
+
+    test('deleting the copy on the old relay asks again while the new one '
+        'catches up, and gives up without deleting', () async {
+      final (s, library) = await onOldRelay();
+      await s.moveToRelay('https://new.example');
+      library.calls.clear();
+
+      library.clearOldRelayWaiting = 2;
+      final report = await s.clearOldRelay('https://old.example');
+      expect(report.deleted, 1);
+      expect(
+        library.calls.where((c) => c.startsWith('clearOldRelay(')),
+        hasLength(3),
+      );
+
+      library.clearOldRelayWaiting = 1000;
+      await expectLater(
+        s.clearOldRelay('https://old.example', patience: Duration.zero),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('Nothing was deleted'),
+          ),
+        ),
+      );
+    });
+
     test("the new relay's key is kept with the profile", () async {
       final (s, library) = await onOldRelay();
       final key = base64Url.encode(List.filled(32, 7)).replaceAll('=', '');

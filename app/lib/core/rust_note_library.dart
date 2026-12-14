@@ -665,6 +665,23 @@ class RustNoteLibrary implements NoteLibrary, AccountTransfers {
       unreachable: report.unreachable,
       tooLarge: report.tooLarge,
       heldBack: report.heldBack,
+      caughtUp: report.caughtUp,
+    );
+  }
+
+  @override
+  Future<OldRelayReport> clearOldRelay(String url, {String? access}) async {
+    final report = await _library.clearOldRelay(
+      oldRelay: url,
+      oldAccess: access,
+    );
+    return OldRelayReport(
+      deleted: report.deleted,
+      account: report.account,
+      shared: report.shared,
+      tooLarge: report.tooLarge,
+      copied: report.copied,
+      waiting: report.waiting,
     );
   }
 

@@ -8,7 +8,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `acknowledged`, `all_offline`, `attachment_id`, `begin`, `boxed_keyring`, `boxed_store`, `channel`, `check_room`, `claim`, `clamp_secs`, `close`, `closed`, `coded`, `combined`, `connect_new_documents`, `connect_note`, `core_text`, `disconnect_note`, `entry`, `existing`, `finish_approval`, `flush_notes`, `flushed`, `forget_invite`, `forget`, `forget`, `get`, `hold`, `http_base`, `item_id`, `label_id`, `locked`, `locked`, `locked`, `media_on_disk`, `media_store`, `new`, `new`, `new`, `note_id`, `note_ids`, `nothing_to_sync`, `now`, `of`, `offline`, `on_disk`, `open`, `outgoing`, `publish_soon`, `publish`, `purge_media`, `queue`, `refresh_pre_grant`, `refresh`, `registry`, `reminder_id`, `reminder_time`, `report`, `resend`, `rotate_if_pre_granted`, `send_edit`, `send_replace`, `send`, `settle`, `shared`, `snapshot`, `spawn_watch_status`, `staged`, `start_transfers`, `state`, `stop_transfers`, `subscribe`, `take_pre_grant`, `transfer_views`, `transfers`, `turn_away`, `waiting`, `watch_status`, `wipe_media`, `with_connection`, `wrap_with`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Claim`, `GuestTransfer`, `HeldLibrary`, `MediaPeer`, `NoteStatus`, `OpenLibraries`, `Open`, `OwnerTransfer`, `Peer`, `Shared`, `StatusCell`, `Statuses`, `TransferOffer`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `account_topic`, `acknowledged`, `apply_remote`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `attachment_state`, `attachment`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `compaction`, `cursor`, `deref_mut`, `deref`, `device_key`, `device_key`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `gone`, `is_deleted`, `is_gone`, `partial_cmp`, `publish`, `reach`, `save_cursor`, `settled`, `sign_challenge`, `sign_challenge`, `squash`, `unsent`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `account_topic`, `acknowledged`, `apply_remote`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `attachment_state`, `attachment`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `compaction`, `cursor`, `deref_mut`, `deref`, `device_key`, `device_key`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `gone`, `is_deleted`, `is_gone`, `partial_cmp`, `publish`, `reach`, `save_cursor`, `settled`, `sign_challenge`, `sign_challenge`, `squash`, `unsent`
 
 /// The master key a device wrote beside its database before the app could reach
 /// the OS keychain, if it has one.
@@ -104,6 +104,26 @@ abstract class Library implements RustOpaqueInterface {
   /// key arrives; a declined, expired or withdrawn one stops being waited
   /// on.
   Future<JoinCheckView> checkJoin({required String invite});
+
+  /// Delete the copy of this account that the relay it moved away from
+  /// still holds ([ADR 0040 §6](../../../../docs/decisions.md#adr-0040)),
+  /// once the relay it is on now holds it all.
+  ///
+  /// Deletes only the notes this person owns and shares with nobody, and
+  /// then the account document; a shared note stays for the members who
+  /// still read it there. Attachments the new relay lacks are copied across
+  /// first, through this device. Refuses, deleting nothing, while the new
+  /// relay has not acknowledged everything, saying so in
+  /// [`OldRelayReport::waiting`]. Nothing on this device changes, and it is
+  /// safe to call again after any failure.
+  ///
+  /// Only for a device that was caught up with the old relay when it left
+  /// ([`RelayMoveReport::caught_up`]): this cannot tell what the old relay
+  /// had that this device never received.
+  Future<OldRelayReport> clearOldRelay({
+    required String oldRelay,
+    String? oldAccess,
+  });
 
   /// Shut the store. The library is unusable afterwards, and every method on
   /// it — or on a [`Note`] still held from it — answers "the library is
@@ -1269,6 +1289,59 @@ class NoteView {
           attachments == other.attachments;
 }
 
+/// What deleting the copy on the relay this account left did
+/// ([`Library::clear_old_relay`]).
+class OldRelayReport {
+  /// Notes deleted from the old relay.
+  final int deleted;
+
+  /// Whether the account document went too.
+  final bool account;
+
+  /// Notes kept there because someone else reads them there.
+  final int shared;
+
+  /// Notes kept there because the new relay could not be sent them whole.
+  final int tooLarge;
+
+  /// Attachment files the new relay did not have, copied across first.
+  final int copied;
+
+  /// Notes the new relay has not acknowledged yet. While there are any,
+  /// nothing was deleted, and the call is to be made again later.
+  final int waiting;
+
+  const OldRelayReport({
+    required this.deleted,
+    required this.account,
+    required this.shared,
+    required this.tooLarge,
+    required this.copied,
+    required this.waiting,
+  });
+
+  @override
+  int get hashCode =>
+      deleted.hashCode ^
+      account.hashCode ^
+      shared.hashCode ^
+      tooLarge.hashCode ^
+      copied.hashCode ^
+      waiting.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OldRelayReport &&
+          runtimeType == other.runtimeType &&
+          deleted == other.deleted &&
+          account == other.account &&
+          shared == other.shared &&
+          tooLarge == other.tooLarge &&
+          copied == other.copied &&
+          waiting == other.waiting;
+}
+
 /// A join request this device is waiting on.
 class PendingJoinView {
   final String invite;
@@ -1395,11 +1468,18 @@ class RelayMoveReport {
   /// Notes whose updates wait until a removal of a person is made.
   final int heldBack;
 
+  /// Whether this device was caught up with the old relay when it left:
+  /// connected, with everything that relay had. Only then can the copy
+  /// there be deleted without losing something only it held
+  /// ([`Library::clear_old_relay`]).
+  final bool caughtUp;
+
   const RelayMoveReport({
     required this.notes,
     required this.unreachable,
     required this.tooLarge,
     required this.heldBack,
+    required this.caughtUp,
   });
 
   @override
@@ -1407,7 +1487,8 @@ class RelayMoveReport {
       notes.hashCode ^
       unreachable.hashCode ^
       tooLarge.hashCode ^
-      heldBack.hashCode;
+      heldBack.hashCode ^
+      caughtUp.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1417,7 +1498,8 @@ class RelayMoveReport {
           notes == other.notes &&
           unreachable == other.unreachable &&
           tooLarge == other.tooLarge &&
-          heldBack == other.heldBack;
+          heldBack == other.heldBack &&
+          caughtUp == other.caughtUp;
 }
 
 /// How a reminder repeats, mirrored for Flutter rather than exposing a core

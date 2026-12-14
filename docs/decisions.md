@@ -312,7 +312,7 @@ retained for existing references.
 <a id="adr-0040"></a>
 ## ADR 0040 — Moving to another relay
 
-**Proposed; the move is implemented and offered in Sync & devices. Moving into a collection already on the new relay, and the old relay telling other devices where the notes went, are not built yet.** A move is driven by the
+**Proposed; the move, and deleting the copy left on the old relay, are implemented and offered in Sync & devices. Moving into a collection already on the new relay, and the old relay telling other devices where the notes went, are not built yet.** A move is driven by the
 devices, not by the relays, because the case it exists for is a relay that is
 gone. Before a device connects to the new relay it reseeds: the account
 document and every note it syncs go into its own log as one fresh envelope
@@ -328,6 +328,19 @@ lost. Running a reseed twice is harmless, which is what makes an interrupted
 move resumable. Attachments go up from whichever device holds their bytes, and
 a device that asks for bytes nobody has brought yet waits for them rather than
 failing.
+
+The copy on the old relay can be deleted after a move, never automatically,
+and only from a device that was caught up with the old relay when it left,
+since nothing else can tell what only that relay held. It goes only once the
+new relay has acknowledged everything of that device's, and only for the notes
+this person owns and shares with nobody, and then the account document: a
+shared note stays for the members who still read it there, and a note too
+large to send whole stays as well. Attachments the new relay lacks are copied
+across through the device first. Nothing local is touched. A device still on
+the old relay keeps its notes and is told the account was deleted or moved, in
+words that do not send it to the step that would delete them here; it can
+move later. The old relay keeps a tombstone for every topic it purged, so these
+notes cannot be moved back to it.
 
 <a id="adr-0041"></a>
 ## ADR 0041 — A backup file, and a readable export
