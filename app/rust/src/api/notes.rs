@@ -614,6 +614,22 @@ pub enum SyncState {
     Synced,
 }
 
+/// What getting ready to move to another relay did
+/// ([`Library::prepare_relay_move`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RelayMoveReport {
+    /// Notes whose whole document goes to the new relay.
+    pub notes: u32,
+    /// Notes this device has no key for, such as a joined list whose key never
+    /// arrived. Another device of the account that has the key brings them.
+    pub unreachable: u32,
+    /// Notes too large to send as one piece. What this device has of them in
+    /// its log is still sent.
+    pub too_large: u32,
+    /// Notes whose updates wait until a removal of a person is made.
+    pub held_back: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SyncStatus {
     pub state: SyncState,
@@ -4186,6 +4202,55 @@ impl Library {
         self.shared.stop_transfers();
         self.shared.statuses.all_offline();
         Ok(())
+    }
+
+    /// Get this library ready to move to another relay
+    /// ([ADR 0040](../../../../docs/decisions.md#adr-0040)): stop syncing,
+    /// wait until the engine has finished, reseed, and let go of the relay it
+    /// was bound to. The next [`connect`](Self::connect), to the relay the
+    /// profile now names, uploads everything this device holds, attachments
+    /// included.
+    ///
+    /// Nothing here needs the old relay, which may be gone. Doing it again is
+    /// harmless, and so is connecting to the old relay afterwards: it is sent
+    /// what it already has. The caller commits the profile's new address
+    /// between this and `connect`.
+    pub async fn prepare_relay_move(&self) -> Result<RelayMoveReport, String> {
+        if !self.has_account()? {
+            return Err("Only notes with an account can move to another sync server.".to_string());
+        }
+        // Held typing goes into the log, where the reseed finds it.
+        self.send_held_edits()?;
+        if let Some(queue) = self.shared.statuses.queue() {
+            queue.stop().await;
+        }
+        let device = crate::lock::lock(&self.shared.device)
+            .map_err(|_| "sync lock poisoned".to_string())?
+            .take();
+        self.disconnect()?;
+        if let Some(device) = device {
+            // A frame applied after the rewind would move a cursor back onto
+            // the old relay's numbering, and the new relay would never be
+            // sent what that cursor says it has.
+            tokio::time::timeout(
+                std::time::Duration::from_secs(30),
+                device.shutdown_and_wait(),
+            )
+            .await
+            .map_err(|_| {
+                "Sync did not stop within 30 seconds. Nothing has moved; try again.".to_string()
+            })?;
+        }
+        let report = self.shared.locked()?.reseed().map_err(|e| e.to_string())?;
+        *crate::lock::lock(&self.shared.bound).map_err(|_| "relay lock poisoned")? = None;
+        *crate::lock::lock(&self.shared.access).map_err(|_| "relay lock poisoned")? = None;
+        let count = |ids: &[NoteId]| ids.len() as u32;
+        Ok(RelayMoveReport {
+            notes: count(&report.notes),
+            unreachable: count(&report.unreachable),
+            too_large: count(&report.too_large),
+            held_back: count(&report.held_back),
+        })
     }
 
     /// Where this device stands with the relay, over all its notes.

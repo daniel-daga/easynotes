@@ -359,6 +359,98 @@ class RelaySession extends ChangeNotifier {
     }
   }
 
+  /// Move this profile to another relay (ADR 0040): the same notes,
+  /// account, keys and attachments, on [address] from now on.
+  ///
+  /// Works when the old relay is gone, which is the case this is for: nothing
+  /// here needs it. With [catchUpFirst], it is asked for whatever this device
+  /// has not received yet before anything changes, and a failure then leaves
+  /// everything as it was.
+  ///
+  /// The order makes an interruption at any point safe. The library is made
+  /// ready ([NoteLibrary.prepareRelayMove]) before the profile's address
+  /// changes, so a crash before that change leaves a profile on the old relay
+  /// with everything queued to be sent again, which that relay already has,
+  /// and moving again finishes the job. The address change is one settings
+  /// write; after it, the next launch connects to [address] and sends
+  /// everything. A failure to connect after it is reported as
+  /// [SyncNotStartedAfterMove]: the notes have moved and are here offline.
+  Future<RelayMoveReport> moveToRelay(
+    String address, {
+    String? access,
+    bool catchUpFirst = false,
+  }) {
+    final running = _switching;
+    if (running != null) {
+      return running.then(
+        (_) => throw StateError(
+          'Another server is being selected. Wait for that to finish, then '
+          'move again.',
+        ),
+      );
+    }
+    final done = _moveToRelay(address, access, catchUpFirst: catchUpFirst)
+        .whenComplete(() {
+          _switching = null;
+          notifyListeners();
+        });
+    _switching = done;
+    notifyListeners();
+    return done;
+  }
+
+  Future<RelayMoveReport> _moveToRelay(
+    String address,
+    String? access, {
+    required bool catchUpFirst,
+  }) async {
+    final url = canonicalRelayUrl(address);
+    if (_profile.url == null) {
+      throw StateError(
+        'These notes do not sync yet. Set up sync to give them a server.',
+      );
+    }
+    if (url == _profile.url) {
+      throw StateError('These notes are already on that server.');
+    }
+    if (profiles.profiles.any((p) => p.url == url)) {
+      throw StateError(
+        'This device already has notes on that server. Moving into them is '
+        'not possible yet.',
+      );
+    }
+    if (!_library.hasAccount) {
+      throw StateError(
+        'Only notes with an account can move to another server.',
+      );
+    }
+    if (!_library.canJoin) {
+      throw StateError(
+        'This tab has no storage. Keep it open and save its notes first.',
+      );
+    }
+    await _library.flush();
+    if (_library.storageError != null) {
+      throw StateError(
+        'Some changes could not be saved. Your notes have not moved.',
+      );
+    }
+    if (catchUpFirst) await _library.syncNow();
+    final report = await _library.prepareRelayMove();
+    _profile = await profiles.moveRelay(_profile, url, access: access);
+    // Tell the app about the durable move even if starting sync throws.
+    notifyListeners();
+    try {
+      await _library.connect(url, access: _profile.access);
+    } on Object catch (error) {
+      throw SyncNotStartedAfterMove(
+        'Your notes have moved to $url and are available offline. Sync could '
+        'not start: $error',
+      );
+    }
+    return report;
+  }
+
   /// Keep [access] as this relay's access key, or forget it when null, and
   /// reconnect with it: how a person enters the key a relay asked for, or the
   /// new one after its operator changed it. The same relay and the same

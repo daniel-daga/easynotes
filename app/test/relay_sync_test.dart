@@ -684,6 +684,81 @@ void main() {
     );
   }, skip: skip);
 
+  group('moving to another relay (ADR 0040)', () {
+    test('the notes and their photos go to a new relay from a device, after '
+        'the old relay is gone', () async {
+      final (doomed, doomedUrl) = await _startRelay(relayPath!);
+      addTearDown(doomed.kill);
+      final (a, phrase) = await deviceWithPhrase(relay: doomedUrl);
+      final noteId = await a.createNote();
+      final groceries = await a.openNote(noteId);
+      addTearDown(groceries.dispose);
+      await groceries.setTitle('Groceries');
+      await groceries.addItem('milk');
+      final photo = _png(1600, 1200, 300000);
+      final thumb = _png(320, 240, 4000);
+      final added = await groceries.importAttachment(
+        'market.png',
+        photo,
+        thumbnail: thumb,
+      );
+      await _until(
+        groceries.watch(),
+        (view) => view.attachments.any((x) => x.id == added.id),
+        'A never published its photo',
+      );
+      await synced(groceries, 'A');
+
+      // The relay is gone, and the device is all that is left.
+      doomed.kill();
+      await doomed.exitCode;
+
+      final report = await a.prepareRelayMove();
+      expect(report.notes, 1);
+      expect(report.unreachable, 0);
+      expect(report.tooLarge, 0);
+      await a.connect(otherRelayUrl);
+
+      // Restored from the words on the new relay, another device finds
+      // everything: the note, its contents and both of the photo's bytes.
+      final b = await device(account: false);
+      await b.adoptAccount(phrase.join(' '));
+      await b.connect(otherRelayUrl);
+      await _untilNotes(
+        b.watchNotes(),
+        (notes) =>
+            notes.any((note) => note.id == noteId && note.title == 'Groceries'),
+        'B never received the moved note',
+      );
+      final bGroceries = await b.openNote(noteId);
+      addTearDown(bGroceries.dispose);
+      await _until(
+        bGroceries.watch(),
+        (view) =>
+            view.items.any((item) => item.text == 'milk') &&
+            view.attachments.any((x) => x.id == added.id),
+        'B never received the moved contents',
+      );
+      Future<Uint8List> fetched({required bool thumbnail}) async {
+        final deadline = DateTime.now().add(patience);
+        while (true) {
+          final bytes = await bGroceries.readAttachment(
+            added.id,
+            thumbnail: thumbnail,
+          );
+          if (bytes != null) return bytes;
+          if (DateTime.now().isAfter(deadline)) {
+            fail('the moved photo never arrived');
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      }
+
+      expect(await fetched(thumbnail: true), thumb);
+      expect(await fetched(thumbnail: false), photo);
+    });
+  }, skip: skip);
+
   group('relay profiles', () {
     // Every relay has a profile of its own, and moving between them moves nothing. `relay_session_test.dart`
     // holds the order of a switch against fakes; this runs it with real
@@ -1170,46 +1245,41 @@ void main() {
       },
     );
 
-    test(
-      'a rename reaches the other person in both directions',
-      () async {
-        final (owner, a, noteId) = await owned();
-        await a.setTitle('Groceries');
-        final (guest, _) = await share(owner, noteId);
+    test('a rename reaches the other person in both directions', () async {
+      final (owner, a, noteId) = await owned();
+      await a.setTitle('Groceries');
+      final (guest, _) = await share(owner, noteId);
 
-        // The owner renames. The guest's list must stop showing the name the
-        // note was shared under.
-        await owner.setProfileName('Olga K');
-        await _untilNotes(
-          guest.watchNotes(),
-          (notes) => notes.any(
-            (n) =>
-                n.id == noteId &&
-                n.collaborators.any((c) => c.name == 'Olga K'),
-          ),
-          'the guest kept the name the note was shared under',
-        );
+      // The owner renames. The guest's list must stop showing the name the
+      // note was shared under.
+      await owner.setProfileName('Olga K');
+      await _untilNotes(
+        guest.watchNotes(),
+        (notes) => notes.any(
+          (n) =>
+              n.id == noteId && n.collaborators.any((c) => c.name == 'Olga K'),
+        ),
+        'the guest kept the name the note was shared under',
+      );
 
-        // And a guest cannot change the owner's package, so this way round has
-        // to work through the note itself.
-        await guest.setProfileName('Anna B');
-        await _untilNotes(
-          owner.watchNotes(),
-          (notes) => notes.any(
-            (n) =>
-                n.id == noteId &&
-                n.collaborators.any((c) => c.name == 'Anna B'),
-          ),
-          'the owner kept the name the guest joined under',
-        );
+      // And a guest cannot change the owner's package, so this way round has
+      // to work through the note itself.
+      await guest.setProfileName('Anna B');
+      await _untilNotes(
+        owner.watchNotes(),
+        (notes) => notes.any(
+          (n) =>
+              n.id == noteId && n.collaborators.any((c) => c.name == 'Anna B'),
+        ),
+        'the owner kept the name the guest joined under',
+      );
 
-        // The sharing screen reads the same records as the list.
-        expect(owner.people(noteId).people.map((p) => p.name), [
-          'Olga K',
-          'Anna B',
-        ]);
-      },
-    );
+      // The sharing screen reads the same records as the list.
+      expect(owner.people(noteId).people.map((p) => p.name), [
+        'Olga K',
+        'Anna B',
+      ]);
+    });
 
     test(
       'deleting an account purges the lists it owns: the guest keeps '

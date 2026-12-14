@@ -171,6 +171,12 @@ impl Device {
         self.sync.shutdown();
     }
 
+    /// Close the socket and wait until the engine has finished, so that nothing
+    /// it applies afterwards can move a cursor.
+    pub async fn shutdown_and_wait(&self) {
+        self.sync.shutdown_and_wait().await;
+    }
+
     /// Request an ordered refresh barrier for this device's subscriptions.
     pub fn refresh(
         &self,
