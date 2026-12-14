@@ -587,6 +587,15 @@ class RustNoteLibrary implements NoteLibrary, AccountTransfers {
   Future<void> adoptAccountTransfer() => _library.adoptAccountTransfer();
 
   @override
+  bool accountTransferIsOurs() {
+    try {
+      return _library.accountTransferIsOurs();
+    } on Object {
+      return false;
+    }
+  }
+
+  @override
   String? get profileName => _library.profileName();
 
   @override
@@ -668,6 +677,15 @@ class RustNoteLibrary implements NoteLibrary, AccountTransfers {
       caughtUp: report.caughtUp,
     );
   }
+
+  @override
+  String? get accountId => _library.accountId();
+
+  @override
+  Future<int> leftToUpload() => _library.leftToUpload();
+
+  @override
+  Future<void> wipeLocal() => _library.wipeLocal();
 
   @override
   String? get relayMovedTo => _library.relayMovedTo();

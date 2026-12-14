@@ -7,7 +7,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../core/app_visibility.dart';
 import '../core/billing.dart';
 import '../core/bridge_error.dart';
-import '../core/invites.dart';
+import '../core/note_library.dart';
 import '../core/relay_profiles.dart';
 import '../core/secure_screen.dart';
 
@@ -19,6 +19,8 @@ class AccountTransferScreen extends StatefulWidget {
     required this.profile,
     required this.onMoveLocalToRelay,
     required this.onSetAccess,
+    this.onMoveToRelay,
+    this.follow = false,
     this.billing,
   });
 
@@ -27,6 +29,18 @@ class AccountTransferScreen extends StatefulWidget {
   final Future<void> Function(String address, {String? access})
   onMoveLocalToRelay;
   final Future<void> Function(String? access) onSetAccess;
+
+  /// Takes this device's collection to another relay (ADR 0040). Offered when
+  /// the original device is on another server and this device already has the
+  /// same account: the person moved there from that device, and this one
+  /// follows. Null keeps the old refusal.
+  final Future<RelayMoveReport> Function(String address, {String? access})?
+  onMoveToRelay;
+
+  /// Opens the scanning side on a device that already has its account and a
+  /// server, to follow another of its devices to that device's server
+  /// (ADR 0040 §9). Needs [onMoveToRelay].
+  final bool follow;
 
   /// Where the new device's own token comes from on a hosted relay. Null reads
   /// the build's flag; with no service it stays disabled and the QR carries
@@ -44,6 +58,10 @@ class _AccountTransferScreenState extends State<AccountTransferScreen> {
   String? _message;
   bool _busy = false;
   bool _approved = false;
+
+  /// The other device's server, once the pairing showed that it is this
+  /// account on another server; this device can follow it there.
+  ({String relayUrl, String? relayAccess})? _moveOffer;
 
   /// Whether the pairing has already been cancelled, so [dispose] does not
   /// cancel it a second time after [cancel].
@@ -63,7 +81,8 @@ class _AccountTransferScreenState extends State<AccountTransferScreen> {
   /// arrived with an account and a relay can act as the owner. A guest stays
   /// on the guest's side after adopting, because it is still finishing its own
   /// transfer, and [widget.profile] is a snapshot a move here does not update.
-  late final bool _owner = widget.profile.url != null && _hasAccount;
+  late final bool _owner =
+      !widget.follow && widget.profile.url != null && _hasAccount;
 
   /// The client this screen made; an injected one is left to its owner.
   BillingClient? _ownBilling;
@@ -217,7 +236,40 @@ class _AccountTransferScreenState extends State<AccountTransferScreen> {
       }
       final current = widget.profile.url;
       final address = transfer.relayUrl;
+      if (widget.follow) {
+        // Following is the only thing this screen does here: nothing is
+        // adopted, so another account has nothing to offer.
+        _poller?.cancel();
+        if (!widget.library.accountTransferIsOurs()) {
+          _code = null;
+          throw StateError(
+            'That device has another account. This device can follow only '
+            'its own account to another server.',
+          );
+        }
+        if (current == address) {
+          if (!mounted) return;
+          setState(() {
+            _busy = false;
+            _code = null;
+            _message = 'This device already syncs through $address.';
+          });
+          return;
+        }
+      }
       if (current != null && current != address) {
+        if (widget.onMoveToRelay != null &&
+            widget.library.accountTransferIsOurs()) {
+          // Already this account: nothing to adopt, only a server to follow.
+          _poller?.cancel();
+          if (!mounted) return;
+          setState(() {
+            _busy = false;
+            _code = null;
+            _moveOffer = transfer;
+          });
+          return;
+        }
         throw StateError(
           'Choose the same sync server as the original device in Sync server '
           'settings, then scan again.',
@@ -288,6 +340,34 @@ class _AccountTransferScreenState extends State<AccountTransferScreen> {
     }
   }
 
+  Future<void> _followMove() async {
+    final offer = _moveOffer;
+    final move = widget.onMoveToRelay;
+    if (offer == null || move == null) return;
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      await move(offer.relayUrl, access: offer.relayAccess);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _message = bridgeErrorText(e);
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
+    // The collection moved, so the screen below holds one that has closed.
+    _approved = true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('This device moved to ${offer.relayUrl}.')),
+    );
+    Navigator.of(context).pop(true);
+  }
+
   Future<void> _cancel() async {
     _poller?.cancel();
     _cancelled = true;
@@ -302,7 +382,13 @@ class _AccountTransferScreenState extends State<AccountTransferScreen> {
     final owner = _owner;
     return Scaffold(
       appBar: AppBar(
-        title: Text(owner ? 'Add another device' : 'Add this device'),
+        title: Text(
+          widget.follow
+              ? 'Follow another device'
+              : owner
+              ? 'Add another device'
+              : 'Add this device',
+        ),
       ),
       body: ListView(
         padding: const EdgeInsets.all(24),
@@ -311,6 +397,8 @@ class _AccountTransferScreenState extends State<AccountTransferScreen> {
             Text(
               owner
                   ? 'Scan this QR code with your new device. The QR code is the account, so anyone who sees it can ask for it. Keep this screen open, and approve only a request you started a moment ago on a device in front of you — never one from a code someone read to you or sent you.'
+                  : widget.follow
+                  ? 'On the device that moved to another server, open Sync & devices, choose Add another device, and scan its QR code here. This device then moves to the same server. Nothing is deleted.'
                   : 'Scan the QR code shown by your original device. Both screens show the same code: it is not a check on which device is which.',
             ),
           const SizedBox(height: 20),
@@ -359,7 +447,23 @@ class _AccountTransferScreenState extends State<AccountTransferScreen> {
               ),
             ],
           ],
-          if (!owner && !_approved)
+          if (_moveOffer case final offer? when !_approved) ...[
+            Text(
+              'Your original device syncs through ${offer.relayUrl}, and this '
+              'device through ${widget.profile.url}. They are the same '
+              'account: your notes were moved to the other server. Move this '
+              'device there too, to keep it syncing. Nothing is deleted.',
+              key: const Key('transfer-move-explain'),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              key: const Key('transfer-move-offer'),
+              onPressed: _busy ? null : _followMove,
+              icon: const Icon(Icons.drive_file_move_outline),
+              label: Text('Move this device to ${offer.relayUrl}'),
+            ),
+          ],
+          if (!owner && !_approved && _moveOffer == null)
             FilledButton.icon(
               key: const Key('scan-account-transfer'),
               onPressed: _busy ? null : _startGuest,

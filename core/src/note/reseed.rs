@@ -208,6 +208,28 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
         Ok(plan)
     }
 
+    /// The documents with something of this device's own that the relay it
+    /// syncs with has not acknowledged, the account document included: what a
+    /// device bringing a collection into another profile of the same account
+    /// waits for before it lets go ([ADR 0040 §9](../../../docs/decisions.md#adr-0040)).
+    /// A note this device has no key for has nothing of its own to send.
+    pub fn left_to_send(&self) -> Result<Vec<NoteId>> {
+        let mut left = Vec::new();
+        let mut documents = self.syncable()?;
+        documents.extend(self.account_id());
+        for id in documents {
+            let account = Some(id) == self.account_id();
+            if !account && self.keyring.note_key(id)?.is_none() {
+                continue;
+            }
+            let cursor = self.sync_cursor(id)?;
+            if self.holds_back(id)? || !self.unsent(id, cursor.sent_upto)?.is_empty() {
+                left.push(id);
+            }
+        }
+        Ok(left)
+    }
+
     /// Whether the relay this device syncs with has acknowledged everything
     /// of its own in `id`, the reseeded whole included.
     fn acknowledged(&self, id: NoteId) -> Result<bool> {

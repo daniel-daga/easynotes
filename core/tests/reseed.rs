@@ -172,3 +172,29 @@ fn a_note_larger_than_one_envelope_is_reported_and_keeps_its_log() {
         "what was in the log is still queued, and nothing was added"
     );
 }
+
+#[test]
+fn left_to_send_names_what_the_relay_has_not_acknowledged() {
+    let mut a = blank();
+    assert!(a.left_to_send().unwrap().is_empty(), "no account, nothing");
+    a.create_account().unwrap();
+    let account = a.account_id().unwrap();
+    let note = a.create_note(NoteKind::Checklist).unwrap();
+    a.add_item(note, "milk").unwrap();
+    let left = a.left_to_send().unwrap();
+    assert!(left.contains(&note) && left.contains(&account));
+
+    synced_and_compacted(&mut a, note);
+    assert!(
+        a.left_to_send().unwrap().is_empty(),
+        "everything acknowledged: nothing left"
+    );
+
+    a.add_item(note, "after the move").unwrap();
+    assert_eq!(a.left_to_send().unwrap(), [note]);
+
+    // Reseeding for a new relay queues every document whole again.
+    a.reseed().unwrap();
+    let left = a.left_to_send().unwrap();
+    assert!(left.contains(&note) && left.contains(&account));
+}

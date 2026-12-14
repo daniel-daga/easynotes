@@ -455,6 +455,36 @@ void main() {
       expect(find.byKey(const Key('move-server')), findsNothing);
     });
 
+    testWidgets('a set-up device can follow another of its devices, by '
+        'scanning that one\'s QR code (ADR 0040 §9)', (tester) async {
+      final library = _TransferLibrary();
+      await library.createAccount();
+      await pump(tester, library, onMoveToRelay: move);
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('follow-device')),
+        200,
+      );
+      await tester.tap(find.byKey(const Key('follow-device')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AccountTransferScreen), findsOneWidget);
+      expect(find.text('Follow another device'), findsOneWidget);
+      expect(find.byKey(const Key('scan-account-transfer')), findsOneWidget);
+      expect(find.byKey(const Key('begin-account-transfer')), findsNothing);
+    });
+
+    testWidgets('following is not offered without an account, a server, or '
+        'a way to move', (tester) async {
+      final library = _TransferLibrary();
+      await pump(tester, library, onMoveToRelay: move);
+      expect(find.byKey(const Key('follow-device')), findsNothing);
+
+      await library.createAccount();
+      await pump(tester, library);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('follow-device')), findsNothing);
+    });
+
     testWidgets('a device left behind is told where the notes went, and the '
         'move opens with that address (ADR 0040 §5)', (tester) async {
       final library = FakeNoteLibrary();
@@ -518,6 +548,9 @@ class _TransferLibrary extends FakeNoteLibrary implements AccountTransfers {
 
   @override
   Future<void> cancelAccountTransfer() async {}
+
+  @override
+  bool accountTransferIsOurs() => false;
 
   @override
   Future<({String relayUrl, String? relayAccess})?>

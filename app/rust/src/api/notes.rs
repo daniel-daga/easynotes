@@ -3327,6 +3327,20 @@ impl Library {
         Ok(Some(settings))
     }
 
+    /// Whether the approved transfer waiting here is of the account this
+    /// device already has: then a device on another relay is offered the
+    /// move there rather than refused ([ADR 0040 §10](../../../../docs/decisions.md#adr-0040)).
+    #[frb(sync)]
+    pub fn account_transfer_is_ours(&self) -> Result<bool, String> {
+        let ours = self.shared.locked()?.account_id();
+        Ok(self
+            .transfer_result
+            .lock()
+            .map_err(|_| "transfer state unavailable")?
+            .as_ref()
+            .is_some_and(|t| Some(t.root.document_id()) == ours))
+    }
+
     pub fn adopt_account_transfer(&self) -> Result<(), String> {
         let transfer = self
             .transfer_result
@@ -4280,6 +4294,53 @@ impl Library {
             held_back: count(&report.held_back),
             caught_up,
         })
+    }
+
+    /// The account this library belongs to, by its account document's ID, or
+    /// none. Two profiles with the same one are the same person's.
+    #[frb(sync)]
+    pub fn account_id(&self) -> Result<Option<String>, String> {
+        Ok(self.shared.locked()?.account_id().map(|id| id.encode()))
+    }
+
+    /// How much of what this device holds the relay it syncs with has not
+    /// taken yet: documents with something of its own unacknowledged, and
+    /// attachments still staged here for upload. Zero once a collection
+    /// brought into another profile of the same account is all on the relay
+    /// ([ADR 0040 §9](../../../../docs/decisions.md#adr-0040)).
+    pub async fn left_to_upload(&self) -> Result<u32, String> {
+        let documents = self
+            .shared
+            .locked()?
+            .left_to_send()
+            .map_err(|e| e.to_string())?
+            .len();
+        let staged = self
+            .shared
+            .media_store()
+            .await?
+            .staged()
+            .await
+            .map_err(|e| e.to_string())?
+            .len();
+        Ok((documents + staged) as u32)
+    }
+
+    /// Remove everything this library holds from this device, and nothing
+    /// anywhere else: no relay is told, no list is left. For a collection
+    /// whose notes are all in another profile of the same account now
+    /// ([ADR 0040 §9](../../../../docs/decisions.md#adr-0040)). Refused while
+    /// the library is on a relay. The library must be closed afterwards.
+    pub async fn wipe_local(&self) -> Result<(), String> {
+        if crate::lock::lock(&self.shared.bound)
+            .map_err(|_| "relay lock poisoned")?
+            .is_some()
+        {
+            return Err("These notes are on a sync server; open them without one first.".into());
+        }
+        self.disconnect()?;
+        self.shared.locked()?.wipe().map_err(|e| e.to_string())?;
+        self.wipe_media().await
     }
 
     /// The relay this account moved to, as the device that moved wrote it

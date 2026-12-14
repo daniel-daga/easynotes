@@ -52,6 +52,7 @@ class RelaySetupWizard extends StatefulWidget {
     this.onMoveLocalToRelay,
     this.onMoveToRelay,
     this.onClearOldRelay,
+    this.onRemoveCollection,
     this.onExportNotes,
     this.mode = RelaySetupMode.connect,
     this.profile,
@@ -102,6 +103,10 @@ class RelaySetupWizard extends StatefulWidget {
   /// was up to date with that server when it left.
   final Future<OldRelayReport> Function(String, {String? access})?
   onClearOldRelay;
+
+  /// Remove a collection from this device, offered after its notes went into
+  /// another collection of the same account (ADR 0040 §9).
+  final Future<void> Function(RelayProfile)? onRemoveCollection;
 
   /// Save a readable copy of every note first, offered before a move. Null
   /// where there is nowhere to save one.
@@ -215,6 +220,16 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
   /// Why deleting the copy on the old server failed, if it did.
   String? _clearError;
 
+  /// Whether the old collection has been removed from this device, after a
+  /// move into another one; and why that failed, if it did.
+  bool _removedOld = false;
+  String? _removeError;
+
+  /// Whether the server being moved to already has notes on this device:
+  /// they are moved into, if they are the same account's.
+  bool get _intoExisting =>
+      _canonical != null && widget.profiles.any((p) => p.url == _canonical);
+
   /// Whether to offer deleting the copy on the server just left: only when
   /// this device had everything that server held as it left, since nothing
   /// else can tell what only that server has.
@@ -289,12 +304,8 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
         _canonicalOr(value) == widget.profile?.url) {
       return 'You are already using this sync server.';
     }
-    // Two collections are not merged: a server this device already has notes
-    // on is switched to, not moved into.
-    if (_moving && widget.profiles.any((p) => p.url == _canonicalOr(value))) {
-      return 'This device already has notes on that server. Switch to it '
-          'instead, or choose another server.';
-    }
+    // A server this device already has notes on is moved into, if they are
+    // the same account's (ADR 0040 §9); the move itself checks that.
     return null;
   }
 
@@ -915,6 +926,11 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
                 'them too, from Sync & devices there. Whatever only one of '
                 'them has, such as a photo that was never opened here, '
                 'comes with that device.',
+            if (_intoExisting)
+              'This device already has notes on $host. If they are the same '
+                  'account\'s, these go into them, and the move waits until '
+                  '$host has everything; notes of another account are not '
+                  'put together.',
             'Nothing is deleted from $_currentHost.',
           ].join('\n\n'),
           key: const Key('relay-move-what-moves'),
@@ -958,7 +974,9 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
         ),
         const SizedBox(height: 16),
         Text(
-          'Your notes are moving to $host',
+          report?.merged == true
+              ? 'Your notes are on $host'
+              : 'Your notes are moving to $host',
           key: const Key('relay-move-done'),
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.titleMedium,
@@ -966,8 +984,13 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
         const SizedBox(height: 16),
         Text(
           [
-            'They upload in the background and stay available offline here. '
-                'Sync & devices shows when everything has arrived.',
+            if (report?.merged == true)
+              'They are in the notes this device already had there. The old '
+                  'collection is still on this device, under $_currentHost, '
+                  'until you remove it.'
+            else
+              'They upload in the background and stay available offline here. '
+                  'Sync & devices shows when everything has arrived.',
             if (report != null && report.unreachable > 0)
               '${notes(report.unreachable)} shared with you could not be '
                   'opened on this device. Another of your devices that has '
@@ -981,6 +1004,10 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
           ].join('\n\n'),
           key: const Key('relay-move-report'),
         ),
+        if (report?.merged == true &&
+            widget.onRemoveCollection != null &&
+            _movedFrom != null)
+          ..._removeOldSection(),
         if (_offersClear) ..._clearSection(),
         const SizedBox(height: 24),
         FilledButton(
@@ -1048,5 +1075,79 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
         ),
       ],
     ];
+  }
+
+  /// The offer to remove the old collection from this device, after its
+  /// notes went into another collection of the same account.
+  List<Widget> _removeOldSection() => [
+    const SizedBox(height: 16),
+    if (_removedOld)
+      const Text(
+        'The old collection was removed from this device.',
+        key: Key('relay-move-removed-old'),
+      )
+    else
+      OutlinedButton(
+        key: const Key('relay-move-remove-old'),
+        onPressed: _busy ? null : _removeOld,
+        child: const Text('Remove the old collection from this device'),
+      ),
+    if (_removeError != null) ...[
+      const SizedBox(height: 8),
+      Text(
+        _removeError!,
+        key: const Key('relay-move-remove-old-error'),
+        style: TextStyle(color: Theme.of(context).colorScheme.error),
+      ),
+    ],
+  ];
+
+  Future<void> _removeOld() async {
+    final from = _movedFrom;
+    if (from == null || _busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const Key('relay-move-remove-old-confirm'),
+        title: const Text('Remove the old collection?'),
+        content: Text(
+          'Its notes are in the collection on ${_host ?? 'the new server'} '
+          'now. This removes the old copy from this device only; nothing on '
+          '$_currentHost or any other device changes.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('relay-move-remove-old-yes'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _removeError = null;
+    });
+    try {
+      await widget.onRemoveCollection!(from);
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _removedOld = true;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _removeError = error is StateError
+            ? error.message.toString()
+            : '$error';
+      });
+    }
   }
 }

@@ -273,6 +273,7 @@ class RelayMoveReport {
     this.tooLarge = 0,
     this.heldBack = 0,
     this.caughtUp = false,
+    this.merged = false,
   });
 
   /// Notes whose whole document goes to the new relay.
@@ -293,6 +294,21 @@ class RelayMoveReport {
   /// Only then is deleting the copy there offered
   /// ([NoteLibrary.clearOldRelay]).
   final bool caughtUp;
+
+  /// Whether the notes went into a collection of the same account this device
+  /// already had on the new relay, rather than taking the new relay along
+  /// (ADR 0040 §9). The old collection is then still on this device, under
+  /// its old server, until the person removes it.
+  final bool merged;
+
+  RelayMoveReport asMerged() => RelayMoveReport(
+    notes: notes,
+    unreachable: unreachable,
+    tooLarge: tooLarge,
+    heldBack: heldBack,
+    caughtUp: caughtUp,
+    merged: true,
+  );
 }
 
 /// What deleting the copy on the relay an account left did (ADR 0040 §6).
@@ -627,6 +643,19 @@ abstract class NoteLibrary implements StorageHealth, Invites {
   /// relay the profile now names, uploads it. Needs no relay, and is harmless
   /// to repeat.
   Future<RelayMoveReport> prepareRelayMove();
+
+  /// The account this library belongs to, as its account document's ID, or
+  /// null without one. Two libraries with the same one are the same person's.
+  String? get accountId;
+
+  /// How much the relay this library is on has not taken yet: documents with
+  /// something of this device's own unacknowledged, and attachments still
+  /// staged for upload. Zero once everything is there.
+  Future<int> leftToUpload();
+
+  /// Remove everything this library holds from this device, and nothing
+  /// anywhere else. Refused while it is on a relay. Close it afterwards.
+  Future<void> wipeLocal();
 
   /// The relay this account moved to, as the device that moved wrote it into
   /// the account (ADR 0040 §5), or null. An address only, never a key. A

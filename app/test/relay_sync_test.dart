@@ -1056,6 +1056,48 @@ void main() {
       expect(restored.notes.map((n) => n.id), isNot(contains(hardwareId)));
     });
 
+    test('a collection moves into one of the same account already on the '
+        'new relay, and the old one can then go (ADR 0040 §9)', () async {
+      final (session, phrase) = await start(relayUrl);
+      final old = session.profile;
+      final first = session.library;
+      final fromOld = await first.createNote();
+      final oldNote = await first.openNote(fromOld);
+      await oldNote.setTitle('From the old server');
+      await oldNote.dispose();
+      await synced(first, 'the old relay never took the note');
+
+      // The same account, set up on the other relay as well, with a note of
+      // its own: as after pairing or the twelve words there.
+      final there = await profiles.prepare(otherRelayUrl);
+      final thereLibrary = await openIn(there, connect: false);
+      await thereLibrary.adoptAccount(phrase.join(' '));
+      await thereLibrary.connect(otherRelayUrl);
+      final alreadyThere = await thereLibrary.createNote();
+      final thereNote = await thereLibrary.openNote(alreadyThere);
+      await thereNote.setTitle('Already there');
+      await thereNote.dispose();
+      await synced(thereLibrary, 'the other relay never took its note');
+      await thereLibrary.dispose();
+
+      final report = await session.moveToRelay(otherRelayUrl);
+      expect(report.merged, isTrue);
+      expect(session.profile.id, there.id);
+      final merged = session.library;
+      expect(merged, isNot(same(first)));
+      await _untilNotes(
+        merged.watchNotes(),
+        (notes) =>
+            notes.any((n) => n.id == fromOld) &&
+            notes.any((n) => n.id == alreadyThere),
+        'the collection there never received the old one\'s note',
+      );
+
+      await session.removeCollection(old);
+      expect(profiles.profiles.map((p) => p.id), isNot(contains(old.id)));
+      expect(session.profile.id, there.id);
+    });
+
     test('a restart opens the relay that was selected last', () async {
       final (session, _) = await start(relayUrl);
       final id = await session.library.createNote();

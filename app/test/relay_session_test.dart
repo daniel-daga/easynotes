@@ -81,6 +81,7 @@ void main() {
   late List<_Library> opened;
   Object? failOpen;
   bool autoAccount = true;
+  String? Function(RelayProfile)? accountOf;
 
   setUp(() async {
     FlutterSecureStorage.setMockInitialValues({});
@@ -90,6 +91,7 @@ void main() {
     opened = [];
     failOpen = null;
     autoAccount = true;
+    accountOf = null;
   });
 
   Future<NoteLibrary> open(
@@ -105,6 +107,7 @@ void main() {
       await library.createAccount();
       library.calls.clear();
     }
+    library.accountIdOverride = accountOf?.call(profile);
     if (connect && profile.url != null) await library.connect(profile.url!);
     opened.add(library);
     return library;
@@ -705,6 +708,97 @@ void main() {
         expect(library.calls, contains('prepareRelayMove()'));
       },
     );
+
+    group('into a collection this device already has there (ADR 0040 §9)', () {
+      test(
+        'of the same account: everything goes up first, then that '
+        'collection is opened, and the old one stays until removed',
+        () async {
+          final (s, library) = await onOldRelay();
+          final old = s.profile;
+          library.accountIdOverride = 'the account';
+          accountOf = (_) => 'the account';
+          final there = await profiles.prepare('https://new.example');
+          library.leftToUploadAnswers = [2, 0];
+
+          final report = await s.moveToRelay('https://new.example');
+
+          expect(report.merged, isTrue);
+          expect(s.profile.id, there.id);
+          expect(s.profile.url, 'https://new.example');
+          expect(library.disposed, isTrue);
+          expect(library.calls.where((c) => c != 'syncNow()'), [
+            'flush()',
+            'prepareRelayMove()',
+            'connect(https://new.example)',
+            'leftToUpload()',
+            'leftToUpload()',
+            'prepareRelayMove()',
+            'flush()',
+            'dispose()',
+          ]);
+          expect(
+            profiles.profiles.where((p) => p.id == old.id).single.url,
+            'https://old.example',
+            reason: 'the old collection keeps its own server',
+          );
+
+          await s.removeCollection(old);
+          expect(opened.last.wiped, isTrue);
+          expect(opened.last.disposed, isTrue);
+          expect(profiles.profiles.where((p) => p.id == old.id), isEmpty);
+          await expectLater(s.removeCollection(s.profile), throwsStateError);
+        },
+      );
+
+      test('of another account: refused before anything changes', () async {
+        final (s, library) = await onOldRelay();
+        library.accountIdOverride = 'mine';
+        accountOf = (_) => 'someone else';
+        await profiles.prepare('https://new.example');
+
+        await expectLater(
+          s.moveToRelay('https://new.example'),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('another account'),
+            ),
+          ),
+        );
+        expect(library.calls, isEmpty);
+        expect(s.profile.url, 'https://old.example');
+      });
+
+      test('that never takes everything: the notes go back to their own '
+          'server', () async {
+        final (s, library) = await onOldRelay();
+        library.accountIdOverride = 'the account';
+        accountOf = (_) => 'the account';
+        await profiles.prepare('https://new.example');
+        library.leftToUploadAnswers = [3];
+        s.bringIntoPatience = Duration.zero;
+
+        await expectLater(
+          s.moveToRelay('https://new.example'),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('still here'),
+            ),
+          ),
+        );
+        expect(s.profile.url, 'https://old.example');
+        expect(s.library, same(library));
+        expect(library.disposed, isFalse);
+        expect(library.calls.skip(library.calls.length - 2), [
+          'prepareRelayMove()',
+          'connect(https://old.example)',
+        ]);
+      });
+    });
 
     test("the new relay's key is kept with the profile", () async {
       final (s, library) = await onOldRelay();
