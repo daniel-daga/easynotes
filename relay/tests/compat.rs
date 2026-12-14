@@ -16,7 +16,9 @@
 //!   database and served by this build's relay, from which that fresh device
 //!   gets every note, the shared one included, and the attachment's bytes. That
 //!   part needs `DATABASE_URL`, as the other Postgres tests do; CI sets it;
-//! * an invite link, parsed.
+//! * an invite link, parsed;
+//! * the owner's backup file, restored with the phrase into a fresh device
+//!   (sets written since backup files exist).
 //!
 //! Every sealed format the relay keeps (updates, access packages, a compacted
 //! base, the account record, a media object) is in the dump and in the stores,
@@ -621,6 +623,7 @@ async fn write_compat_fixtures() {
     for device in ["ada", "ben"] {
         settle_sqlite(&out.join(device));
     }
+    write_backup_file(&out);
 
     std::fs::write(
         out.join("tab.json"),
@@ -677,6 +680,58 @@ async fn write_compat_fixtures() {
         ),
     )
     .unwrap();
+}
+
+/// The owner's backup file ([ADR 0041](../../docs/decisions.md#adr-0041)),
+/// written from a copy of the owner's stores in `set`: writing one spends a
+/// counter, and a fixture must not change.
+fn write_backup_file(set: &Path) {
+    let scratch = tempfile::tempdir().unwrap();
+    copy_dir(&set.join("ada"), &scratch.path().join("ada"));
+    let mut ada = on_disk(&scratch.path().join("ada"));
+    let master = master_key_from_file(scratch.path().join("ada/master.key")).unwrap();
+    let media = MediaStore::open(scratch.path().join("ada/media"), master).unwrap();
+    let (bytes, report) = ada
+        .write_backup(Vec::new(), &mut |note, variant| {
+            media
+                .has(note, variant)
+                .then(|| media.read_sealed(note, variant))
+                .transpose()
+        })
+        .unwrap();
+    assert_eq!(report.missing_media, 0, "the owner holds every attachment");
+    assert!(report.media > 0, "an attachment is in the backup");
+    std::fs::write(set.join("ada.backup"), bytes).unwrap();
+}
+
+/// The backup file round trip on the newest set, so that writing and reading
+/// one are exercised on every run, before a release has a backup file of its
+/// own: written from a copy of that set's owner, then read as a set's is.
+#[test]
+fn a_backup_of_the_newest_set_restores() {
+    let mut sets: Vec<PathBuf> = std::fs::read_dir(compat_root())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.join("expect.json").exists())
+        .collect();
+    sets.sort_by_key(|p| {
+        p.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .trim_start_matches('v')
+            .split('.')
+            .map(|n| n.parse::<u64>().unwrap_or(0))
+            .collect::<Vec<_>>()
+    });
+    let newest = sets.last().expect("a fixture set");
+    let scratch = tempfile::tempdir().unwrap();
+    let set = scratch.path().join("set");
+    copy_dir(newest, &set);
+    write_backup_file(&set);
+    let mut expect: Expect =
+        serde_json::from_str(&std::fs::read_to_string(set.join("expect.json")).unwrap()).unwrap();
+    forget_item_text_written_as_a_string(&mut expect);
+    read_the_backup(&set, &expect, "a backup of the newest set");
 }
 
 /// Leave a SQLite database as one self-contained file: the log folded in and
@@ -819,6 +874,7 @@ async fn every_fixture_set_still_reads() {
         let name = set.file_name().unwrap().to_string_lossy().into_owned();
         read_local_stores(&set, &expect, &name);
         read_the_tab(&set, &expect, &name);
+        read_the_backup(&set, &expect, &name);
         InviteSecret::from_link(&expect.invite_link)
             .unwrap_or_else(|e| panic!("{name}: its invite link no longer parses: {e}"));
         RecoveryPhrase::parse(&expect.phrase)
@@ -923,6 +979,64 @@ fn read_local_stores(set: &Path, expect: &Expect, name: &str) {
             "{name}: the guest's {:?}",
             note.title
         );
+    }
+}
+
+/// The owner's backup file, restored with the phrase into a fresh device
+/// ([ADR 0041](../../docs/decisions.md#adr-0041)).
+fn read_the_backup(set: &Path, expect: &Expect, name: &str) {
+    let Ok(bytes) = std::fs::read(set.join("ada.backup")) else {
+        // Written by a release from before backup files.
+        return;
+    };
+    let phrase = RecoveryPhrase::parse(&expect.phrase).unwrap();
+    let mut core: InMemory = NoteCore::open(MemoryStore::new(), MemoryKeyring::new()).unwrap();
+    core.adopt_account(&phrase).unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let media = MediaStore::open(scratch.path(), MasterKey::random()).unwrap();
+    let report = core
+        .restore_backup(std::io::Cursor::new(bytes), &mut |note, variant, sealed| {
+            media.put_sealed(note, variant, sealed)
+        })
+        .unwrap_or_else(|e| panic!("{name}: its backup file no longer restores: {e}"));
+    assert_eq!(
+        report.notes as usize,
+        expect.notes.len(),
+        "{name}: the notes restored from its backup"
+    );
+    let summaries = core.notes().unwrap();
+    for note in &expect.notes {
+        let id = note_id(note);
+        let view = core
+            .open_note(id)
+            .unwrap_or_else(|e| panic!("{name}: the backup's {:?}: {e}", note.title));
+        assert_eq!(
+            content(&view),
+            expected_content(note),
+            "{name}: the backup's {:?}",
+            note.title
+        );
+        let summary = summaries.iter().find(|s| s.id == id).unwrap();
+        assert_eq!(
+            (
+                summary.placement.colour.map(|c| format!("{c:?}")),
+                summary.placement.pinned
+            ),
+            (note.colour.clone(), note.pinned),
+            "{name}: the backup's {:?}, colour and pin",
+            note.title
+        );
+        for (attachment, expected) in view.attachments.iter().zip(&note.attachments) {
+            let bytes = media
+                .read(id, attachment.id, &attachment.media, Variant::Original)
+                .unwrap_or_else(|e| panic!("{name}: the backup's {:?}: {e}", expected.name));
+            assert_eq!(
+                sha256(&bytes),
+                expected.sha256,
+                "{name}: the backup's {:?}",
+                expected.name
+            );
+        }
     }
 }
 
