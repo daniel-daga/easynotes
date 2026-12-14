@@ -309,6 +309,24 @@ The relay stores no subscription or trial state; external services control
 access through the device-token API described in ADR 0038. This anchor is
 retained for existing references.
 
+<a id="adr-0040"></a>
+## ADR 0040 — Moving to another relay
+
+**Proposed; the core's reseed is implemented.** A move is driven by the
+devices, not by the relays, because the case it exists for is a relay that is
+gone. Before a device connects to the new relay it reseeds: the account
+document and every note it syncs go into its own log as one fresh envelope
+each, its sync cursors are rewound so the outbox holds them again, every
+access package is marked as not on the relay so it is sent again whoever made
+it, and a purge the old relay made is forgotten. The sync engine then uploads
+all of it as it uploads any offline edit. Each device moves on its own, in any
+order; the CRDT merges what several devices send, and a deletion one of them
+made on the new relay holds against a device that still had the note. Shared
+notes keep their ID, key and members, so whoever moves to the same relay stays
+shared with the others. A note too large for one envelope is reported, not
+lost. Running a reseed twice is harmless, which is what makes an interrupted
+move resumable.
+
 <a id="adr-0041"></a>
 ## ADR 0041 — A backup file, and a readable export
 

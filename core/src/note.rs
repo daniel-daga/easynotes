@@ -28,7 +28,10 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use tokio::sync::watch;
 
+mod reseed;
 mod sharing;
+
+pub use reseed::ReseedReport;
 pub use sharing::{Approved, Outgoing, People, Person};
 
 /// Read one line of the deliberately small Markdown this app understands on the
@@ -2128,7 +2131,12 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
 
     /// Whether the relay has said `note` was purged.
     pub fn is_gone(&self, note: NoteId) -> Result<bool> {
-        Ok(self.store.get_meta(note, GONE)?.is_some())
+        // An empty value is a purge on a relay this device has since left
+        // ([`NoteCore::reseed`]): the store cannot remove one row.
+        Ok(self
+            .store
+            .get_meta(note, GONE)?
+            .is_some_and(|value| !value.is_empty()))
     }
 
     /// Remember that the relay purged `note`. Nothing local is removed: a
