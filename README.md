@@ -44,6 +44,9 @@ information whose disclosure or loss could put someone at risk. See the
 - **Reminders** stored as encrypted account state and scheduled locally.
 - **Multi-device recovery** with a twelve-word recovery phrase on the same
   relay.
+- **Moving to another relay** with the notes, account and attachments, also
+  when the old relay is gone (*Sync & devices → Move to another server*, on
+  each device).
 - **Readable export** of every note, with its labels, reminders and the
   attachments on the device, as Markdown files in one zip.
 - **Self-hosting** with a Rust relay, Postgres storage, access controls,

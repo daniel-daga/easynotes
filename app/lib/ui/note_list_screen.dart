@@ -137,6 +137,7 @@ class NoteListScreen extends StatefulWidget {
     this.onSwitchRelay = _ignoreRelaySwitch,
     this.onSetAccess,
     this.onMoveLocalToRelay,
+    this.onMoveToRelay,
     this.onAccountDeleted,
     this.initialInviteLink,
     this.onInviteLink,
@@ -152,6 +153,11 @@ class NoteListScreen extends StatefulWidget {
   final RelayProfiles profiles;
   final Future<void> Function(String?, {String? access}) onSwitchRelay;
   final Future<void> Function(String, {String? access})? onMoveLocalToRelay;
+
+  /// Take this collection to another relay (ADR 0040). Null in tests that do
+  /// not go there.
+  final Future<RelayMoveReport> Function(String, {String? access})?
+  onMoveToRelay;
 
   /// Keep a new access key for the relay in use and reconnect with it. Null
   /// in tests that do not go there.
@@ -825,6 +831,8 @@ class _NoteListScreenState extends State<NoteListScreen> {
           profiles: widget.profiles.profiles,
           onAccountDeleted: widget.onAccountDeleted,
           onMoveLocalToRelay: widget.onMoveLocalToRelay,
+          onMoveToRelay: widget.onMoveToRelay,
+          onExportNotes: _exportNotes,
           onSetAccess: widget.onSetAccess,
           onSwitchRelay: widget.onSwitchRelay,
           defaultRelay: widget.defaultRelay,

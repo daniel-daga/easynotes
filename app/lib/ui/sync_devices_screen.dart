@@ -30,6 +30,8 @@ class SyncDevicesScreen extends StatefulWidget {
     this.profiles = const [],
     this.onAccountDeleted,
     this.onMoveLocalToRelay,
+    this.onMoveToRelay,
+    this.onExportNotes,
     this.onSetAccess,
     this.onSwitchRelay = _ignoreRelaySwitch,
     this.defaultRelay,
@@ -49,6 +51,15 @@ class SyncDevicesScreen extends StatefulWidget {
 
   final Future<void> Function()? onAccountDeleted;
   final Future<void> Function(String, {String? access})? onMoveLocalToRelay;
+
+  /// Take this collection to another relay (ADR 0040). Offered only once sync
+  /// is fully set up: a collection with no server is given one by setting up
+  /// sync instead.
+  final Future<RelayMoveReport> Function(String, {String? access})?
+  onMoveToRelay;
+
+  /// Save a readable copy of every note, which the move offers first.
+  final Future<void> Function()? onExportNotes;
   final Future<void> Function(String?)? onSetAccess;
   final Future<void> Function(String?, {String? access}) onSwitchRelay;
 
@@ -173,6 +184,19 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _switchServer,
               ),
+              if (_fullySetUp && widget.onMoveToRelay != null)
+                ListTile(
+                  key: const Key('move-server'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.drive_file_move_outline),
+                  title: const Text('Move to another server'),
+                  subtitle: const Text(
+                    'Take your notes and account along, also when this '
+                    'server is gone.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: _moveServer,
+                ),
               if (_connected) ...[
                 ListTile(
                   key: const Key('relay-access-change'),
@@ -338,6 +362,25 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
       ),
     );
     _leaveIfChanged(switched);
+  }
+
+  /// Take this collection to another server. The screen leaves afterwards:
+  /// the profile it was drawn for now names another server.
+  Future<void> _moveServer() async {
+    final moved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => RelaySetupWizard(
+          mode: RelaySetupMode.moveCollection,
+          onSwitchRelay: widget.onSwitchRelay,
+          onVerifyRelay: widget.library.verifyRelay,
+          onMoveToRelay: widget.onMoveToRelay,
+          onExportNotes: widget.onExportNotes,
+          profile: _profile,
+          profiles: widget.profiles,
+        ),
+      ),
+    );
+    _leaveIfChanged(moved);
   }
 
   /// Check a new key with the server, then keep it. This is the same relay and

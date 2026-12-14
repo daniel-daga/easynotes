@@ -745,6 +745,8 @@ class _EasyNotesAppState extends State<EasyNotesApp> {
       },
       onMoveLocalToRelay: (url, {access}) =>
           _connectNewServer(url, access: access, moveNotes: true),
+      onMoveToRelay: (url, {access}) =>
+          _session.moveToRelay(url, access: access),
       onSetAccess: _session.setAccess,
       onAccountDeleted: _session.reopenAsLocal,
       initialInviteLink: _pendingInvite,

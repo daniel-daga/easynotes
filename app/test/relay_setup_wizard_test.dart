@@ -8,6 +8,7 @@ library;
 import 'dart:convert';
 
 import 'package:easynotes/core/default_relay.dart';
+import 'package:easynotes/core/note_library.dart' show RelayMoveReport;
 import 'package:easynotes/core/relay_profiles.dart';
 import 'package:easynotes/core/relay_session.dart';
 import 'package:easynotes/ui/relay_setup_wizard.dart';
@@ -27,8 +28,16 @@ void main() {
   Object? switchFails;
   Object? moveFails;
   Object? accessFails;
+  late List<String> relayMoves;
+  late int exports;
+  Object? relayMoveFails;
+  late RelayMoveReport relayMoveReport;
 
   setUp(() {
+    relayMoves = [];
+    exports = 0;
+    relayMoveFails = null;
+    relayMoveReport = const RelayMoveReport(notes: 3);
     verified = [];
     switched = [];
     moved = [];
@@ -92,6 +101,22 @@ void main() {
                               if (moveFails case final error?) throw error;
                             }
                           : null,
+                      onMoveToRelay: mode == RelaySetupMode.moveCollection
+                          ? (url, {access}) async {
+                              events.add('move to relay');
+                              relayMoves.add(
+                                access == null ? url : '$url with $access',
+                              );
+                              if (relayMoveFails case final error?) {
+                                throw error;
+                              }
+                              return relayMoveReport;
+                            }
+                          : null,
+                      onExportNotes: () async {
+                        events.add('export');
+                        exports++;
+                      },
                       onSetAccess: (access) async {
                         events.add('access');
                         keys.add(access);
@@ -695,6 +720,139 @@ void main() {
       expect(keys, [null]);
       expect(verified, isEmpty);
       expect(result, isTrue);
+    });
+  });
+
+  group('moving this collection to another server (ADR 0040)', () {
+    const inUse = RelayProfile(id: 'relay', url: 'https://old.example');
+
+    Future<void> toConfirm(WidgetTester tester, {String? access}) async {
+      await pump(tester, mode: RelaySetupMode.moveCollection, profile: inUse);
+      await enterUrl(tester, 'https://new.example');
+      await enterAccess(tester, access);
+    }
+
+    testWidgets('says what moves, checks the server, and asks before moving', (
+      tester,
+    ) async {
+      await pump(tester, mode: RelaySetupMode.moveCollection, profile: inUse);
+      expect(find.text('Move to another server'), findsOneWidget);
+      expect(
+        find.textContaining('even if old.example is no longer available'),
+        findsOneWidget,
+      );
+      await enterUrl(tester, 'https://new.example');
+      expect(find.byKey(const Key('relay-setup-destination')), findsNothing);
+      await enterAccess(tester, key);
+
+      expect(verified, ['https://new.example with $key']);
+      expect(
+        relayMoves,
+        isEmpty,
+        reason: 'nothing moves before the person says so',
+      );
+      expect(find.text('Move to new.example?'), findsOneWidget);
+      expect(
+        find.textContaining('Nothing is deleted from old.example.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Move each of them too'), findsOneWidget);
+    });
+
+    testWidgets('a copy can be exported first, and the move then goes ahead', (
+      tester,
+    ) async {
+      await toConfirm(tester);
+      await tapKey(tester, 'relay-move-export');
+      expect(exports, 1);
+      expect(relayMoves, isEmpty);
+
+      await tapKey(tester, 'relay-move-confirm');
+      expect(events, ['verify', 'export', 'move to relay']);
+      expect(relayMoves, ['https://new.example']);
+      expect(find.text('Your notes are moving to new.example'), findsOneWidget);
+      expect(find.textContaining('move your other devices'), findsOneWidget);
+
+      await tapKey(tester, 'relay-move-close');
+      expect(result, isTrue);
+    });
+
+    testWidgets('says which notes this device could not bring', (tester) async {
+      relayMoveReport = const RelayMoveReport(
+        notes: 4,
+        unreachable: 1,
+        tooLarge: 2,
+      );
+      await toConfirm(tester);
+      await tapKey(tester, 'relay-move-confirm');
+      expect(
+        find.textContaining('1 note shared with you could not be opened'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('2 notes are too large to send in one piece'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the server in use and one with notes here are refused', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        mode: RelaySetupMode.moveCollection,
+        profile: inUse,
+        profiles: const [
+          inUse,
+          RelayProfile(id: 'other', url: 'https://taken.example'),
+        ],
+      );
+      await enterUrl(tester, 'wss://old.example');
+      expect(
+        find.text('You are already using this sync server.'),
+        findsOneWidget,
+      );
+      await enterUrl(tester, 'https://taken.example');
+      expect(
+        find.textContaining('already has notes on that server'),
+        findsOneWidget,
+      );
+      expect(verified, isEmpty);
+    });
+
+    testWidgets('a move that fails before it is written can be tried again', (
+      tester,
+    ) async {
+      relayMoveFails = StateError('Sync did not stop. Nothing has moved.');
+      await toConfirm(tester);
+      await tapKey(tester, 'relay-move-confirm');
+      expect(find.text('Could not move your notes'), findsOneWidget);
+      expect(find.textContaining('Nothing has moved'), findsOneWidget);
+      expect(find.byKey(const Key('relay-setup-retry')), findsOneWidget);
+      expect(find.byKey(const Key('relay-setup-close')), findsNothing);
+      expect(result, isNull);
+    });
+
+    testWidgets('a move that fails after it was written is reported, not '
+        'retried', (tester) async {
+      relayMoveFails = const SyncNotStartedAfterMove(
+        'Your notes have moved to https://new.example and are available '
+        'offline. Sync could not start: no network',
+      );
+      await toConfirm(tester);
+      await tapKey(tester, 'relay-move-confirm');
+      expect(find.textContaining('have moved'), findsOneWidget);
+      expect(find.byKey(const Key('relay-setup-retry')), findsNothing);
+      await tapKey(tester, 'relay-setup-close');
+      expect(result, isTrue);
+    });
+
+    testWidgets('back from the question leaves nothing moved', (tester) async {
+      await toConfirm(tester);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('relay-setup-url')), findsOneWidget);
+      expect(relayMoves, isEmpty);
     });
   });
 }

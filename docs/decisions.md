@@ -312,7 +312,7 @@ retained for existing references.
 <a id="adr-0040"></a>
 ## ADR 0040 — Moving to another relay
 
-**Proposed; the move is implemented below the screens, which do not offer it yet.** A move is driven by the
+**Proposed; the move is implemented and offered in Sync & devices. Moving into a collection already on the new relay, and the old relay telling other devices where the notes went, are not built yet.** A move is driven by the
 devices, not by the relays, because the case it exists for is a relay that is
 gone. Before a device connects to the new relay it reseeds: the account
 document and every note it syncs go into its own log as one fresh envelope
