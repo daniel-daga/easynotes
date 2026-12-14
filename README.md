@@ -44,12 +44,16 @@ information whose disclosure or loss could put someone at risk. See the
 - **Reminders** stored as encrypted account state and scheduled locally.
 - **Multi-device recovery** with a twelve-word recovery phrase on the same
   relay.
+- **Readable export** of every note, with its labels, reminders and the
+  attachments on the device, as Markdown files in one zip.
 - **Self-hosting** with a Rust relay, Postgres storage, access controls,
   storage quotas and Prometheus metrics.
 
 Local-only notes are not backed up by a relay. For synced accounts, keep the
 recovery phrase safe: the relay operator cannot recover your encryption keys.
-Sync is not a substitute for an independent backup.
+Sync is not a substitute for an independent backup. The Markdown export
+(*Export all notes* in the menu) is not encrypted and cannot be read back as
+notes, but it needs nothing but a text editor to read.
 
 ## Getting started
 
