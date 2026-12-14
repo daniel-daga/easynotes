@@ -265,6 +265,30 @@ class NoteSummary {
 /// twenty: a result with nothing on it to say why it matched reads as a bug
 /// rather than as a match.
 @immutable
+/// What [NoteLibrary.prepareRelayMove] did, in counts of notes.
+class RelayMoveReport {
+  const RelayMoveReport({
+    required this.notes,
+    this.unreachable = 0,
+    this.tooLarge = 0,
+    this.heldBack = 0,
+  });
+
+  /// Notes whose whole document goes to the new relay.
+  final int notes;
+
+  /// Notes this device has no key for. Another device of the account brings
+  /// them.
+  final int unreachable;
+
+  /// Notes too large to send in one piece. What this device has of them in
+  /// its log still goes.
+  final int tooLarge;
+
+  /// Notes whose changes wait until removing a person is finished.
+  final int heldBack;
+}
+
 class SearchHit {
   const SearchHit({required this.note, required this.matched});
 
@@ -559,6 +583,13 @@ abstract class NoteLibrary implements StorageHealth, Invites {
 
   /// Stop syncing. Edits still work and still queue.
   Future<void> disconnect();
+
+  /// Get ready to move to another relay (ADR 0040): stop syncing, wait for
+  /// sync to have stopped, and put everything this device holds back in the
+  /// outbox, as if no relay had seen any of it. The next [connect], to the
+  /// relay the profile now names, uploads it. Needs no relay, and is harmless
+  /// to repeat.
+  Future<RelayMoveReport> prepareRelayMove();
 
   /// Coordinate network work with app visibility. Hiding flushes local writes
   /// immediately and gives in-flight sync a short grace period to drain.

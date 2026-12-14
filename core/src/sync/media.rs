@@ -201,6 +201,15 @@ pub async fn download<I: IncomingMedia>(
         match status {
             206 if body.len() as u64 == len => incoming.write(&body).await?,
             206 | 200 => return Err(CoreError::Crypto("an attachment chunk of the wrong length")),
+            // Not there yet, which is a wait rather than a refusal: after a
+            // move to another relay the descriptor reaches a device before
+            // the bytes do, which come with whichever device holds them when
+            // that one moves (ADR 0040). The queue retries it with backoff.
+            404 => {
+                return Err(CoreError::Storage(
+                    "the sync server does not have this attachment yet".into(),
+                ))
+            }
             other => return Err(refused(other, &body, retry_after)),
         }
         each();

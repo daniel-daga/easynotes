@@ -872,6 +872,24 @@ class FakeNoteLibrary implements NoteLibrary {
     pushStatus(const SyncStatus.offline());
   }
 
+  /// What the next [prepareRelayMove] throws, once.
+  Object? prepareRelayMoveError;
+
+  @override
+  Future<RelayMoveReport> prepareRelayMove() async {
+    final error = prepareRelayMoveError;
+    prepareRelayMoveError = null;
+    if (error != null) throw error;
+    if (!hasAccount) {
+      throw StateError(
+        'Only notes with an account can move to another sync server.',
+      );
+    }
+    calls.add('prepareRelayMove()');
+    pushStatus(const SyncStatus.offline());
+    return RelayMoveReport(notes: notes.length);
+  }
+
   @override
   void sendHeldEdits() => calls.add('sendHeldEdits()');
 

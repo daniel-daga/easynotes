@@ -241,6 +241,55 @@ class RelayProfiles {
     return target;
   }
 
+  /// Give [profile], which syncs with one relay, another one (ADR 0040).
+  /// Same ID, so the same store, keys, account and attachments; only the
+  /// address and its key change, and the single settings write is the move.
+  /// The library must have been made ready for it first
+  /// ([NoteLibrary.prepareRelayMove]).
+  ///
+  /// Refused when another profile already uses [address]: two collections
+  /// are not merged here.
+  Future<RelayProfile> moveRelay(
+    RelayProfile profile,
+    String address, {
+    String? access,
+  }) async {
+    final url = canonicalRelayUrl(address);
+    if (profile.url == null) {
+      throw StateError('Only notes that sync can move to another server.');
+    }
+    if (profile.url == url) {
+      throw StateError('These notes are already on that server.');
+    }
+    if (_profiles.any((p) => p.url == url)) {
+      throw StateError(
+        'This device already has notes on that server. Moving into them is '
+        'not possible yet.',
+      );
+    }
+    final key = access == null ? null : normalizeAccessKey(access);
+    if (access != null && key == null) {
+      throw const FormatException('That is not an access key or device token.');
+    }
+    await _keepAccess(profile.id, url, key);
+    final moved = RelayProfile(
+      id: profile.id,
+      url: url,
+      access: key ?? _builtInAccess(url),
+    );
+    try {
+      await _write([
+        for (final p in _profiles)
+          if (p.id == profile.id) moved else p,
+      ], _selectedId!);
+    } on Object {
+      // Not moved: the old relay keeps the key it had.
+      await _keepAccess(profile.id, profile.url, profile.access);
+      rethrow;
+    }
+    return moved;
+  }
+
   Future<void> _save() => _write(_profiles, _selectedId!);
 
   /// The build's own key for a profile on its relay, or null.

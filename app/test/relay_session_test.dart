@@ -43,6 +43,17 @@ class _Library extends FakeNoteLibrary {
 class _Profiles extends RelayProfiles {
   bool failActivate = false;
   bool failMove = false;
+  bool failMoveRelay = false;
+
+  @override
+  Future<RelayProfile> moveRelay(
+    RelayProfile profile,
+    String address, {
+    String? access,
+  }) async {
+    if (failMoveRelay) throw StateError('keychain refused');
+    return super.moveRelay(profile, address, access: access);
+  }
 
   @override
   Future<RelayProfile> moveLocalToRelay(
@@ -561,5 +572,145 @@ void main() {
     final local = FakeNoteLibrary();
     await expectLater(local.connect('https://relay.example'), throwsStateError);
     expect(local.hasAccount, isFalse);
+  });
+
+  group('moving to another relay (ADR 0040)', () {
+    /// A session on the old relay, with an account and one note.
+    Future<(RelaySession, _Library)> onOldRelay() async {
+      final s = session(_Library('local'));
+      await s.switchTo('https://old.example');
+      final library = s.library as _Library;
+      await library.createNote();
+      library.calls.clear();
+      events.clear();
+      return (s, library);
+    }
+
+    test('the library is made ready, then the address changes, then it '
+        'connects to the new relay; nothing is closed', () async {
+      final (s, library) = await onOldRelay();
+      final id = s.profile.id;
+
+      final report = await s.moveToRelay('wss://New.Example/');
+
+      expect(report.notes, 1);
+      expect(s.profile.id, id);
+      expect(s.profile.url, 'https://new.example');
+      expect(s.library, same(library));
+      expect(library.disposed, isFalse);
+      expect(library.calls, [
+        'flush()',
+        'prepareRelayMove()',
+        'connect(https://new.example)',
+      ]);
+      expect(events, isEmpty);
+      final again = RelayProfiles();
+      await again.load();
+      expect(again.selected.id, id);
+      expect(again.selected.url, 'https://new.example');
+      expect(
+        again.profiles.where((p) => p.url == 'https://old.example'),
+        isEmpty,
+        reason: 'the old address is gone, not left as a second profile',
+      );
+    });
+
+    test(
+      'catching up on the old relay first comes before anything changes',
+      () async {
+        final (s, library) = await onOldRelay();
+        await s.moveToRelay('https://new.example', catchUpFirst: true);
+        expect(library.calls, [
+          'flush()',
+          'syncNow()',
+          'prepareRelayMove()',
+          'connect(https://new.example)',
+        ]);
+      },
+    );
+
+    test("the new relay's key is kept with the profile", () async {
+      final (s, library) = await onOldRelay();
+      final key = base64Url.encode(List.filled(32, 7)).replaceAll('=', '');
+      await s.moveToRelay('https://new.example', access: key);
+      expect(s.profile.access, key);
+      expect(library.calls.last, 'connect(https://new.example, $key)');
+      final again = RelayProfiles();
+      await again.load();
+      expect(again.selected.access, key);
+    });
+
+    test('refusals change nothing', () async {
+      final (s, library) = await onOldRelay();
+      await profiles.prepare('https://taken.example');
+      for (final address in ['https://old.example', 'https://taken.example']) {
+        await expectLater(s.moveToRelay(address), throwsStateError);
+      }
+      library.pushStorageError('QuotaExceededError');
+      await expectLater(s.moveToRelay('https://new.example'), throwsStateError);
+      expect(s.profile.url, 'https://old.example');
+      expect(library.calls.where((c) => c != 'flush()'), isEmpty);
+    });
+
+    test(
+      'local notes are given a server by setting up sync, not by a move',
+      () async {
+        final local = _Library('local');
+        await local.createAccount();
+        final s = session(local);
+        await expectLater(
+          s.moveToRelay('https://new.example'),
+          throwsStateError,
+        );
+        expect(s.profile.url, isNull);
+      },
+    );
+
+    test(
+      'a library that could not be made ready stays on the old relay',
+      () async {
+        final (s, library) = await onOldRelay();
+        library.prepareRelayMoveError = StateError('sync did not stop');
+        await expectLater(
+          s.moveToRelay('https://new.example'),
+          throwsStateError,
+        );
+        expect(s.profile.url, 'https://old.example');
+        final again = RelayProfiles();
+        await again.load();
+        expect(again.selected.url, 'https://old.example');
+      },
+    );
+
+    test('settings that refuse the address leave the old one, and moving '
+        'again finishes the job', () async {
+      final (s, library) = await onOldRelay();
+      profiles.failMoveRelay = true;
+      await expectLater(s.moveToRelay('https://new.example'), throwsStateError);
+      expect(s.profile.url, 'https://old.example');
+      expect(library.calls.where((c) => c.startsWith('connect')), isEmpty);
+
+      profiles.failMoveRelay = false;
+      await s.moveToRelay('https://new.example');
+      expect(s.profile.url, 'https://new.example');
+      expect(
+        library.calls.where((c) => c == 'prepareRelayMove()'),
+        hasLength(2),
+      );
+    });
+
+    test('a connection that fails after the move keeps the notes, moved and '
+        'offline', () async {
+      final (s, library) = await onOldRelay();
+      library.refuseConnection = true;
+      await expectLater(
+        s.moveToRelay('https://new.example'),
+        throwsA(isA<SyncNotStartedAfterMove>()),
+      );
+      expect(s.profile.url, 'https://new.example');
+      final again = RelayProfiles();
+      await again.load();
+      expect(again.selected.url, 'https://new.example');
+    });
   });
 }

@@ -654,6 +654,21 @@ class RustNoteLibrary implements NoteLibrary, AccountTransfers {
   Future<void> disconnect() => _library.disconnect();
 
   @override
+  Future<RelayMoveReport> prepareRelayMove() async {
+    final report = await _library.prepareRelayMove();
+    // Let go of the old relay here too: the resume path reconnects to
+    // whatever is remembered, and that is no longer where the notes belong.
+    _relay = null;
+    _access = null;
+    return RelayMoveReport(
+      notes: report.notes,
+      unreachable: report.unreachable,
+      tooLarge: report.tooLarge,
+      heldBack: report.heldBack,
+    );
+  }
+
+  @override
   Future<void> setForeground(bool foreground) async {
     if (_foreground == foreground) return;
     // Advance before awaiting the bridge. A resume can arrive while a hide is

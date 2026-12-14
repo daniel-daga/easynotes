@@ -412,6 +412,21 @@ async fn a_moved_attachment_goes_up_from_whichever_device_holds_it() {
     assert_eq!(blobs.all_bytes().len(), 1, "only the thumbnail went");
     assert!(!b.media.has(b.note, &staged.media.original));
 
+    // b wants the original before anyone has brought it, as a screen opened
+    // on the new relay would. That is a wait, not a failure.
+    b.queue.fetch(b.note, staged.id, Variant::Original);
+    eventually("b to wait for the original", || {
+        matches!(
+            b.queue.transfers().get(&Transfer {
+                note: b.note,
+                id: staged.id,
+                direction: Direction::Down(Variant::Original),
+            }),
+            Some(TransferState::Retrying { .. })
+        )
+    })
+    .await;
+
     // a, which imported it, brings the original.
     a.move_to(&moved).await;
     eventually(
@@ -420,7 +435,6 @@ async fn a_moved_attachment_goes_up_from_whichever_device_holds_it() {
     )
     .await;
 
-    b.queue.fetch(b.note, staged.id, Variant::Original);
     eventually("the original on b, from the new relay", || {
         b.media.has(b.note, &staged.media.original)
     })

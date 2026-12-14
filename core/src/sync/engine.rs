@@ -560,6 +560,18 @@ impl SyncDevice {
     pub fn shutdown(&self) {
         let _ = self.commands.send(Command::Shutdown);
     }
+
+    /// Shut down and wait until the engine has finished. A frame the relay
+    /// sent before the shutdown can still be applied after
+    /// [`shutdown`](Self::shutdown) returns, and moves a cursor when it is;
+    /// once this returns, nothing the engine does touches the core again —
+    /// which is what a reseed for another relay needs before it rewinds
+    /// them (ADR 0040).
+    pub async fn shutdown_and_wait(&self) {
+        self.shutdown();
+        // The engine's run owns the receiving end, and drops it on return.
+        self.commands.closed().await;
+    }
 }
 
 /// Unsubscribes a note when the last clone of its handle is dropped.
