@@ -384,3 +384,8 @@ damaged file changes nothing, and then applies every envelope the way an
 arrival from a relay is applied: it adds, and cannot undo a deletion made
 after the backup. What it brought is put into the device's own log whole, so
 the next connection publishes it.
+
+A backup file is a stored format like any other (ADR 0029): from the next
+release on, each compatibility set holds the owner's backup, and every later
+build restores it with the set's phrase and compares it with what the set
+expects.
