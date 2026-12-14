@@ -10,6 +10,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../core/default_relay.dart';
+import '../core/note_library.dart' show RelayMoveReport;
 import '../core/relay_profiles.dart';
 import '../core/relay_session.dart'
     show SyncNotStartedAfterMove, SyncSetupCancelled;
@@ -26,9 +27,13 @@ enum RelaySetupMode {
 
   /// Check a new access key for the relay already in use, then keep it.
   accessKey,
+
+  /// Take this collection — notes, account, photos — to another relay
+  /// (ADR 0040). Works when the relay in use is gone.
+  moveCollection,
 }
 
-enum _Step { url, access, verify, move }
+enum _Step { url, access, verify, move, confirmMove, moved }
 
 /// The path from "Set up sync" to a connected relay.
 ///
@@ -45,6 +50,8 @@ class RelaySetupWizard extends StatefulWidget {
     required this.onVerifyRelay,
     this.onSetAccess,
     this.onMoveLocalToRelay,
+    this.onMoveToRelay,
+    this.onExportNotes,
     this.mode = RelaySetupMode.connect,
     this.profile,
     this.profiles = const [],
@@ -56,6 +63,11 @@ class RelaySetupWizard extends StatefulWidget {
          mode != RelaySetupMode.accessKey ||
              (onSetAccess != null && profile?.url != null),
          'changing a key needs a relay and somewhere to keep the key',
+       ),
+       assert(
+         mode != RelaySetupMode.moveCollection ||
+             (onMoveToRelay != null && profile?.url != null),
+         'a move needs a relay to move from and a way to move',
        ),
        assert(
          preset == null || mode == RelaySetupMode.connect,
@@ -77,6 +89,15 @@ class RelaySetupWizard extends StatefulWidget {
   /// Assign the current local collection to a new relay, keeping its notes.
   /// Never offered for a destination that already exists.
   final Future<void> Function(String, {String? access})? onMoveLocalToRelay;
+
+  /// Move this collection to the relay at a canonical URL. Only needed in
+  /// [RelaySetupMode.moveCollection].
+  final Future<RelayMoveReport> Function(String, {String? access})?
+  onMoveToRelay;
+
+  /// Save a readable copy of every note first, offered before a move. Null
+  /// where there is nowhere to save one.
+  final Future<void> Function()? onExportNotes;
 
   final RelaySetupMode mode;
 
@@ -165,11 +186,25 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
 
   bool get _changingKey => widget.mode == RelaySetupMode.accessKey;
 
+  bool get _moving => widget.mode == RelaySetupMode.moveCollection;
+
+  /// What the finished move did, for the last step.
+  RelayMoveReport? _report;
+
+  /// The host of the relay this collection is on now: what a person knows it
+  /// by.
+  String get _currentHost {
+    final url = widget.profile?.url ?? '';
+    final host = Uri.tryParse(url)?.host;
+    return host == null || host.isEmpty ? url : host;
+  }
+
   String get _title => switch (_step) {
-    _Step.url =>
-      widget.mode == RelaySetupMode.switchServer
-          ? 'Switch sync server'
-          : 'Sync server address',
+    _Step.url => switch (widget.mode) {
+      RelaySetupMode.switchServer => 'Switch sync server',
+      RelaySetupMode.moveCollection => 'Move to another server',
+      _ => 'Sync server address',
+    },
     _Step.access => 'Sync server access key',
     _Step.verify =>
       _changingKey
@@ -178,6 +213,8 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
           ? 'Turning on sync'
           : 'Connecting',
     _Step.move => 'Your notes',
+    _Step.confirmMove => 'Move to another server',
+    _Step.moved => 'Moved',
   };
 
   /// The host of the address being connected to: what a person recognises.
@@ -211,9 +248,15 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
     // A typed address that is the one already in use has nowhere to switch
     // to: saying so here is kinder than a spinner and a screen that does not
     // change.
-    if (widget.mode == RelaySetupMode.switchServer &&
+    if ((widget.mode == RelaySetupMode.switchServer || _moving) &&
         _canonicalOr(value) == widget.profile?.url) {
       return 'You are already using this sync server.';
+    }
+    // Two collections are not merged: a server this device already has notes
+    // on is switched to, not moved into.
+    if (_moving && widget.profiles.any((p) => p.url == _canonicalOr(value))) {
+      return 'This device already has notes on that server. Switch to it '
+          'instead, or choose another server.';
     }
     return null;
   }
@@ -297,6 +340,16 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
       Navigator.of(context).pop(true);
       return;
     }
+    if (_moving) {
+      // Nothing is committed yet: say what will happen, and offer a copy
+      // first, now that the server has answered.
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _step = _Step.confirmMove;
+      });
+      return;
+    }
     if (_canOfferMove) {
       // Nothing is committed yet: the notes that would come along are a
       // choice, and it comes after the server has answered.
@@ -357,6 +410,35 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
     Navigator.of(context).pop(true);
   }
 
+  /// Move this collection, then say how it went. A failure before the
+  /// address was written can be tried again; one after it cannot, and is
+  /// reported and closed.
+  Future<void> _moveCollection() async {
+    final url = _canonical;
+    if (url == null || _busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _failureTitle = 'Could not move your notes';
+    });
+    final RelayMoveReport report;
+    try {
+      report = await widget.onMoveToRelay!(url, access: _accessKey);
+    } on SyncNotStartedAfterMove catch (error) {
+      _fail(error, moved: true);
+      return;
+    } on Object catch (error) {
+      _fail(error);
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _report = report;
+      _step = _Step.moved;
+    });
+  }
+
   /// A move that failed after it was written: the collection is this relay's
   /// now, so there is nothing to retry here.
   bool _moveFailed = false;
@@ -394,7 +476,10 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
           _error = null;
         });
       case _Step.move:
+      case _Step.confirmMove:
         setState(() => _step = _Step.url);
+      case _Step.moved:
+        Navigator.of(context).pop(true);
       case _Step.access:
         if (_changingKey) {
           Navigator.of(context).pop(false);
@@ -430,6 +515,8 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
         _Step.access => _accessBody(),
         _Step.verify => _verifyBody(),
         _Step.move => _moveBody(),
+        _Step.confirmMove => _confirmMoveBody(),
+        _Step.moved => _movedBody(),
       },
     ),
   );
@@ -439,15 +526,19 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
     child: ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        Text(
-          widget.mode == RelaySetupMode.switchServer
-              ? 'Each sync server has notes and an account of its own. '
-                    'Switching opens that collection; your notes here stay '
-                    'in this one.'
-              : 'EasyNotes does not provide a sync server. Get an address '
-                    'from your organization or a sync server provider.',
-          key: const Key('relay-setup-intro'),
-        ),
+        Text(switch (widget.mode) {
+          RelaySetupMode.switchServer =>
+            'Each sync server has notes and an account of its own. '
+                'Switching opens that collection; your notes here stay '
+                'in this one.',
+          RelaySetupMode.moveCollection =>
+            'Your notes, account, labels, reminders and photos move from '
+                '$_currentHost to the server you enter here. This works '
+                'even if $_currentHost is no longer available.',
+          _ =>
+            'EasyNotes does not provide a sync server. Get an address '
+                'from your organization or a sync server provider.',
+        }, key: const Key('relay-setup-intro')),
         const SizedBox(height: 16),
         TextFormField(
           key: const Key('relay-setup-url'),
@@ -497,16 +588,17 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
             'Leave it empty for a server anyone may use.',
             key: Key('relay-setup-access-help'),
           ),
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              _destinationExists
-                  ? 'This server already has a collection saved here. Its '
-                        'notes open once you connect.'
-                  : 'This server starts with an empty collection.',
-              key: const Key('relay-setup-destination'),
+          if (!_moving)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                _destinationExists
+                    ? 'This server already has a collection saved here. Its '
+                          'notes open once you connect.'
+                    : 'This server starts with an empty collection.',
+                key: const Key('relay-setup-destination'),
+              ),
             ),
-          ),
         ],
         const SizedBox(height: 16),
         TextFormField(
@@ -702,4 +794,108 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
       ),
     ],
   );
+
+  /// What a move does and does not do, said before it is done, with the one
+  /// precaution worth taking first.
+  Widget _confirmMoveBody() {
+    final host = _host ?? 'the new server';
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        Icon(
+          Icons.drive_file_move_outline,
+          size: 48,
+          color: Theme.of(context).colorScheme.primary,
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'Move to $host?',
+          key: const Key('relay-move-question'),
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 16),
+        Text(
+          [
+            'Your notes, account, labels and reminders go to $host, and so do '
+                'the photos and recordings on this device.',
+            'Your other devices do not follow on their own. Move each of '
+                'them too, from Sync & devices there. Whatever only one of '
+                'them has, such as a photo that was never opened here, '
+                'comes with that device.',
+            'Nothing is deleted from $_currentHost.',
+          ].join('\n\n'),
+          key: const Key('relay-move-what-moves'),
+        ),
+        const SizedBox(height: 24),
+        if (widget.onExportNotes != null) ...[
+          OutlinedButton.icon(
+            key: const Key('relay-move-export'),
+            onPressed: _busy ? null : widget.onExportNotes,
+            icon: const Icon(Icons.download_outlined),
+            label: const Text('Export all notes first'),
+          ),
+          const SizedBox(height: 8),
+        ],
+        FilledButton(
+          key: const Key('relay-move-confirm'),
+          onPressed: _busy ? null : _moveCollection,
+          child: _busy
+              ? const SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Text('Move to $host'),
+        ),
+      ],
+    );
+  }
+
+  /// How the move went, and what is left for the person to do.
+  Widget _movedBody() {
+    final report = _report;
+    final host = _host ?? 'the new server';
+    String notes(int n) => n == 1 ? '1 note' : '$n notes';
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        Icon(
+          Icons.cloud_done_outlined,
+          size: 48,
+          color: Theme.of(context).colorScheme.primary,
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'Your notes are moving to $host',
+          key: const Key('relay-move-done'),
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 16),
+        Text(
+          [
+            'They upload in the background and stay available offline here. '
+                'Sync & devices shows when everything has arrived.',
+            if (report != null && report.unreachable > 0)
+              '${notes(report.unreachable)} shared with you could not be '
+                  'opened on this device. Another of your devices that has '
+                  'them brings them when it moves.',
+            if (report != null && report.tooLarge > 0)
+              '${notes(report.tooLarge)} ${report.tooLarge == 1 ? 'is' : 'are'} too large to send in one piece. '
+                  'The changes this device still had to send go; the rest '
+                  'comes with another of your devices.',
+            'Now move your other devices too, from Sync & devices on each of '
+                'them.',
+          ].join('\n\n'),
+          key: const Key('relay-move-report'),
+        ),
+        const SizedBox(height: 24),
+        FilledButton(
+          key: const Key('relay-move-close'),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Done'),
+        ),
+      ],
+    );
+  }
 }

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'support/fake_note_library.dart';
 import 'package:easynotes/core/default_relay.dart';
 import 'package:easynotes/core/invites.dart';
+import 'package:easynotes/core/note_library.dart' show RelayMoveReport;
 import 'package:easynotes/core/relay_profiles.dart';
 import 'package:easynotes/core/sync_status.dart';
 import 'package:easynotes/ui/account_screen.dart';
@@ -27,6 +28,7 @@ void main() {
     RelayProfile profile = relay,
     List<RelayProfile> profiles = const [local, relay],
     Future<void> Function(String?)? onSetAccess,
+    Future<RelayMoveReport> Function(String, {String? access})? onMoveToRelay,
     DefaultRelay? defaultRelay,
   }) async {
     await tester.pumpWidget(
@@ -36,6 +38,7 @@ void main() {
           profile: profile,
           profiles: profiles,
           onSetAccess: onSetAccess,
+          onMoveToRelay: onMoveToRelay,
           onSwitchRelay: (url, {access}) async {},
           defaultRelay: defaultRelay,
         ),
@@ -422,6 +425,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Add another device'), findsNothing);
     expect(find.byKey(const Key('account-transfer')), findsNothing);
+  });
+
+  group('moving to another server (ADR 0040)', () {
+    Future<RelayMoveReport> move(String url, {String? access}) async =>
+        const RelayMoveReport(notes: 1);
+
+    testWidgets('a set-up collection is offered the move, which opens at the '
+        'address', (tester) async {
+      final library = FakeNoteLibrary();
+      await library.createAccount();
+      await pump(tester, library, onMoveToRelay: move);
+
+      await tester.tap(find.byKey(const Key('move-server')));
+      await tester.pumpAndSettle();
+      expect(find.text('Move to another server'), findsOneWidget);
+      expect(find.byKey(const Key('relay-setup-url')), findsOneWidget);
+    });
+
+    testWidgets('notes with no server, or a server with no account, are not '
+        'offered it', (tester) async {
+      final library = FakeNoteLibrary();
+      await pump(tester, library, onMoveToRelay: move);
+      expect(find.byKey(const Key('move-server')), findsNothing);
+
+      await library.createAccount();
+      await pump(tester, library, profile: local, onMoveToRelay: move);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('move-server')), findsNothing);
+    });
   });
 }
 
