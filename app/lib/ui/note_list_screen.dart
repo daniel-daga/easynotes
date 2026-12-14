@@ -22,12 +22,14 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/attachment_files.dart';
 import '../core/attachments.dart';
 import '../core/default_relay.dart';
 import '../core/keep_import.dart';
 import '../core/keep_import_apply.dart';
 import '../core/note_core.dart';
 import '../core/note_library.dart';
+import '../core/readable_export.dart';
 import '../core/recording_output.dart';
 import '../core/reminder_scheduler.dart';
 import '../core/relay_profiles.dart';
@@ -142,6 +144,7 @@ class NoteListScreen extends StatefulWidget {
     this.initialSharedText,
     this.sharedTexts,
     this.defaultRelay,
+    this.files = const DeviceAttachmentFiles(),
   }) : profiles = profiles ?? RelayProfiles();
 
   final NoteLibrary library;
@@ -177,6 +180,10 @@ class NoteListScreen extends StatefulWidget {
   /// The sync server this build comes with, if any. Its key stays out of
   /// every invite and server link made here: each install already has it.
   final DefaultRelay? defaultRelay;
+
+  /// Where a file this screen makes is saved: the platform's save dialog, or
+  /// a test's stand-in for it.
+  final AttachmentFiles files;
 
   // Standalone screen tests do not need profile management.
   static Future<void> _ignoreRelaySwitch(String? _, {String? access}) async {}
@@ -1024,6 +1031,150 @@ class _NoteListScreenState extends State<NoteListScreen> {
     );
   }
 
+  /// Write every note as Markdown into one zip and offer it to be saved
+  /// (ADR 0041). Said up front that it is not encrypted, because it is the
+  /// one file this app makes that anybody can read.
+  Future<void> _exportNotes() async {
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Export all notes?'),
+        content: const Text(
+          'Every note, including the archive and the trash, is saved as a '
+          'Markdown file in one zip, with the photos and recordings that are on '
+          'this device.\n\n'
+          'The file is not encrypted. Anyone who has it can read your notes. '
+          'It is a readable copy, not a backup: it cannot be read back into '
+          'EasyNotes as notes.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('export-notes-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Export'),
+          ),
+        ],
+      ),
+    );
+    if (go != true || !mounted) return;
+
+    final progress = ValueNotifier<(int, int)>((0, 0));
+    var cancelled = false;
+    // The route rather than the dialog's own context: an export of a few
+    // notes can finish before the dialog has been built once, and a context
+    // that was never set cannot close it.
+    final navigator = Navigator.of(context);
+    final route = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Exporting notes'),
+        content: ValueListenableBuilder<(int, int)>(
+          valueListenable: progress,
+          builder: (context, value, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LinearProgressIndicator(
+                value: value.$2 == 0 ? null : value.$1 / value.$2,
+              ),
+              const SizedBox(height: 12),
+              Text('${value.$1} of ${value.$2}'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => cancelled = true,
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    final dialog = navigator.push(route);
+    ReadableExport? export;
+    Object? failure;
+    try {
+      export = await buildReadableExport(
+        widget.library,
+        onProgress: (done, total) => progress.value = (done, total),
+        isCancelled: () => cancelled,
+      );
+    } on ReadableExportCancelled {
+      export = null;
+    } on Object catch (error) {
+      failure = error;
+    } finally {
+      if (route.isCurrent) {
+        navigator.pop();
+        await dialog;
+      } else if (route.isActive) {
+        // Something was pushed over it; take it out from underneath.
+        navigator.removeRoute(route);
+      }
+      progress.dispose();
+    }
+    if (!mounted) return;
+    if (failure != null) {
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text('Could not export: $failure')));
+      return;
+    }
+    final done = export;
+    if (done == null) return;
+
+    final bool saved;
+    try {
+      saved = await widget.files.save(
+        done.fileName,
+        'application/zip',
+        done.bytes,
+      );
+    } on Object catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Could not save the export: $error')),
+        );
+      }
+      return;
+    }
+    if (!saved || !mounted) return;
+    final gaps = done.missing.length + done.failed.length;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Notes exported'),
+        content: Text(
+          [
+            '${done.notes == 1 ? '1 note' : '${done.notes} notes'} and '
+                '${done.attachments == 1 ? '1 file' : '${done.attachments} files'} '
+                'saved as ${done.fileName}.',
+            if (done.missing.isNotEmpty)
+              done.missing.length == 1
+                  ? '1 attachment was not on this device and is listed in '
+                        'README.txt instead.'
+                  : '${done.missing.length} attachments were not on this '
+                        'device and are listed in README.txt instead.',
+            if (done.failed.isNotEmpty)
+              '${done.failed.length == 1 ? '1 note' : '${done.failed.length} notes'} '
+                  'could not be read: ${done.failed.join('; ')}',
+            if (gaps == 0) 'Nothing was left out.',
+          ].join('\n\n'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _toggleLayout() async {
     final next = _layout == NoteLayout.grid ? NoteLayout.list : NoteLayout.grid;
     await widget.library.setLayout(next);
@@ -1543,6 +1694,7 @@ class _NoteListScreenState extends State<NoteListScreen> {
               onAbout: _openAbout,
               onSettings: _openSettings,
               onImportKeep: _importKeep,
+              onExportNotes: _exportNotes,
               // A tapped invite link is the way in; this is for one that
               // arrived somewhere it could not be tapped.
               onJoin: widget.library.canJoin ? _join : null,
@@ -2868,6 +3020,7 @@ class _Shelves extends StatelessWidget {
     required this.onAbout,
     required this.onSettings,
     required this.onImportKeep,
+    required this.onExportNotes,
     required this.onJoin,
     required this.watchSync,
     required this.initialSyncStatus,
@@ -2893,6 +3046,9 @@ class _Shelves extends StatelessWidget {
 
   /// Bring an extracted Google Keep export into this device.
   final VoidCallback onImportKeep;
+
+  /// Save every note as Markdown in one zip.
+  final VoidCallback onExportNotes;
   final VoidCallback? onJoin;
   final Stream<SyncStatus> Function() watchSync;
   final SyncStatus initialSyncStatus;
@@ -3017,6 +3173,15 @@ class _Shelves extends StatelessWidget {
             onTap: () {
               Navigator.of(context).pop();
               onImportKeep();
+            },
+          ),
+          ListTile(
+            key: const Key('export-notes-entry'),
+            leading: const Icon(Icons.download_outlined),
+            title: const Text('Export all notes'),
+            onTap: () {
+              Navigator.of(context).pop();
+              onExportNotes();
             },
           ),
         ],

@@ -11,6 +11,7 @@ import 'dart:io';
 import 'support/fake_note_core.dart';
 import 'support/fake_note_library.dart';
 
+import 'package:easynotes/core/attachment_files.dart';
 import 'package:easynotes/core/note_library.dart';
 import 'package:easynotes/core/note_view.dart';
 import 'package:easynotes/core/relay_profiles.dart';
@@ -378,6 +379,56 @@ void main() {
 
     expect(library.calls, contains('openNote(groceries)'));
     expect(find.text('milk'), findsOneWidget);
+  });
+
+  group('export', () {
+    Future<void> openExport(WidgetTester tester, NoteListScreen screen) async {
+      await tester.pumpWidget(MaterialApp(home: screen));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('export-notes-entry')),
+        200,
+        scrollable: find.descendant(
+          of: find.byType(Drawer),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.tap(find.byKey(const Key('export-notes-entry')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('says the file is not encrypted, then saves a zip of every '
+        'note', (tester) async {
+      final library = twoLists();
+      final files = _SavedFiles();
+      await openExport(tester, NoteListScreen(library: library, files: files));
+
+      expect(find.textContaining('not encrypted'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('export-notes-confirm')));
+      await tester.pumpAndSettle();
+
+      expect(files.saved.keys.single, matches(r'^easynotes-export-.*\.zip$'));
+      expect(files.saved.values.single.take(2), [0x50, 0x4B]);
+      expect(find.text('Notes exported'), findsOneWidget);
+      expect(find.textContaining('2 notes and 0 files'), findsOneWidget);
+      expect(find.textContaining('Nothing was left out.'), findsOneWidget);
+    });
+
+    testWidgets('cancelling at the warning saves nothing', (tester) async {
+      final files = _SavedFiles();
+      await openExport(
+        tester,
+        NoteListScreen(library: twoLists(), files: files),
+      );
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(files.saved, isEmpty);
+      expect(find.text('Notes exported'), findsNothing);
+    });
   });
 
   group('settings', () {
@@ -2688,4 +2739,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('storage-error')), findsOneWidget);
   });
+}
+
+/// The save dialog, as a map of what was saved.
+class _SavedFiles implements AttachmentFiles {
+  final saved = <String, Uint8List>{};
+
+  @override
+  Future<List<PickedFile>> pickImages() async => const [];
+
+  @override
+  Future<List<PickedFile>> pickAudio() async => const [];
+
+  @override
+  Future<bool> save(String name, String mime, Uint8List bytes) async {
+    saved[name] = bytes;
+    return true;
+  }
+
+  @override
+  Future<Uint8List?> thumbnail(Uint8List image) async => null;
 }

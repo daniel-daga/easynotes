@@ -308,3 +308,17 @@ Hosted-service commercial policy is outside the scope of this technical index.
 The relay stores no subscription or trial state; external services control
 access through the device-token API described in ADR 0038. This anchor is
 retained for existing references.
+
+<a id="adr-0041"></a>
+## ADR 0041 — A backup file, and a readable export
+
+**Proposed; the readable export is implemented.** Two exports, for two jobs.
+The readable export writes every note, including the archive and the trash,
+as a Markdown file in one zip: checklists in the interchange format, labels,
+colour, pin state and reminders in front matter, and the attachments that are
+on the device beside each note. It is not encrypted, it cannot be read back as
+notes, and it is built only from what the app already shows, so it does not
+share code with sync. The backup file, not yet built, holds the same encrypted
+envelopes a relay would hold, sealed again under a key derived from the
+account root. It is restorable with the twelve words into the same account or
+into a new collection during sync setup.
