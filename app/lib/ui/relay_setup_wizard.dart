@@ -54,6 +54,7 @@ class RelaySetupWizard extends StatefulWidget {
     this.onClearOldRelay,
     this.onRemoveCollection,
     this.onExportNotes,
+    this.onSaveBackup,
     this.mode = RelaySetupMode.connect,
     this.profile,
     this.profiles = const [],
@@ -111,6 +112,10 @@ class RelaySetupWizard extends StatefulWidget {
   /// Save a readable copy of every note first, offered before a move. Null
   /// where there is nowhere to save one.
   final Future<void> Function()? onExportNotes;
+
+  /// Save an encrypted backup file first (ADR 0041), offered before a move
+  /// beside the readable copy. Null where there is nowhere to save one.
+  final Future<void> Function()? onSaveBackup;
 
   final RelaySetupMode mode;
 
@@ -936,6 +941,15 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
           key: const Key('relay-move-what-moves'),
         ),
         const SizedBox(height: 24),
+        if (widget.onSaveBackup != null) ...[
+          OutlinedButton.icon(
+            key: const Key('relay-move-backup'),
+            onPressed: _busy ? null : widget.onSaveBackup,
+            icon: const Icon(Icons.lock_outline),
+            label: const Text('Save a backup first'),
+          ),
+          const SizedBox(height: 8),
+        ],
         if (widget.onExportNotes != null) ...[
           OutlinedButton.icon(
             key: const Key('relay-move-export'),

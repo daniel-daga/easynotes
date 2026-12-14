@@ -431,6 +431,163 @@ void main() {
     });
   });
 
+  group('backup file (ADR 0041)', () {
+    Future<void> openEntry(
+      WidgetTester tester,
+      NoteListScreen screen,
+      String key,
+    ) async {
+      await tester.pumpWidget(MaterialApp(home: screen));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(Key(key)),
+        200,
+        scrollable: find.descendant(
+          of: find.byType(Drawer),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.ensureVisible(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('without an account neither is offered', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: NoteListScreen(
+            library: twoLists(),
+            onRestoreBackup: (_) async => const BackupRestored(notes: 0),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('save-backup-entry')), findsNothing);
+      expect(find.byKey(const Key('restore-backup-entry')), findsNothing);
+    });
+
+    testWidgets('a backup is saved, and said to open only with the words', (
+      tester,
+    ) async {
+      final library = twoLists()..setUpSharing();
+      final files = _SavedFiles();
+      await openEntry(
+        tester,
+        NoteListScreen(library: library, files: files),
+        'save-backup-entry',
+      );
+
+      expect(library.calls, contains('writeBackup()'));
+      expect(
+        files.saved.keys.single,
+        matches(r'^easynotes-backup-\d{4}-\d{2}-\d{2}\.easynotes$'),
+      );
+      expect(files.saved.values.single, [1, 2, 3]);
+      expect(find.byKey(const Key('backup-saved')), findsOneWidget);
+      expect(find.textContaining('only your twelve words'), findsOneWidget);
+    });
+
+    testWidgets('photos this device lacks are said to be missing', (
+      tester,
+    ) async {
+      final library = twoLists()
+        ..setUpSharing()
+        ..backup = BackupFile(
+          bytes: Uint8List.fromList(const [9]),
+          notes: 1,
+          missingMedia: 2,
+        );
+      await openEntry(
+        tester,
+        NoteListScreen(library: library, files: _SavedFiles()),
+        'save-backup-entry',
+      );
+      expect(find.textContaining('2 photos or recordings'), findsOneWidget);
+    });
+
+    testWidgets('a restore says what it does, then restores the chosen file', (
+      tester,
+    ) async {
+      final library = twoLists()..setUpSharing();
+      final files = _SavedFiles()
+        ..backup = PickedFile(
+          name: 'easynotes-backup.easynotes',
+          bytes: Uint8List.fromList(const [4, 5, 6]),
+        );
+      final restored = <List<int>>[];
+      await openEntry(
+        tester,
+        NoteListScreen(
+          library: library,
+          files: files,
+          onRestoreBackup: (bytes) async {
+            restored.add(bytes);
+            return const BackupRestored(notes: 2, deleted: 1);
+          },
+        ),
+        'restore-backup-entry',
+      );
+
+      expect(find.textContaining('Nothing here is removed'), findsOneWidget);
+      expect(restored, isEmpty);
+      await tester.tap(find.byKey(const Key('restore-backup-confirm')));
+      await tester.pumpAndSettle();
+
+      expect(restored, [
+        [4, 5, 6],
+      ]);
+      expect(find.byKey(const Key('backup-restored')), findsOneWidget);
+      expect(find.textContaining('2 notes restored'), findsOneWidget);
+      expect(find.textContaining('stayed deleted'), findsOneWidget);
+    });
+
+    testWidgets('a refused file says why, and a cancelled picker does '
+        'nothing', (tester) async {
+      final library = twoLists()..setUpSharing();
+      final files = _SavedFiles();
+      var tries = 0;
+      final screen = NoteListScreen(
+        library: library,
+        files: files,
+        onRestoreBackup: (_) async {
+          tries++;
+          throw StateError('This backup belongs to another account.');
+        },
+      );
+      await openEntry(tester, screen, 'restore-backup-entry');
+      await tester.tap(find.byKey(const Key('restore-backup-confirm')));
+      await tester.pumpAndSettle();
+      expect(tries, 0, reason: 'no file was chosen');
+
+      files.backup = PickedFile(name: 'x', bytes: Uint8List(1));
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('restore-backup-entry')),
+        200,
+        scrollable: find.descendant(
+          of: find.byType(Drawer),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.ensureVisible(find.byKey(const Key('restore-backup-entry')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('restore-backup-entry')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('restore-backup-confirm')));
+      await tester.pumpAndSettle();
+      expect(tries, 1);
+      expect(find.byKey(const Key('restore-backup-error')), findsOneWidget);
+      expect(find.textContaining('another account'), findsOneWidget);
+      expect(find.byKey(const Key('backup-restored')), findsNothing);
+    });
+  });
+
   group('settings', () {
     Future<void> openSettings(
       WidgetTester tester,
@@ -2783,6 +2940,12 @@ class _SavedFiles implements AttachmentFiles {
 
   @override
   Future<List<PickedFile>> pickAudio() async => const [];
+
+  /// What the restore picker hands over; null is a cancelled picker.
+  PickedFile? backup;
+
+  @override
+  Future<PickedFile?> pickBackup() async => backup;
 
   @override
   Future<bool> save(String name, String mime, Uint8List bytes) async {

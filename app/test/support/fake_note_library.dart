@@ -929,6 +929,38 @@ class FakeNoteLibrary implements NoteLibrary {
 
   bool wiped = false;
 
+  /// What [writeBackup] hands back.
+  BackupFile backup = BackupFile(
+    bytes: Uint8List.fromList(const [1, 2, 3]),
+    notes: 2,
+    media: 1,
+  );
+
+  /// What [restoreBackup] reports, or throws when [restoreError] is set.
+  BackupRestored restored = const BackupRestored(notes: 2);
+  Object? restoreError;
+
+  /// The bytes [restoreBackup] was last given.
+  Uint8List? restoredFrom;
+
+  @override
+  Future<BackupFile> writeBackup() async {
+    calls.add('writeBackup()');
+    if (!hasAccount) {
+      throw StateError('Only notes with an account can be backed up.');
+    }
+    return backup;
+  }
+
+  @override
+  Future<BackupRestored> restoreBackup(Uint8List bytes) async {
+    calls.add('restoreBackup(${bytes.length})');
+    restoredFrom = bytes;
+    final error = restoreError;
+    if (error != null) throw error;
+    return restored;
+  }
+
   @override
   Future<void> wipeLocal() async {
     calls.add('wipeLocal()');

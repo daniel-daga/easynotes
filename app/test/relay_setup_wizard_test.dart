@@ -31,6 +31,7 @@ void main() {
   Object? accessFails;
   late List<String> relayMoves;
   late int exports;
+  late int backups;
   Object? relayMoveFails;
   late RelayMoveReport relayMoveReport;
   late List<String> clears;
@@ -43,6 +44,7 @@ void main() {
     clearReport = const OldRelayReport(deleted: 2, account: true);
     relayMoves = [];
     exports = 0;
+    backups = 0;
     relayMoveFails = null;
     relayMoveReport = const RelayMoveReport(notes: 3);
     verified = [];
@@ -127,6 +129,10 @@ void main() {
                         clears.add(access == null ? url : '$url with $access');
                         if (clearFails case final error?) throw error;
                         return clearReport;
+                      },
+                      onSaveBackup: () async {
+                        events.add('backup');
+                        backups++;
                       },
                       onExportNotes: () async {
                         events.add('export');
@@ -772,6 +778,20 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('Move each of them too'), findsOneWidget);
+    });
+
+    testWidgets('a backup can be saved first, and the move then goes ahead', (
+      tester,
+    ) async {
+      await toConfirm(tester);
+      expect(find.text('Save a backup first'), findsOneWidget);
+      await tapKey(tester, 'relay-move-backup');
+      expect(backups, 1);
+      expect(relayMoves, isEmpty);
+
+      await tapKey(tester, 'relay-move-confirm');
+      expect(events, ['verify', 'backup', 'move to relay']);
+      expect(relayMoves, ['https://new.example']);
     });
 
     testWidgets('a copy can be exported first, and the move then goes ahead', (

@@ -311,6 +311,50 @@ class RelayMoveReport {
   );
 }
 
+/// A backup file, ready to be saved (ADR 0041).
+class BackupFile {
+  const BackupFile({
+    required this.bytes,
+    required this.notes,
+    this.media = 0,
+    this.missingMedia = 0,
+  });
+
+  final Uint8List bytes;
+
+  /// Notes in it.
+  final int notes;
+
+  /// Photos, recordings and their previews in it.
+  final int media;
+
+  /// Photos, recordings and previews this device does not have, and the file
+  /// therefore lacks. The notes still name them.
+  final int missingMedia;
+}
+
+/// What restoring a backup file did (ADR 0041 §3).
+class BackupRestored {
+  const BackupRestored({
+    required this.notes,
+    this.unchanged = 0,
+    this.deleted = 0,
+    this.media = 0,
+  });
+
+  /// Notes the file brought something new to.
+  final int notes;
+
+  /// Notes in the file this device already had all of.
+  final int unchanged;
+
+  /// Notes in the file deleted here since, which stay deleted.
+  final int deleted;
+
+  /// Photos, recordings and previews written.
+  final int media;
+}
+
 /// What deleting the copy on the relay an account left did (ADR 0040 §6).
 class OldRelayReport {
   const OldRelayReport({
@@ -676,6 +720,18 @@ abstract class NoteLibrary implements StorageHealth, Invites {
   /// lacks in [OldRelayReport.waiting]. Nothing on this device changes, and
   /// it is safe to try again.
   Future<OldRelayReport> clearOldRelay(String url, {String? access});
+
+  /// This collection as a backup file (ADR 0041): sealed under the
+  /// account, so only its twelve words open it, with the attachments this
+  /// device holds. Throws without an account.
+  Future<BackupFile> writeBackup();
+
+  /// Restore a backup file of this account into this collection (ADR 0041
+  /// §3). Adds and never removes; a note deleted since stays deleted. Stops
+  /// syncing first and leaves it stopped: connect again afterwards, and the
+  /// connection publishes what the file brought. Throws, having changed
+  /// nothing, for another account's file or a damaged one.
+  Future<BackupRestored> restoreBackup(Uint8List bytes);
 
   /// Coordinate network work with app visibility. Hiding flushes local writes
   /// immediately and gives in-flight sync a short grace period to drain.

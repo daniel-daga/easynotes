@@ -28,6 +28,12 @@ class FakeFiles implements AttachmentFiles {
   @override
   Future<List<PickedFile>> pickAudio() async => audio;
 
+  /// What the restore picker hands over; null is a cancelled picker.
+  PickedFile? backup;
+
+  @override
+  Future<PickedFile?> pickBackup() async => backup;
+
   @override
   Future<bool> save(String name, String mime, Uint8List bytes) async {
     saved[name] = bytes;

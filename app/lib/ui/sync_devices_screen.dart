@@ -34,6 +34,7 @@ class SyncDevicesScreen extends StatefulWidget {
     this.onClearOldRelay,
     this.onRemoveCollection,
     this.onExportNotes,
+    this.onSaveBackup,
     this.onSetAccess,
     this.onSwitchRelay = _ignoreRelaySwitch,
     this.defaultRelay,
@@ -70,6 +71,9 @@ class SyncDevicesScreen extends StatefulWidget {
 
   /// Save a readable copy of every note, which the move offers first.
   final Future<void> Function()? onExportNotes;
+
+  /// Save an encrypted backup file (ADR 0041), which the move offers first.
+  final Future<void> Function()? onSaveBackup;
   final Future<void> Function(String?)? onSetAccess;
   final Future<void> Function(String?, {String? access}) onSwitchRelay;
 
@@ -430,6 +434,7 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
           onClearOldRelay: widget.onClearOldRelay,
           onRemoveCollection: widget.onRemoveCollection,
           onExportNotes: widget.onExportNotes,
+          onSaveBackup: widget.onSaveBackup,
           profile: _profile,
           profiles: widget.profiles,
         ),

@@ -329,6 +329,44 @@ void main() {
         ]);
       });
 
+      test('a backup file restores into a new device of the account, and '
+          'is refused by another (ADR 0041)', () async {
+        final first = await openLibraryInTempDir();
+        final words = await first.createAccount();
+        final id = await first.createNote();
+        final note = await first.openNote(id);
+        await note.setTitle('Groceries');
+        await note.addItem('milk');
+        await note.addItem('bread');
+        await note.dispose();
+
+        final file = await first.writeBackup();
+        expect(file.notes, 1);
+        expect(file.bytes.length, greaterThan(100));
+
+        final second = await openLibraryInTempDir();
+        await second.adoptAccount(words.join(' '));
+        final restored = await second.restoreBackup(file.bytes);
+        expect(restored.notes, 1);
+        expect(second.notes.map((n) => n.id), [id]);
+        final reopened = await second.openNote(id);
+        addTearDown(reopened.dispose);
+        expect(reopened.current.title, 'Groceries');
+        expect(reopened.current.items.map((i) => i.text), ['milk', 'bread']);
+
+        // Again: everything is already here.
+        final again = await second.restoreBackup(file.bytes);
+        expect((again.notes, again.unchanged), (0, 1));
+
+        final stranger = await openLibraryInTempDir();
+        await stranger.createAccount();
+        await expectLater(
+          stranger.restoreBackup(file.bytes),
+          throwsA(predicate((e) => '$e'.contains('another account'))),
+        );
+        expect(stranger.notes, isEmpty);
+      });
+
       test('several notes live side by side, newest first', () async {
         final library = await openLibraryInTempDir();
         final groceries = await library.openNote(await library.createNote());

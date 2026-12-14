@@ -23,6 +23,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/attachment_files.dart';
+import '../core/bridge_error.dart';
 import '../core/attachments.dart';
 import '../core/default_relay.dart';
 import '../core/keep_import.dart';
@@ -140,6 +141,7 @@ class NoteListScreen extends StatefulWidget {
     this.onMoveToRelay,
     this.onClearOldRelay,
     this.onRemoveCollection,
+    this.onRestoreBackup,
     this.onAccountDeleted,
     this.initialInviteLink,
     this.onInviteLink,
@@ -169,6 +171,10 @@ class NoteListScreen extends StatefulWidget {
   /// Remove a collection from this device after its notes went into another
   /// of the same account (ADR 0040 §9).
   final Future<void> Function(RelayProfile)? onRemoveCollection;
+
+  /// Restore a backup file into this collection and connect again
+  /// (ADR 0041 §3). Null where nothing can be restored.
+  final Future<BackupRestored> Function(Uint8List)? onRestoreBackup;
 
   /// Keep a new access key for the relay in use and reconnect with it. Null
   /// in tests that do not go there.
@@ -853,6 +859,7 @@ class _NoteListScreenState extends State<NoteListScreen> {
           onClearOldRelay: widget.onClearOldRelay,
           onRemoveCollection: widget.onRemoveCollection,
           onExportNotes: _exportNotes,
+          onSaveBackup: widget.library.hasAccount ? _saveBackup : null,
           onSetAccess: widget.onSetAccess,
           onSwitchRelay: widget.onSwitchRelay,
           defaultRelay: widget.defaultRelay,
@@ -1191,6 +1198,183 @@ class _NoteListScreenState extends State<NoteListScreen> {
               '${done.failed.length == 1 ? '1 note' : '${done.failed.length} notes'} '
                   'could not be read: ${done.failed.join('; ')}',
             if (gaps == 0) 'Nothing was left out.',
+          ].join('\n\n'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Run [work] behind a dialog that cannot be dismissed, saying [title].
+  /// The route is taken down whether [work] finishes or throws.
+  Future<T> _behindDialog<T>(String title, Future<T> Function() work) async {
+    final navigator = Navigator.of(context);
+    final route = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: const LinearProgressIndicator(),
+      ),
+    );
+    final dialog = navigator.push(route);
+    try {
+      return await work();
+    } finally {
+      if (route.isCurrent) {
+        navigator.pop();
+        await dialog;
+      } else if (route.isActive) {
+        navigator.removeRoute(route);
+      }
+    }
+  }
+
+  /// Save this collection as a backup file (ADR 0041): everything a server
+  /// would hold, sealed so that only the twelve words open it.
+  Future<void> _saveBackup() async {
+    final BackupFile file;
+    try {
+      file = await _behindDialog('Making a backup', widget.library.writeBackup);
+    } on Object catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text('Could not make a backup: ${bridgeErrorText(error)}'),
+          ),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    final day = DateTime.now().toIso8601String().substring(0, 10);
+    final name = 'easynotes-backup-$day.easynotes';
+    final bool saved;
+    try {
+      saved = await widget.files.save(
+        name,
+        'application/octet-stream',
+        file.bytes,
+      );
+    } on Object catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Could not save the backup: $error')),
+        );
+      }
+      return;
+    }
+    if (!saved || !mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const Key('backup-saved'),
+        title: const Text('Backup saved'),
+        content: Text(
+          [
+            '${file.notes == 1 ? '1 note' : '${file.notes} notes'} saved as '
+                '$name.',
+            'It is encrypted: only your twelve words open it, so it is safe to '
+                'keep in a cloud drive. Without the words nobody can use it, '
+                'you included.',
+            if (file.missingMedia > 0)
+              file.missingMedia == 1
+                  ? '1 photo or recording was not on this device and is not '
+                        'in the backup.'
+                  : '${file.missingMedia} photos or recordings were not on '
+                        'this device and are not in the backup.',
+          ].join('\n\n'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Restore a backup file of this account into this collection (ADR 0041
+  /// §3). What it brings is added; nothing is removed, and a note deleted
+  /// since the backup stays deleted.
+  Future<void> _restoreBackup() async {
+    final restore = widget.onRestoreBackup;
+    if (restore == null) return;
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Restore from a backup file?'),
+        content: const Text(
+          'Notes in the backup are added to the ones here, and then synced. '
+          'Nothing here is removed or replaced.\n\n'
+          'A note deleted after the backup was made stays deleted. Only a '
+          'backup of this account can be restored.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('restore-backup-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Choose file'),
+          ),
+        ],
+      ),
+    );
+    if (go != true || !mounted) return;
+    final PickedFile? picked;
+    try {
+      picked = await widget.files.pickBackup();
+    } on Object catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Could not open the picker: $error')),
+        );
+      }
+      return;
+    }
+    final bytes = picked?.bytes;
+    if (bytes == null || !mounted) return;
+    final BackupRestored report;
+    try {
+      report = await _behindDialog('Restoring', () => restore(bytes));
+    } on Object catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            key: const Key('restore-backup-error'),
+            content: Text(bridgeErrorText(error)),
+          ),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const Key('backup-restored'),
+        title: const Text('Backup restored'),
+        content: Text(
+          [
+            report.notes == 0
+                ? 'Everything in the backup was already here.'
+                : '${report.notes == 1 ? '1 note' : '${report.notes} notes'} '
+                      'restored or brought up to date.',
+            if (report.notes > 0 && report.unchanged > 0)
+              '${report.unchanged == 1 ? '1 note was' : '${report.unchanged} notes were'} '
+                  'already up to date.',
+            if (report.deleted > 0)
+              '${report.deleted == 1 ? '1 note' : '${report.deleted} notes'} '
+                  'deleted since the backup stayed deleted.',
           ].join('\n\n'),
         ),
         actions: [
@@ -1723,6 +1907,11 @@ class _NoteListScreenState extends State<NoteListScreen> {
               onSettings: _openSettings,
               onImportKeep: _importKeep,
               onExportNotes: _exportNotes,
+              onSaveBackup: widget.library.hasAccount ? _saveBackup : null,
+              onRestoreBackup:
+                  widget.library.hasAccount && widget.onRestoreBackup != null
+                  ? _restoreBackup
+                  : null,
               // A tapped invite link is the way in; this is for one that
               // arrived somewhere it could not be tapped.
               onJoin: widget.library.canJoin ? _join : null,
@@ -3065,6 +3254,8 @@ class _Shelves extends StatelessWidget {
     required this.onSettings,
     required this.onImportKeep,
     required this.onExportNotes,
+    this.onSaveBackup,
+    this.onRestoreBackup,
     required this.onJoin,
     required this.watchSync,
     required this.initialSyncStatus,
@@ -3093,6 +3284,12 @@ class _Shelves extends StatelessWidget {
 
   /// Save every note as Markdown in one zip.
   final VoidCallback onExportNotes;
+
+  /// Save an encrypted backup file; null without an account.
+  final VoidCallback? onSaveBackup;
+
+  /// Restore a backup file into this collection; null without an account.
+  final VoidCallback? onRestoreBackup;
   final VoidCallback? onJoin;
   final Stream<SyncStatus> Function() watchSync;
   final SyncStatus initialSyncStatus;
@@ -3228,6 +3425,26 @@ class _Shelves extends StatelessWidget {
               onExportNotes();
             },
           ),
+          if (onSaveBackup case final save?)
+            ListTile(
+              key: const Key('save-backup-entry'),
+              leading: const Icon(Icons.lock_outline),
+              title: const Text('Save a backup'),
+              onTap: () {
+                Navigator.of(context).pop();
+                save();
+              },
+            ),
+          if (onRestoreBackup case final restore?)
+            ListTile(
+              key: const Key('restore-backup-entry'),
+              leading: const Icon(Icons.settings_backup_restore),
+              title: const Text('Restore from a backup file'),
+              onTap: () {
+                Navigator.of(context).pop();
+                restore();
+              },
+            ),
         ],
       ),
     );

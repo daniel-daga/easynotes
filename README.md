@@ -51,6 +51,9 @@ information whose disclosure or loss could put someone at risk. See the
   lists shared with people who have not moved.
 - **Readable export** of every note, with its labels, reminders and the
   attachments on the device, as Markdown files in one zip.
+- **Backup file**: everything a relay would hold, attachments included,
+  encrypted so that only the twelve words open it, and restorable into the
+  same account on any device (*Save a backup*, *Restore from a backup file*).
 - **Self-hosting** with a Rust relay, Postgres storage, access controls,
   storage quotas and Prometheus metrics.
 

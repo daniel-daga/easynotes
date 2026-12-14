@@ -35,9 +35,11 @@ use std::sync::{Arc, Mutex, Weak};
 use tokio::sync::watch;
 
 use crate::media::{Home, Store};
-use easynotes_core::attachment::storage::{ImportHints, MediaStorage, Staged, ThumbnailInput};
-use easynotes_core::attachment::{AttachmentKind, AttachmentState, Media, Variant};
-use easynotes_core::ids::AttachmentId;
+use easynotes_core::attachment::storage::{
+    ImportHints, IncomingMedia, MediaStorage, Staged, ThumbnailInput,
+};
+use easynotes_core::attachment::{AttachmentKind, AttachmentState, Media, MediaRef, Variant};
+use easynotes_core::ids::{AttachmentId, MediaObjectId};
 use easynotes_core::relay_access::RelayToken;
 use easynotes_core::sync::transfers::{
     Direction, Reach, TransferPeer, TransferQueue, TransferRunner, TransferState,
@@ -612,6 +614,32 @@ pub enum SyncState {
     Online,
     /// Connected and caught up.
     Synced,
+}
+
+/// A backup file, ready to be saved, and what is in it
+/// ([`Library::write_backup`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackupFile {
+    pub bytes: Vec<u8>,
+    /// Notes in it, the account document not counted.
+    pub notes: u32,
+    /// Attachment variants in it.
+    pub media: u32,
+    /// Attachment variants this device does not hold, which the file lacks.
+    pub missing_media: u32,
+}
+
+/// What restoring a backup file did ([`Library::restore_backup`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackupRestored {
+    /// Notes the file brought something new to.
+    pub notes: u32,
+    /// Notes in the file this device already had all of.
+    pub unchanged: u32,
+    /// Notes in the file deleted here since, which stay deleted.
+    pub deleted: u32,
+    /// Attachment variants written.
+    pub media: u32,
 }
 
 /// What getting ready to move to another relay did
@@ -4293,6 +4321,136 @@ impl Library {
             too_large: count(&report.too_large),
             held_back: count(&report.held_back),
             caught_up,
+        })
+    }
+
+    /// This collection as a backup file
+    /// ([ADR 0041](../../../../docs/decisions.md#adr-0041)): sealed under the
+    /// account root, so only the twelve words open it. Built in memory, with
+    /// the attachment variants this device holds; nothing is sent anywhere.
+    pub async fn write_backup(&self) -> Result<BackupFile, String> {
+        if !self.has_account()? {
+            return Err("Only notes with an account can be backed up. Set up sync first.".into());
+        }
+        // Held typing goes into the log, where the backup finds it.
+        self.send_held_edits()?;
+        // The core is synchronous and the store need not be, so what the
+        // backup will ask for is read first.
+        let wanted: Vec<(NoteId, MediaRef)> = {
+            let mut core = self.shared.locked()?;
+            let mut wanted = Vec::new();
+            for id in core.syncable().map_err(|e| e.to_string())? {
+                let Ok(view) = core.open_note(id) else {
+                    continue;
+                };
+                for attachment in view.attachments {
+                    wanted.push((id, attachment.media.original.clone()));
+                    if let Some(thumbnail) = attachment.media.thumbnail {
+                        wanted.push((id, thumbnail.media));
+                    }
+                }
+            }
+            wanted
+        };
+        let mut held: HashMap<(NoteId, MediaObjectId), Vec<u8>> = HashMap::new();
+        if !wanted.is_empty() {
+            let store = self.shared.media_store().await?;
+            for (note, media) in wanted {
+                if !store.has(note, &media).await {
+                    continue;
+                }
+                let mut sealed = Vec::with_capacity(media.sealed_len() as usize);
+                for index in 0..media.chunks() {
+                    let chunk = store
+                        .read_sealed_chunk(note, &media, index)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    sealed.extend_from_slice(&chunk);
+                }
+                held.insert((note, media.object), sealed);
+            }
+        }
+        let (bytes, report) = self
+            .shared
+            .locked()?
+            .write_backup(Vec::new(), &mut |note, media| {
+                Ok(held.remove(&(note, media.object)))
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(BackupFile {
+            bytes,
+            notes: report.notes,
+            media: report.media,
+            missing_media: report.missing_media,
+        })
+    }
+
+    /// Restore a backup file into this collection
+    /// ([ADR 0041 §3](../../../../docs/decisions.md#adr-0041)). It must be
+    /// this account's; it adds and never removes, and a note deleted since
+    /// stays deleted.
+    ///
+    /// Sync stops first and stays stopped: the caller connects again, and the
+    /// next connection publishes what the file brought.
+    pub async fn restore_backup(&self, bytes: Vec<u8>) -> Result<BackupRestored, String> {
+        if !self.has_account()? {
+            return Err(
+                "A backup is restored into its account. Set up sync with your twelve words first."
+                    .into(),
+            );
+        }
+        self.send_held_edits()?;
+        if let Some(queue) = self.shared.statuses.queue() {
+            queue.stop().await;
+        }
+        let device = crate::lock::lock(&self.shared.device)
+            .map_err(|_| "sync lock poisoned".to_string())?
+            .take();
+        self.disconnect()?;
+        if let Some(device) = device {
+            tokio::time::timeout(
+                std::time::Duration::from_secs(30),
+                device.shutdown_and_wait(),
+            )
+            .await
+            .map_err(|_| {
+                "Sync did not stop within 30 seconds. Nothing was restored; try again.".to_string()
+            })?;
+        }
+        let mut media: Vec<(NoteId, MediaRef, Vec<u8>)> = Vec::new();
+        let report = self
+            .shared
+            .locked()?
+            .restore_backup(std::io::Cursor::new(bytes), &mut |note, variant, sealed| {
+                easynotes_core::attachment::seal::verify_sealed(variant, sealed)?;
+                media.push((note, variant.clone(), sealed.to_vec()));
+                Ok(())
+            })
+            .map_err(|e| e.to_string())?;
+        if !media.is_empty() {
+            let store = self.shared.media_store().await?;
+            let full = |m: &MediaRef| {
+                m.chunk_size as usize + easynotes_core::attachment::seal::CHUNK_OVERHEAD
+            };
+            for (note, variant, sealed) in media {
+                if store.has(note, &variant).await {
+                    continue;
+                }
+                let mut incoming = store
+                    .incoming(note, &variant)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                for chunk in sealed.chunks(full(&variant)) {
+                    incoming.write(chunk).await.map_err(|e| e.to_string())?;
+                }
+                incoming.finish().await.map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(BackupRestored {
+            notes: report.notes,
+            unchanged: report.unchanged,
+            deleted: report.deleted,
+            media: report.media,
         })
     }
 
