@@ -811,6 +811,310 @@ async fn an_attachment_only_the_old_relay_has_is_copied_before_it_goes() {
     );
 }
 
+/// The owner moves and a guest stays (ADR 0040 §3): the guest keeps syncing
+/// with the old relay as before, and the two copies go their own ways from
+/// the move on. Nothing written on one relay reaches the other.
+#[tokio::test]
+async fn a_member_who_stays_on_the_old_relay_is_unaffected() {
+    let (_old, a_relay) = relay().await;
+    let (_new, b_relay) = relay().await;
+
+    let (owner, _) = Device::first("owner", &a_relay);
+    let (guest, guest_phrase) = Device::first("guest", &a_relay);
+    let note = owner.create_note(NoteKind::Checklist);
+    owner.add_item(note, "milk");
+    owner.wait_until_synced().await;
+    let_in(&owner, &guest, note, &a_relay).await;
+    guest
+        .wait_until("the shared list", || guest.texts(note) == ["milk"])
+        .await;
+    owner.wait_until_synced().await;
+    owner.compact(note);
+
+    owner.move_to(&b_relay).await;
+    owner.wait_until_synced().await;
+    owner.add_item(note, "on the new relay");
+    owner.wait_until_synced().await;
+
+    guest.add_item(note, "on the old relay");
+    guest.wait_until_synced().await;
+    assert_eq!(guest.last_error(note), None);
+    // A second phone of the guest's on the old relay reads it there, as
+    // before the owner left.
+    let guest_phone = Device::adopted("guest's other phone", &guest_phrase, &a_relay);
+    guest_phone
+        .wait_until("the guest's edit on the old relay", || {
+            guest_phone.sorted_texts(note) == ["milk", "on the old relay"]
+        })
+        .await;
+    guest_phone.wait_until_synced().await;
+
+    assert_eq!(owner.sorted_texts(note), ["milk", "on the new relay"]);
+    assert_eq!(guest.sorted_texts(note), ["milk", "on the old relay"]);
+    assert_eq!(guest_phone.sorted_texts(note), ["milk", "on the old relay"]);
+}
+
+/// Removing someone on the new relay works as it did on the old one
+/// (ADR 0040 §3): the key rotates, the removed person loses the note, and
+/// whoever stays reads what follows.
+#[tokio::test]
+async fn a_removal_on_the_new_relay_rotates_the_key() {
+    let (old, a_relay) = relay().await;
+    let (_new, b_relay) = relay().await;
+
+    let (owner, _) = Device::first("owner", &a_relay);
+    let (anna, _) = Device::first("anna", &a_relay);
+    let (ben, _) = Device::first("ben", &a_relay);
+    let note = owner.create_note(NoteKind::Checklist);
+    owner.set_title(note, "Groceries");
+    owner.wait_until_synced().await;
+    let_in(&owner, &anna, note, &a_relay).await;
+    let_in(&owner, &ben, note, &a_relay).await;
+    for device in [&owner, &anna, &ben] {
+        device
+            .wait_until("the title", || {
+                device.title(note).as_deref() == Some("Groceries")
+            })
+            .await;
+        device.wait_until_synced().await;
+    }
+    gone(old).await;
+
+    for device in [&owner, &anna, &ben] {
+        device.move_to(&b_relay).await;
+        device.wait_until_synced().await;
+    }
+
+    let anna_member = anna.core.lock().unwrap().member().unwrap().id().encode();
+    {
+        let mut core = owner.core.lock().unwrap();
+        let people = core.people(note).unwrap();
+        let row = people
+            .people
+            .iter()
+            .find(|p| p.member == anna_member)
+            .expect("anna is still a member on the new relay");
+        let (member, invite) = (row.member.clone(), row.invite.clone());
+        core.remove_person(note, &member, &invite).unwrap();
+    }
+    owner.settle(note);
+    owner
+        .wait_until("the removal made", || {
+            !owner.core.lock().unwrap().holds_back(note).unwrap()
+        })
+        .await;
+    owner.set_title(note, "Groceries, just us");
+
+    anna.wait_until("the note gone", || {
+        !anna
+            .core
+            .lock()
+            .unwrap()
+            .syncable()
+            .unwrap()
+            .contains(&note)
+    })
+    .await;
+    assert_eq!(
+        anna.core.lock().unwrap().take_removals(),
+        vec![(note, "Groceries".to_string())]
+    );
+    ben.wait_until("the new title", || {
+        ben.title(note).as_deref() == Some("Groceries, just us")
+    })
+    .await;
+}
+
+/// A shared note's attachments are the same objects on the new relay
+/// (ADR 0040 §3, §4): their chunks are bound to the note's ID, which does not
+/// change, so the owner's bytes go up as they are and a guest who moved reads
+/// them there.
+#[tokio::test]
+async fn the_attachments_of_a_shared_note_move_unchanged() {
+    let old_blobs = Arc::new(MemoryBlobs::default());
+    let new_blobs = Arc::new(MemoryBlobs::default());
+    let (old, a_relay) = media_relay(&old_blobs).await;
+    let (_new, b_relay) = media_relay(&new_blobs).await;
+
+    let (owner, _) = Device::first("owner", &a_relay);
+    let (guest, _) = Device::first("guest", &a_relay);
+    let note = owner.create_note(NoteKind::Text);
+    owner.wait_until_synced().await;
+    let_in(&owner, &guest, note, &a_relay).await;
+    let (owner_store, _owner_dir) = media_store();
+    let photo = png(400, 300, 200_000);
+    let staged = owner_store
+        .import(
+            note,
+            "market.png",
+            &photo[..],
+            photo.len() as u64,
+            None,
+            ImportHints::default(),
+        )
+        .unwrap();
+    upload(&owner, &a_relay, &owner_store, note, &staged.media).await;
+    let envelope = owner
+        .core
+        .lock()
+        .unwrap()
+        .add_attachment(note, staged.id, staged.media.clone())
+        .unwrap();
+    owner.publish(note, envelope);
+    owner.wait_until_synced().await;
+    guest
+        .wait_until("the attachment's descriptor", || {
+            attachments(&guest, note) == [staged.media.clone()]
+        })
+        .await;
+    guest.wait_until_synced().await;
+    gone(old).await;
+
+    // The owner moves, and its transfer queue sends the bytes it holds up
+    // again, as they are.
+    owner.move_to(&b_relay).await;
+    owner.wait_until_synced().await;
+    upload(&owner, &b_relay, &owner_store, note, &staged.media).await;
+    assert_eq!(new_blobs.all_bytes(), old_blobs.all_bytes());
+
+    // The guest moves, finds the same descriptor, and reads the bytes on the
+    // new relay.
+    guest.move_to(&b_relay).await;
+    guest.wait_until_synced().await;
+    assert_eq!(
+        attachments(&guest, note),
+        std::slice::from_ref(&staged.media)
+    );
+    let (guest_store, _guest_dir) = media_store();
+    let token = authenticate(&b_relay.http_base, None, &guest.core)
+        .await
+        .unwrap();
+    easynotes_core::sync::media::download_into(
+        &b_relay.http_base,
+        &token,
+        &guest_store,
+        note,
+        &staged.media.original,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        guest_store
+            .read(
+                note,
+                staged.id,
+                &staged.media,
+                easynotes_core::attachment::Variant::Original
+            )
+            .unwrap(),
+        photo
+    );
+}
+
+/// A guest's backup file brings back a note someone else shared with them
+/// (ADR 0041 §3), after the relay is gone: the package in the file carries
+/// the key, sealed to the guest's box key, so a new phone restored from the
+/// guest's twelve words opens it with no relay. On the relay the owner moved
+/// to, it is a member: what it writes reaches the owner.
+#[tokio::test]
+async fn a_guests_backup_restores_the_joined_note_with_its_key() {
+    let (old, a_relay) = relay().await;
+    let (_new, b_relay) = relay().await;
+
+    let (owner, _) = Device::first("owner", &a_relay);
+    let (guest, phrase) = Device::first("guest", &a_relay);
+    let note = owner.create_note(NoteKind::Checklist);
+    owner.set_title(note, "Shared");
+    owner.add_item(note, "milk");
+    owner.wait_until_synced().await;
+    let_in(&owner, &guest, note, &a_relay).await;
+    guest
+        .wait_until("the shared list", || guest.texts(note) == ["milk"])
+        .await;
+    guest.wait_until_synced().await;
+    owner.wait_until_synced().await;
+    guest.compact(note);
+    owner.compact(note);
+
+    let (file, report) = guest
+        .core
+        .lock()
+        .unwrap()
+        .write_backup(Vec::new(), &mut |_, _| Ok(None))
+        .unwrap();
+    assert_eq!(report.notes, 1);
+    gone(old).await;
+
+    let phone = Device::blank("guest's new phone");
+    phone.core.lock().unwrap().adopt_account(&phrase).unwrap();
+    let restored = phone
+        .core
+        .lock()
+        .unwrap()
+        .restore_backup(std::io::Cursor::new(&file), &mut |_, _, _| Ok(()))
+        .unwrap();
+    assert_eq!(restored.notes, 1);
+    assert!(phone.core.lock().unwrap().can_open(note));
+    assert_eq!(phone.texts(note), ["milk"]);
+    assert_eq!(phone.title(note).as_deref(), Some("Shared"));
+
+    owner.move_to(&b_relay).await;
+    owner.wait_until_synced().await;
+    phone.connect(&b_relay);
+    phone.wait_until_synced().await;
+    phone.add_item(note, "from the restored phone");
+    phone.settle(note);
+    owner
+        .wait_until("the restored phone's edit", || {
+            owner.sorted_texts(note) == ["from the restored phone", "milk"]
+        })
+        .await;
+    owner.add_item(note, "from the owner");
+    owner.settle(note);
+    phone
+        .wait_until("the owner's edit", || {
+            phone.sorted_texts(note) == ["from the owner", "from the restored phone", "milk"]
+        })
+        .await;
+}
+
+/// A PNG header that says `width` × `height`, and `len` bytes after it.
+fn png(width: u32, height: u32, len: u32) -> Vec<u8> {
+    let mut photo = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    photo.extend_from_slice(&width.to_be_bytes());
+    photo.extend_from_slice(&height.to_be_bytes());
+    photo.extend((0..len).map(|i| (i * 13 % 251) as u8));
+    photo
+}
+
+/// The attachments `device` sees on `note`.
+fn attachments(device: &Device, note: NoteId) -> Vec<easynotes_core::attachment::Media> {
+    device
+        .core
+        .lock()
+        .unwrap()
+        .open_note(note)
+        .map(|v| v.attachments.into_iter().map(|a| a.media).collect())
+        .unwrap_or_default()
+}
+
+/// Send one variant `device` holds in `store` to `relay`, as its transfer
+/// queue does.
+async fn upload(
+    device: &Device,
+    relay: &RelayEndpoint,
+    store: &MediaStore,
+    note: NoteId,
+    media: &easynotes_core::attachment::Media,
+) {
+    let token = authenticate(&relay.http_base, None, &device.core)
+        .await
+        .unwrap();
+    easynotes_core::sync::media::upload_media(&relay.http_base, &token, store, note, media)
+        .await
+        .unwrap();
+}
+
 /// The invite, as the app runs it — the same steps as `sharing.rs`.
 async fn let_in(owner: &Device, guest: &Device, note: NoteId, relay: &RelayEndpoint) {
     let http = relay.http_base.clone();
