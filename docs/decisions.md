@@ -362,13 +362,25 @@ there instead of adopting it.
 <a id="adr-0041"></a>
 ## ADR 0041 — A backup file, and a readable export
 
-**Proposed; the readable export is implemented.** Two exports, for two jobs.
+**Proposed; the readable export is implemented, and the backup file's format, writing and restoring are in the core. The app does not offer the backup file yet.** Two exports, for two jobs.
 The readable export writes every note, including the archive and the trash,
 as a Markdown file in one zip: checklists in the interchange format, labels,
 colour, pin state and reminders in front matter, and the attachments that are
 on the device beside each note. It is not encrypted, it cannot be read back as
 notes, and it is built only from what the app already shows, so it does not
-share code with sync. The backup file, not yet built, holds the same encrypted
+share code with sync. The backup file holds the same encrypted
 envelopes a relay would hold, sealed again under a key derived from the
 account root. It is restorable with the twelve words into the same account or
 into a new collection during sync setup.
+
+A backup holds the account document's log, which is always the whole
+document, and for every note the log as it stands and the whole document as
+one envelope, sealed under a counter the device then never uses again; and
+the attachment variants the device holds, sealed as a relay holds them. The
+stream is framed like an attachment, with each frame bound to its index and to
+whether it is the last, and it must end in a record that counts what came
+before. A restore reads the whole file once before it applies anything, so a
+damaged file changes nothing, and then applies every envelope the way an
+arrival from a relay is applied: it adds, and cannot undo a deletion made
+after the backup. What it brought is put into the device's own log whole, so
+the next connection publishes it.

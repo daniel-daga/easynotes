@@ -100,20 +100,10 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
                 report.unreachable.push(id);
                 continue;
             }
-            let Some((sealed, envelope)) = self.seal_whole(id)? else {
+            if !self.append_whole(id)? {
                 report.too_large.push(id);
                 continue;
-            };
-            let (author, counter) = (sealed.author, sealed.counter);
-            let note = self
-                .open
-                .get_mut(&id)
-                .ok_or_else(|| CoreError::UnknownNote(id.encode()))?;
-            note.next_counter += 1;
-            note.seen.insert((author, counter));
-            self.store.append(id, &envelope)?;
-            self.store
-                .put_meta(id, NEXT_COUNTER, &(counter + 1).to_be_bytes())?;
+            }
             if self.holds_back(id)? {
                 report.held_back.push(id);
             }
@@ -122,10 +112,36 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
         Ok(report)
     }
 
+    /// Put the whole of note `id` into its log as one envelope of this
+    /// device's own, so that the outbox holds all of it. False, with nothing
+    /// written, when that is larger than an envelope may be.
+    pub(super) fn append_whole(&mut self, id: NoteId) -> Result<bool> {
+        let Some((sealed, envelope)) = self.seal_whole(id)? else {
+            return Ok(false);
+        };
+        self.reserve(id, &sealed)?;
+        self.store.append(id, &envelope)?;
+        Ok(true)
+    }
+
+    /// Spend the counter `sealed` was sealed under, so that it is never sealed
+    /// under again, whether or not the envelope goes into the log.
+    pub(super) fn reserve(&mut self, id: NoteId, sealed: &Envelope) -> Result<()> {
+        let (author, counter) = (sealed.author, sealed.counter);
+        let note = self
+            .open
+            .get_mut(&id)
+            .ok_or_else(|| CoreError::UnknownNote(id.encode()))?;
+        note.next_counter = note.next_counter.max(counter + 1);
+        note.seen.insert((author, counter));
+        self.store
+            .put_meta(id, NEXT_COUNTER, &(counter + 1).to_be_bytes())
+    }
+
     /// The whole of note `id` as one envelope of this device's own, under its
     /// next counter, sealed and encoded; `None` when that is larger than an
     /// envelope may be. Nothing is written.
-    fn seal_whole(&mut self, id: NoteId) -> Result<Option<(Envelope, Vec<u8>)>> {
+    pub(super) fn seal_whole(&mut self, id: NoteId) -> Result<Option<(Envelope, Vec<u8>)>> {
         self.ensure_open(id)?;
         let note = self
             .open

@@ -68,6 +68,10 @@ pub enum CoreError {
     /// Permanent: retrying cannot fix it, so it is not a [`CoreError::Storage`].
     #[error("This relay is read-only until the plan is renewed.")]
     ReadOnly,
+    /// A backup file refused, in words a person can be shown: not a backup,
+    /// another account's, damaged ([ADR 0041](../../docs/decisions.md#adr-0041)).
+    #[error("{0}")]
+    Backup(&'static str),
     #[error("envelope exceeds the {limit} byte cap")]
     TooLarge { limit: usize },
 }

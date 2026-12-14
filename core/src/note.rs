@@ -28,9 +28,11 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use tokio::sync::watch;
 
+mod backup;
 mod reseed;
 mod sharing;
 
+pub use backup::{BackupReport, RestoreReport};
 pub use reseed::{OldRelayPlan, ReseedReport};
 pub use sharing::{Approved, Outgoing, People, Person};
 
