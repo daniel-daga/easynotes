@@ -31,7 +31,7 @@ use tokio::sync::watch;
 mod reseed;
 mod sharing;
 
-pub use reseed::ReseedReport;
+pub use reseed::{OldRelayPlan, ReseedReport};
 pub use sharing::{Approved, Outgoing, People, Person};
 
 /// Read one line of the deliberately small Markdown this app understands on the

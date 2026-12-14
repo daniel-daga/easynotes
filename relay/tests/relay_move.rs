@@ -15,15 +15,22 @@
 mod support;
 
 use easynotes_core::account::RecoveryPhrase;
+use easynotes_core::attachment::store::{ImportHints, MediaStore};
 use easynotes_core::crdt::account::RepeatRule;
 use easynotes_core::crdt::{Colour, DefaultNoteDoc};
+use easynotes_core::crypto::MasterKey;
 use easynotes_core::ids::NoteId;
 use easynotes_core::invite::InviteSecret;
 use easynotes_core::note::{NoteCore, NoteKind, NoteSummary};
 use easynotes_core::store::{MemoryKeyring, MemoryStore};
 use easynotes_core::sync::invite::{self, Answer};
-use easynotes_core::sync::{RelayEndpoint, SyncEngine, SyncHandle, SyncState};
-use easynotes_relay::{MemoryStore as RelayLog, Relay};
+use easynotes_core::sync::media::Side;
+use easynotes_core::sync::{
+    authenticate, RelayEndpoint, SyncEngine, SyncHandle, SyncState, GONE_ACCOUNT, GONE_NOTE,
+};
+use easynotes_relay::{
+    MediaConfig, MediaLimits, MemoryBlobs, MemoryStore as RelayLog, Relay, RelayConfig,
+};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -226,6 +233,45 @@ impl Device {
         .await;
     }
 
+    /// The reason the engine for `id` gave for stopping, if it has.
+    fn last_error(&self, id: NoteId) -> Option<String> {
+        self.engines
+            .lock()
+            .unwrap()
+            .get(&id)
+            .and_then(|handle| handle.status().last_error)
+    }
+
+    fn account(&self) -> NoteId {
+        self.core.lock().unwrap().account_id().unwrap()
+    }
+
+    /// Delete the copy on the relay this device left, as the app does
+    /// (ADR 0040 §6), with `store` as its media store.
+    async fn clear_old_relay(
+        &self,
+        old: &RelayEndpoint,
+        store: &MediaStore,
+    ) -> easynotes_core::Result<u32> {
+        let new = self.endpoint.lock().unwrap().clone().unwrap();
+        let plan = self.core.lock().unwrap().old_relay_plan().unwrap();
+        let old_token = authenticate(&old.http_base, None, &self.core).await?;
+        let new_token = authenticate(&new.http_base, None, &self.core).await?;
+        easynotes_core::sync::purge::clear_old_relay(
+            Side {
+                http_base: &old.http_base,
+                token: &old_token,
+            },
+            Side {
+                http_base: &new.http_base,
+                token: &new_token,
+            },
+            store,
+            &plan,
+        )
+        .await
+    }
+
     async fn wait_until(&self, what: &str, mut ready: impl FnMut() -> bool) {
         let deadline = tokio::time::Instant::now() + PATIENCE;
         while tokio::time::Instant::now() < deadline {
@@ -245,6 +291,31 @@ async fn relay() -> (Relay, RelayEndpoint) {
         .unwrap();
     let endpoint = RelayEndpoint::parse(&relay.http_base()).unwrap();
     (relay, endpoint)
+}
+
+/// A relay that keeps attachments, in `blobs`.
+async fn media_relay(blobs: &Arc<MemoryBlobs>) -> (Relay, RelayEndpoint) {
+    let relay = Relay::serve_with(
+        Arc::new(RelayLog::new()),
+        "127.0.0.1:0".parse().unwrap(),
+        RelayConfig {
+            media: MediaConfig {
+                blobs: Some(blobs.clone() as Arc<dyn easynotes_relay::Blobs>),
+                limits: MediaLimits::default(),
+            },
+            ..RelayConfig::default()
+        },
+    )
+    .await
+    .unwrap();
+    let endpoint = RelayEndpoint::parse(&relay.http_base()).unwrap();
+    (relay, endpoint)
+}
+
+fn media_store() -> (MediaStore, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = MediaStore::open(dir.path(), MasterKey::random()).unwrap();
+    (store, dir)
 }
 
 /// The relay is gone; take it down so nothing can quietly still reach it.
@@ -515,6 +586,229 @@ async fn a_shared_note_moves_and_stays_shared() {
     assert!(owner
         .summary(note)
         .is_some_and(|s| s.collaborators.iter().any(|c| c.name == "guest")));
+}
+
+/// Deleting the copy on the old relay (ADR 0040 §6) takes what this person
+/// alone had there and nothing else. The new relay and the device are as they
+/// were; a phone that has not moved keeps its notes and is told, in words
+/// that do not send it to delete them; and a list shared with someone who has
+/// not moved stays where that person reads it.
+#[tokio::test]
+async fn the_old_relay_forgets_only_what_this_person_alone_had() {
+    let (_old, a_relay) = relay().await;
+    let (_new, b_relay) = relay().await;
+
+    let (x, phrase) = Device::first("X", &a_relay);
+    let private = x.create_note(NoteKind::Checklist);
+    x.add_item(private, "milk");
+    let shared = x.create_note(NoteKind::Checklist);
+    x.add_item(shared, "for both");
+    x.wait_until_synced().await;
+    let (guest, guest_phrase) = Device::first("guest", &a_relay);
+    let_in(&x, &guest, shared, &a_relay).await;
+    guest
+        .wait_until("the shared list", || guest.texts(shared) == ["for both"])
+        .await;
+    let y = Device::adopted("Y", &phrase, &a_relay);
+    y.wait_until("both lists", || {
+        y.texts(private) == ["milk"] && y.texts(shared) == ["for both"]
+    })
+    .await;
+    y.wait_until_synced().await;
+    x.wait_until_synced().await;
+    x.compact(private);
+
+    // X moves while the old relay is still up, and deletes what it had there.
+    x.move_to(&b_relay).await;
+    x.wait_until_synced().await;
+    let plan = x.core.lock().unwrap().old_relay_plan().unwrap();
+    assert!(plan.waiting.is_empty());
+    assert_eq!(plan.shared, [shared]);
+    let purged: Vec<_> = plan.purge.iter().map(|t| t.note).collect();
+    assert_eq!(
+        purged,
+        [private, x.account()],
+        "the account document goes last"
+    );
+    let (store, _dir) = media_store();
+    assert_eq!(x.clear_old_relay(&a_relay, &store).await.unwrap(), 0);
+    // Again, as after an interruption: purging is idempotent.
+    x.clear_old_relay(&a_relay, &store).await.unwrap();
+
+    // Y, still on the old relay, is told and keeps what it has.
+    let account = y.account();
+    y.wait_until("the old relay to say both are gone", || {
+        y.last_error(account).as_deref() == Some(GONE_ACCOUNT)
+            && y.last_error(private).as_deref() == Some(GONE_NOTE)
+    })
+    .await;
+    assert!(
+        GONE_ACCOUNT.contains("moved"),
+        "a moved account is not called deleted"
+    );
+    assert_eq!(y.texts(private), ["milk"]);
+    assert_eq!(y.last_error(shared), None, "the shared list is still there");
+
+    // The guest, who has not moved, still reads and writes the shared list
+    // there, and a phone of theirs restored there finds it.
+    guest.add_item(shared, "from the guest");
+    guest.wait_until_synced().await;
+    let guest_second = Device::adopted("guest's second phone", &guest_phrase, &a_relay);
+    guest_second
+        .wait_until("the shared list on the old relay", || {
+            guest_second.sorted_texts(shared) == ["for both", "from the guest"]
+        })
+        .await;
+
+    // Nothing changed on X or on the new relay.
+    assert_eq!(x.texts(private), ["milk"]);
+    let w = Device::adopted("W", &phrase, &b_relay);
+    w.wait_until("the account on the new relay", || {
+        w.texts(private) == ["milk"] && w.texts(shared) == ["for both"]
+    })
+    .await;
+
+    // Y moves after all, and loses nothing.
+    y.move_to(&b_relay).await;
+    y.add_item(private, "from Y");
+    y.wait_until_synced().await;
+    x.wait_until("Y's edit on the new relay", || {
+        x.sorted_texts(private) == ["from Y", "milk"]
+    })
+    .await;
+}
+
+/// While the new relay has not acknowledged everything, nothing is deleted
+/// from the old one.
+#[tokio::test]
+async fn nothing_goes_from_the_old_relay_before_the_new_one_has_it() {
+    let (_old, a_relay) = relay().await;
+    let (_new, b_relay) = relay().await;
+
+    let (x, phrase) = Device::first("X", &a_relay);
+    let list = x.create_note(NoteKind::Checklist);
+    x.add_item(list, "milk");
+    x.wait_until_synced().await;
+    let y = Device::adopted("Y", &phrase, &a_relay);
+    y.wait_until("the list", || y.texts(list) == ["milk"]).await;
+    y.wait_until_synced().await;
+
+    // Reseeded for the new relay, which has not been reached yet.
+    x.disconnect().await;
+    x.core.lock().unwrap().reseed().unwrap();
+    *x.endpoint.lock().unwrap() = Some(b_relay.clone());
+    let plan = x.core.lock().unwrap().old_relay_plan().unwrap();
+    assert!(plan.waiting.contains(&list) && plan.waiting.contains(&x.account()));
+    let (store, _dir) = media_store();
+    assert!(x.clear_old_relay(&a_relay, &store).await.is_err());
+
+    // The old relay still has it all.
+    let z = Device::adopted("Z", &phrase, &a_relay);
+    z.wait_until("the list on the old relay", || z.texts(list) == ["milk"])
+        .await;
+    y.add_item(list, "eggs");
+    y.wait_until_synced().await;
+    assert_eq!(y.last_error(list), None);
+}
+
+/// An attachment the new relay does not have, and this device never
+/// downloaded, is copied across through this device before the old relay
+/// forgets it.
+#[tokio::test]
+async fn an_attachment_only_the_old_relay_has_is_copied_before_it_goes() {
+    let old_blobs = Arc::new(MemoryBlobs::default());
+    let new_blobs = Arc::new(MemoryBlobs::default());
+    let (_old, a_relay) = media_relay(&old_blobs).await;
+    let (_new, b_relay) = media_relay(&new_blobs).await;
+
+    let (x, phrase) = Device::first("X", &a_relay);
+    let note = x.create_note(NoteKind::Text);
+    x.wait_until_synced().await;
+    let (x_store, _x_dir) = media_store();
+    // A PNG header that says 400 × 300, and enough after it to need chunks.
+    let mut photo = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    photo.extend_from_slice(&400u32.to_be_bytes());
+    photo.extend_from_slice(&300u32.to_be_bytes());
+    photo.extend((0..300_000u32).map(|i| (i * 13 % 251) as u8));
+    let staged = x_store
+        .import(
+            note,
+            "market.png",
+            &photo[..],
+            photo.len() as u64,
+            None,
+            ImportHints::default(),
+        )
+        .unwrap();
+    let token = authenticate(&a_relay.http_base, None, &x.core)
+        .await
+        .unwrap();
+    easynotes_core::sync::media::upload_media(
+        &a_relay.http_base,
+        &token,
+        &x_store,
+        note,
+        &staged.media,
+    )
+    .await
+    .unwrap();
+    let envelope = x
+        .core
+        .lock()
+        .unwrap()
+        .add_attachment(note, staged.id, staged.media.clone())
+        .unwrap();
+    x.publish(note, envelope);
+    x.wait_until_synced().await;
+    assert_eq!(old_blobs.all_bytes().len(), 1);
+
+    // Y has the descriptor and not the bytes, and moves.
+    let y = Device::adopted("Y", &phrase, &a_relay);
+    y.wait_until("the attachment's descriptor", || {
+        y.core
+            .lock()
+            .unwrap()
+            .open_note(note)
+            .is_ok_and(|v| v.attachments.len() == 1)
+    })
+    .await;
+    y.wait_until_synced().await;
+    y.move_to(&b_relay).await;
+    y.wait_until_synced().await;
+    assert!(new_blobs.all_bytes().is_empty());
+
+    let (y_store, _y_dir) = media_store();
+    assert_eq!(y.clear_old_relay(&a_relay, &y_store).await.unwrap(), 1);
+    assert!(old_blobs.all_bytes().is_empty(), "the old relay forgot it");
+    assert_eq!(new_blobs.all_bytes().len(), 1, "the new relay has it");
+
+    // And a phone restored on the new relay can read it.
+    let w = Device::adopted("W", &phrase, &b_relay);
+    w.wait_until_synced().await;
+    let (w_store, _w_dir) = media_store();
+    let token = authenticate(&b_relay.http_base, None, &w.core)
+        .await
+        .unwrap();
+    easynotes_core::sync::media::download_into(
+        &b_relay.http_base,
+        &token,
+        &w_store,
+        note,
+        &staged.media.original,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        w_store
+            .read(
+                note,
+                staged.id,
+                &staged.media,
+                easynotes_core::attachment::Variant::Original
+            )
+            .unwrap(),
+        photo
+    );
 }
 
 /// The invite, as the app runs it — the same steps as `sharing.rs`.

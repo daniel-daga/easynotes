@@ -757,6 +757,58 @@ void main() {
       expect(await fetched(thumbnail: true), thumb);
       expect(await fetched(thumbnail: false), photo);
     });
+
+    test('the copy on the old relay can be deleted once the new one has it, '
+        'and a device still there keeps its notes', () async {
+      final (old, oldUrl) = await _startRelay(relayPath!);
+      addTearDown(old.kill);
+      final (a, phrase) = await deviceWithPhrase(relay: oldUrl);
+      final noteId = await a.createNote();
+      final groceries = await a.openNote(noteId);
+      addTearDown(groceries.dispose);
+      await groceries.setTitle('Groceries');
+      await groceries.addItem('milk');
+      await synced(groceries, 'A');
+
+      final b = await device(account: false);
+      await b.adoptAccount(phrase.join(' '));
+      await b.connect(oldUrl);
+      await _untilNotes(
+        b.watchNotes(),
+        (notes) => notes.any((note) => note.id == noteId),
+        'B never received the note on the old relay',
+      );
+      await a.syncNow();
+
+      final report = await a.prepareRelayMove();
+      expect(report.caughtUp, isTrue, reason: 'A was up to date as it left');
+      await a.connect(otherRelayUrl);
+      await a.syncNow();
+      final cleared = await a.clearOldRelay(oldUrl);
+      expect(cleared.deleted, 1);
+      expect(cleared.account, isTrue);
+      expect(cleared.shared, 0);
+
+      // B, which has not moved, is told in words that do not send it to
+      // delete its notes, and still has them.
+      await _untilStatus(
+        b.watchSync(),
+        () => b.syncStatus,
+        (s) => s.lastError?.contains('moved to another') ?? false,
+        'B was never told the old relay let the notes go',
+      );
+      final bGroceries = await b.openNote(noteId);
+      addTearDown(bGroceries.dispose);
+      expect((await bGroceries.watch().first).items.map((i) => i.text), [
+        'milk',
+      ]);
+
+      // And B moves after all, onto what A brought.
+      await b.prepareRelayMove();
+      await b.connect(otherRelayUrl);
+      await b.syncNow();
+      expect(b.syncStatus.lastError, isNull);
+    });
   }, skip: skip);
 
   group('relay profiles', () {

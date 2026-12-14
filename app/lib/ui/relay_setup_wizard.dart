@@ -10,7 +10,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../core/default_relay.dart';
-import '../core/note_library.dart' show RelayMoveReport;
+import '../core/note_library.dart' show OldRelayReport, RelayMoveReport;
 import '../core/relay_profiles.dart';
 import '../core/relay_session.dart'
     show SyncNotStartedAfterMove, SyncSetupCancelled;
@@ -51,6 +51,7 @@ class RelaySetupWizard extends StatefulWidget {
     this.onSetAccess,
     this.onMoveLocalToRelay,
     this.onMoveToRelay,
+    this.onClearOldRelay,
     this.onExportNotes,
     this.mode = RelaySetupMode.connect,
     this.profile,
@@ -94,6 +95,12 @@ class RelaySetupWizard extends StatefulWidget {
   /// [RelaySetupMode.moveCollection].
   final Future<RelayMoveReport> Function(String, {String? access})?
   onMoveToRelay;
+
+  /// Delete the copy on the server just moved away from, given its address
+  /// and key (ADR 0040 §6). Offered after a move, and only when this device
+  /// was up to date with that server when it left.
+  final Future<OldRelayReport> Function(String, {String? access})?
+  onClearOldRelay;
 
   /// Save a readable copy of every note first, offered before a move. Null
   /// where there is nowhere to save one.
@@ -190,6 +197,29 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
 
   /// What the finished move did, for the last step.
   RelayMoveReport? _report;
+
+  /// The profile as it was before the move: the old server's address and
+  /// key, for deleting the copy there.
+  RelayProfile? _movedFrom;
+
+  /// What deleting the copy on the old server did, once it has.
+  OldRelayReport? _cleared;
+
+  /// Why deleting the copy on the old server failed, if it did.
+  String? _clearError;
+
+  /// Whether to offer deleting the copy on the server just left: only when
+  /// this device had everything that server held as it left, since nothing
+  /// else can tell what only that server has.
+  bool get _offersClear =>
+      widget.onClearOldRelay != null &&
+      _report?.caughtUp == true &&
+      _movedFrom?.url != null;
+
+  static String _hostOf(String url) {
+    final host = Uri.tryParse(url)?.host;
+    return host == null || host.isEmpty ? url : host;
+  }
 
   /// The host of the relay this collection is on now: what a person knows it
   /// by.
@@ -422,6 +452,7 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
       _failureTitle = 'Could not move your notes';
     });
     final RelayMoveReport report;
+    final from = widget.profile;
     try {
       report = await widget.onMoveToRelay!(url, access: _accessKey);
     } on SyncNotStartedAfterMove catch (error) {
@@ -435,8 +466,62 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
     setState(() {
       _busy = false;
       _report = report;
+      _movedFrom = from;
       _step = _Step.moved;
     });
+  }
+
+  /// Delete the copy on the server just left, once the person has confirmed
+  /// that every device has moved. A failure deletes nothing that matters and
+  /// can be tried again.
+  Future<void> _clearOldRelay() async {
+    final from = _movedFrom;
+    final url = from?.url;
+    if (from == null || url == null || _busy) return;
+    final old = _hostOf(url);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const Key('relay-clear-old-confirm'),
+        title: Text('Delete the copy on $old?'),
+        content: Text(
+          'Do this once all your devices have moved. A device still on $old '
+          'keeps its notes but stops syncing until it moves too.\n\n'
+          'Lists you share with others stay on $old for them. Your notes '
+          'cannot be moved back to $old afterwards.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('relay-clear-old-delete'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _clearError = null;
+    });
+    try {
+      final cleared = await widget.onClearOldRelay!(url, access: from.access);
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _cleared = cleared;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _clearError = error is StateError ? error.message.toString() : '$error';
+      });
+    }
   }
 
   /// A move that failed after it was written: the collection is this relay's
@@ -889,13 +974,72 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
           ].join('\n\n'),
           key: const Key('relay-move-report'),
         ),
+        if (_offersClear) ..._clearSection(),
         const SizedBox(height: 24),
         FilledButton(
           key: const Key('relay-move-close'),
-          onPressed: () => Navigator.of(context).pop(true),
+          onPressed: _busy ? null : () => Navigator.of(context).pop(true),
           child: const Text('Done'),
         ),
       ],
     );
+  }
+
+  /// The offer to delete the copy on the server just left, and how it went.
+  List<Widget> _clearSection() {
+    final old = _hostOf(_movedFrom!.url!);
+    final cleared = _cleared;
+    String count(int n, String one, String many) =>
+        n == 1 ? '1 $one' : '$n $many';
+    return [
+      const SizedBox(height: 24),
+      const Divider(),
+      const SizedBox(height: 16),
+      Text('The copy on $old', style: Theme.of(context).textTheme.titleSmall),
+      const SizedBox(height: 8),
+      Text(
+        cleared == null
+            ? '$old still has a copy of your notes. Once all your devices '
+                  'have moved, you can delete it there. Lists you share with '
+                  'others stay there for them.'
+            : [
+                'Deleted from $old: '
+                    '${count(cleared.deleted, 'note', 'notes')}'
+                    '${cleared.account ? ' and your account' : ''}.',
+                if (cleared.copied > 0)
+                  '${count(cleared.copied, 'attachment file', 'attachment files')} '
+                      'the new server was missing went there first.',
+                if (cleared.shared > 0)
+                  '${count(cleared.shared, 'shared list stays', 'shared lists stay')} '
+                      'on $old for the people you share '
+                      '${cleared.shared == 1 ? 'it' : 'them'} with.',
+                if (cleared.tooLarge > 0)
+                  '${count(cleared.tooLarge, 'note stays', 'notes stay')} on '
+                      '$old: too large to send to the new server in one piece.',
+              ].join('\n\n'),
+        key: const Key('relay-clear-old-report'),
+      ),
+      if (_clearError != null) ...[
+        const SizedBox(height: 8),
+        Text(
+          _clearError!,
+          key: const Key('relay-clear-old-error'),
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
+      ],
+      if (cleared == null) ...[
+        const SizedBox(height: 16),
+        OutlinedButton(
+          key: const Key('relay-clear-old'),
+          onPressed: _busy ? null : _clearOldRelay,
+          child: _busy
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Text('Delete the copy on $old'),
+        ),
+      ],
+    ];
   }
 }

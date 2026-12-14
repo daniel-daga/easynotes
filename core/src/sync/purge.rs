@@ -123,3 +123,34 @@ pub async fn purge_all(
         ))),
     }
 }
+
+/// Delete the copy of this account a relay it has moved away from still holds
+/// ([ADR 0040 §6](../../../docs/decisions.md#adr-0040)): what
+/// [`crate::note::NoteCore::old_relay_plan`] says may go, once the relay it
+/// moved to holds every attachment those notes name. Returns how many
+/// attachment variants had to be copied across first.
+///
+/// Refuses, purging nothing, while the plan has notes the new relay has not
+/// acknowledged. Nothing on this device changes, and the copy on the new relay
+/// is only ever added to. An error says nothing about which topics went;
+/// purging is idempotent, so the answer is to make the plan again and call
+/// this again.
+pub async fn clear_old_relay<S: crate::attachment::storage::MediaStorage>(
+    old: super::media::Side<'_>,
+    new: super::media::Side<'_>,
+    store: &S,
+    plan: &crate::note::OldRelayPlan,
+) -> Result<u32> {
+    if !plan.waiting.is_empty() {
+        return Err(CoreError::Storage(format!(
+            "the new sync server does not have {} of these yet",
+            plan.waiting.len()
+        )));
+    }
+    let mut copied = 0;
+    for (note, media) in &plan.media {
+        copied += super::media::copy_between(old, new, store, *note, media).await?;
+    }
+    purge_all(old.http_base, Some(old.token), &plan.purge).await?;
+    Ok(copied)
+}

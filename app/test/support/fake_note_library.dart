@@ -875,6 +875,21 @@ class FakeNoteLibrary implements NoteLibrary {
   /// What the next [prepareRelayMove] throws, once.
   Object? prepareRelayMoveError;
 
+  /// What [prepareRelayMove] says about the old relay.
+  bool prepareRelayMoveCaughtUp = true;
+
+  /// What the next [clearOldRelay] throws, once.
+  Object? clearOldRelayError;
+
+  /// How many more calls to [clearOldRelay] find the new relay still behind.
+  int clearOldRelayWaiting = 0;
+
+  /// What [clearOldRelay] reports.
+  OldRelayReport clearOldRelayReport = const OldRelayReport(
+    deleted: 1,
+    account: true,
+  );
+
   @override
   Future<RelayMoveReport> prepareRelayMove() async {
     final error = prepareRelayMoveError;
@@ -887,7 +902,23 @@ class FakeNoteLibrary implements NoteLibrary {
     }
     calls.add('prepareRelayMove()');
     pushStatus(const SyncStatus.offline());
-    return RelayMoveReport(notes: notes.length);
+    return RelayMoveReport(
+      notes: notes.length,
+      caughtUp: prepareRelayMoveCaughtUp,
+    );
+  }
+
+  @override
+  Future<OldRelayReport> clearOldRelay(String url, {String? access}) async {
+    calls.add('clearOldRelay($url, access: $access)');
+    final error = clearOldRelayError;
+    clearOldRelayError = null;
+    if (error != null) throw error;
+    if (clearOldRelayWaiting > 0) {
+      clearOldRelayWaiting--;
+      return const OldRelayReport(deleted: 0, account: false, waiting: 1);
+    }
+    return clearOldRelayReport;
   }
 
   @override

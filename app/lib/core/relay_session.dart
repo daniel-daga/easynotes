@@ -451,6 +451,38 @@ class RelaySession extends ChangeNotifier {
     return report;
   }
 
+  /// Delete the copy of these notes on [url], the server they moved away
+  /// from, with [access] as its key (ADR 0040 §6). Waits up to [patience]
+  /// for this server to have everything first, and deletes nothing if it
+  /// still does not.
+  Future<OldRelayReport> clearOldRelay(
+    String url, {
+    String? access,
+    Duration patience = const Duration(seconds: 30),
+  }) async {
+    if (canonicalRelayUrl(url) == _profile.url) {
+      throw StateError('These notes are still on that server.');
+    }
+    final waited = Stopwatch()..start();
+    try {
+      await _library.syncNow();
+    } on Object {
+      // Slow or offline: the library's own answer below says which.
+    }
+    while (true) {
+      final report = await _library.clearOldRelay(url, access: access);
+      if (report.waiting == 0) return report;
+      if (waited.elapsed >= patience) {
+        throw StateError(
+          'The new server does not have all your notes yet '
+          '(${report.waiting} still to go). Nothing was deleted; wait until '
+          'sync is up to date and try again.',
+        );
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+  }
+
   /// Keep [access] as this relay's access key, or forget it when null, and
   /// reconnect with it: how a person enters the key a relay asked for, or the
   /// new one after its operator changed it. The same relay and the same

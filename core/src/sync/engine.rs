@@ -390,13 +390,19 @@ impl RelayEndpoint {
 const THROTTLED: &str = "The relay is taking no more changes from this network for a moment. \
      Yours are safe on this device and will sync shortly.";
 
-/// A note's sync status once its owner has deleted it from the relay.
-pub const GONE_NOTE: &str =
-    "This list was deleted by its owner. It no longer syncs; what is on this device stays.";
+/// A note's sync status once its owner has deleted it from the relay, or
+/// moved it to another one and deleted the copy here (ADR 0040).
+pub const GONE_NOTE: &str = "This list was deleted by its owner, or moved to another \
+     sync server. It no longer syncs here; what is on this device stays.";
 
-/// The account document's, once the account was deleted on another device.
-pub const GONE_ACCOUNT: &str = "This account was deleted on another device. \
-     Notes here no longer sync; remove the account from Your devices to delete them here too.";
+/// The account document's, once the account was deleted on another device or
+/// moved to another relay from there (ADR 0040). Which of the two this relay
+/// cannot say, so the words must not send a person who moved to the step that
+/// would delete their notes.
+pub const GONE_ACCOUNT: &str = "This account is no longer on this sync server: it was \
+     deleted, or moved to another server, on another device. Notes here are kept but no \
+     longer sync. If it moved, move this device too, from Sync & devices. Removing the \
+     account here deletes these notes from this device.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SyncState {
