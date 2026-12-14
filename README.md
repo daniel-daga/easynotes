@@ -46,7 +46,8 @@ information whose disclosure or loss could put someone at risk. See the
   relay.
 - **Moving to another relay** with the notes, account and attachments, also
   when the old relay is gone (*Sync & devices → Move to another server*, on
-  each device). Afterwards the copy on the old relay can be deleted, keeping
+  each device, or by scanning a moved device's QR code with *Follow another
+  device*). Afterwards the copy on the old relay can be deleted, keeping
   lists shared with people who have not moved.
 - **Readable export** of every note, with its labels, reminders and the
   attachments on the device, as Markdown files in one zip.

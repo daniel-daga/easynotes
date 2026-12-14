@@ -749,6 +749,7 @@ class _EasyNotesAppState extends State<EasyNotesApp> {
           _session.moveToRelay(url, access: access),
       onClearOldRelay: (url, {access}) =>
           _session.clearOldRelay(url, access: access),
+      onRemoveCollection: _session.removeCollection,
       onSetAccess: _session.setAccess,
       onAccountDeleted: _session.reopenAsLocal,
       initialInviteLink: _pendingInvite,

@@ -32,6 +32,7 @@ class SyncDevicesScreen extends StatefulWidget {
     this.onMoveLocalToRelay,
     this.onMoveToRelay,
     this.onClearOldRelay,
+    this.onRemoveCollection,
     this.onExportNotes,
     this.onSetAccess,
     this.onSwitchRelay = _ignoreRelaySwitch,
@@ -62,6 +63,10 @@ class SyncDevicesScreen extends StatefulWidget {
   /// Delete the copy on the server just left, which the move offers last.
   final Future<OldRelayReport> Function(String, {String? access})?
   onClearOldRelay;
+
+  /// Remove a collection from this device, which a move into another of the
+  /// same account offers last.
+  final Future<void> Function(RelayProfile)? onRemoveCollection;
 
   /// Save a readable copy of every note, which the move offers first.
   final Future<void> Function()? onExportNotes;
@@ -219,6 +224,21 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: _moveServer,
+                ),
+              if (_fullySetUp &&
+                  widget.onMoveToRelay != null &&
+                  widget.library is AccountTransfers)
+                ListTile(
+                  key: const Key('follow-device'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.qr_code_scanner),
+                  title: const Text('Follow another device'),
+                  subtitle: const Text(
+                    'One of your devices moved to another server? Scan its '
+                    'QR code and this one moves there too.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _openTransfer(follow: true),
                 ),
               if (_connected) ...[
                 ListTile(
@@ -408,6 +428,7 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
           onVerifyRelay: widget.library.verifyRelay,
           onMoveToRelay: widget.onMoveToRelay,
           onClearOldRelay: widget.onClearOldRelay,
+          onRemoveCollection: widget.onRemoveCollection,
           onExportNotes: widget.onExportNotes,
           profile: _profile,
           profiles: widget.profiles,
@@ -483,7 +504,7 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _openTransfer() async {
+  Future<void> _openTransfer({bool follow = false}) async {
     final library = widget.library;
     if (library is! AccountTransfers) return;
     final transfers = library as AccountTransfers;
@@ -497,6 +518,8 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
               (address, {access}) =>
                   widget.onSwitchRelay(address, access: access),
           onSetAccess: widget.onSetAccess ?? (_) async {},
+          onMoveToRelay: widget.onMoveToRelay,
+          follow: follow,
         ),
       ),
     );

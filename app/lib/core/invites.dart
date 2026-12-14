@@ -91,8 +91,7 @@ class Person {
       other.removing == removing;
 
   @override
-  int get hashCode =>
-      Object.hash(member, invite, name, owner, me, removing);
+  int get hashCode => Object.hash(member, invite, name, owner, me, removing);
 }
 
 /// Everybody with access to a note, and who is on their way in.
@@ -187,11 +186,7 @@ class InviteStatus {
 /// A request this device made and is waiting on.
 @immutable
 class PendingJoin {
-  const PendingJoin({
-    required this.inviteId,
-    required this.name,
-    this.noteId,
-  });
+  const PendingJoin({required this.inviteId, required this.name, this.noteId});
 
   final String inviteId;
   final String name;
@@ -288,6 +283,10 @@ abstract interface class AccountTransfers {
   Future<String> beginAccountTransferFromQr(String qr);
   Future<({String relayUrl, String? relayAccess})?> pollAccountTransferResult();
   Future<void> adoptAccountTransfer();
+
+  /// Whether the approved transfer is the account this device already has.
+  /// False with no transfer ready, or with no account here.
+  bool accountTransferIsOurs();
 }
 
 /// The relay lost the pairing: it restarted, or the code was made on another

@@ -12,7 +12,7 @@ import 'dart:convert';
 import 'package:easynotes/core/billing.dart';
 import 'support/fake_note_library.dart';
 import 'package:easynotes/core/bridge_error.dart';
-import 'package:easynotes/core/invites.dart';
+import 'package:easynotes/core/note_library.dart';
 import 'package:easynotes/core/relay_profiles.dart';
 import 'package:easynotes/core/relay_session.dart';
 import 'package:easynotes/ui/account_transfer_screen.dart';
@@ -60,6 +60,12 @@ class _TransferLibrary extends FakeNoteLibrary implements AccountTransfers {
     setUpSharing();
   }
 
+  /// Whether the approved transfer is the account already on this device.
+  bool ours = false;
+
+  @override
+  bool accountTransferIsOurs() => ours && hasAccount;
+
   /// Makes the next polls fail as a relay that lost the pairing does.
   bool transferGone = false;
 
@@ -80,7 +86,7 @@ class _TransferLibrary extends FakeNoteLibrary implements AccountTransfers {
     calls.add('beginAccountTransferFromQr()');
     // A new pairing offers the same account and relay again, as the original
     // device's QR would.
-    offered = (relayUrl: server, relayAccess: null);
+    offered = (relayUrl: server, relayAccess: offerAccess);
     return '123456';
   }
 
@@ -92,6 +98,9 @@ class _TransferLibrary extends FakeNoteLibrary implements AccountTransfers {
     begunAccess = relayAccess;
     return '{"version":1}';
   }
+
+  /// The access token the original device's QR offers.
+  String? offerAccess;
 
   /// The access token the QR was made with.
   String? begunAccess;
@@ -176,6 +185,8 @@ void main() {
     WidgetTester tester, {
     RelayProfile? profile,
     BillingClient? billing,
+    Future<RelayMoveReport> Function(String, {String? access})? onMoveToRelay,
+    bool follow = false,
   }) async {
     final shown = profile ?? session.profile;
     await tester.pumpWidget(
@@ -202,6 +213,8 @@ void main() {
                             },
                           ),
                       onSetAccess: session.setAccess,
+                      onMoveToRelay: onMoveToRelay,
+                      follow: follow,
                       billing: billing,
                     ),
                   ),
@@ -421,6 +434,128 @@ void main() {
     );
     expect(find.textContaining('Account added'), findsOneWidget);
     expect(find.textContaining('already has an account'), findsNothing);
+  });
+
+  group('following a device that moved to another server (ADR 0040 §9)', () {
+    const old = RelayProfile(id: 'old', url: 'https://old.example');
+
+    testWidgets('the same account is offered the move there', (tester) async {
+      library.setUpSharing();
+      library.ours = true;
+      library.offerAccess = 'key';
+      library.calls.clear();
+      final moves = <String>[];
+      await pumpScreen(
+        tester,
+        profile: old,
+        follow: true,
+        onMoveToRelay: (url, {access}) async {
+          moves.add('$url $access');
+          return const RelayMoveReport(notes: 1);
+        },
+      );
+      await scan(tester);
+
+      expect(find.text('Follow another device'), findsOneWidget);
+      expect(find.byKey(const Key('transfer-move-offer')), findsOneWidget);
+      expect(find.textContaining('another account'), findsNothing);
+      expect(library.calls, isNot(contains('adoptAccountTransfer()')));
+      expect(moves, isEmpty);
+      // The offer waits for the person; polling stopped with it.
+      final polls = library.calls
+          .where((c) => c == 'pollAccountTransferResult()')
+          .length;
+      await tester.pump(const Duration(seconds: 6));
+      expect(
+        library.calls.where((c) => c == 'pollAccountTransferResult()'),
+        hasLength(polls),
+      );
+
+      await tester.tap(find.byKey(const Key('transfer-move-offer')));
+      await tester.pumpAndSettle();
+      expect(moves, ['$server key']);
+      expect(find.byType(AccountTransferScreen), findsNothing);
+      expect(find.textContaining('moved to $server'), findsOneWidget);
+    });
+
+    testWidgets('a move that fails says why and can be tried again', (
+      tester,
+    ) async {
+      library.setUpSharing();
+      library.ours = true;
+      var fail = true;
+      var tries = 0;
+      await pumpScreen(
+        tester,
+        profile: old,
+        follow: true,
+        onMoveToRelay: (url, {access}) async {
+          tries++;
+          if (fail) throw StateError('the new server cannot be reached');
+          return const RelayMoveReport(notes: 1);
+        },
+      );
+      await scan(tester);
+      await tester.tap(find.byKey(const Key('transfer-move-offer')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('cannot be reached'), findsOneWidget);
+      expect(find.byType(AccountTransferScreen), findsOneWidget);
+
+      fail = false;
+      await tester.tap(find.byKey(const Key('transfer-move-offer')));
+      await tester.pumpAndSettle();
+      expect(tries, 2);
+      expect(find.byType(AccountTransferScreen), findsNothing);
+    });
+
+    testWidgets('another account is refused', (tester) async {
+      library.setUpSharing();
+      library.ours = false;
+      var moved = false;
+      await pumpScreen(
+        tester,
+        profile: old,
+        follow: true,
+        onMoveToRelay: (url, {access}) async {
+          moved = true;
+          return const RelayMoveReport(notes: 1);
+        },
+      );
+      await scan(tester);
+
+      expect(find.byKey(const Key('transfer-move-offer')), findsNothing);
+      expect(find.textContaining('another account'), findsOneWidget);
+      expect(library.calls, isNot(contains('adoptAccountTransfer()')));
+      expect(moved, isFalse);
+    });
+
+    testWidgets('a device already on that server is told so', (tester) async {
+      library.setUpSharing();
+      library.ours = true;
+      var moved = false;
+      await pumpScreen(
+        tester,
+        profile: const RelayProfile(id: 'here', url: server),
+        follow: true,
+        onMoveToRelay: (url, {access}) async {
+          moved = true;
+          return const RelayMoveReport(notes: 1);
+        },
+      );
+      await scan(tester);
+
+      expect(find.byKey(const Key('transfer-move-offer')), findsNothing);
+      expect(find.textContaining('already syncs through'), findsOneWidget);
+      expect(moved, isFalse);
+    });
+
+    testWidgets('a device with an account and a server still shows its QR '
+        'unless it follows', (tester) async {
+      library.setUpSharing();
+      await pumpScreen(tester, profile: old);
+      expect(find.byKey(const Key('begin-account-transfer')), findsOneWidget);
+      expect(find.byKey(const Key('scan-account-transfer')), findsNothing);
+    });
   });
 
   testWidgets('the owner approves a request it started, then the QR closes', (

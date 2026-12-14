@@ -68,6 +68,7 @@ void main() {
     List<RelayProfile> profiles = const [],
     bool offerMove = false,
     DefaultRelay? preset,
+    Future<void> Function(RelayProfile)? onRemoveCollection,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -120,6 +121,7 @@ void main() {
                               return relayMoveReport;
                             }
                           : null,
+                      onRemoveCollection: onRemoveCollection,
                       onClearOldRelay: (url, {access}) async {
                         events.add('clear old relay');
                         clears.add(access == null ? url : '$url with $access');
@@ -808,29 +810,49 @@ void main() {
       );
     });
 
-    testWidgets('the server in use and one with notes here are refused', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        mode: RelaySetupMode.moveCollection,
-        profile: inUse,
-        profiles: const [
-          inUse,
-          RelayProfile(id: 'other', url: 'https://taken.example'),
-        ],
-      );
+    testWidgets('the server in use is refused', (tester) async {
+      await pump(tester, mode: RelaySetupMode.moveCollection, profile: inUse);
       await enterUrl(tester, 'wss://old.example');
       expect(
         find.text('You are already using this sync server.'),
         findsOneWidget,
       );
+      expect(verified, isEmpty);
+    });
+
+    testWidgets('a server with notes here is moved into, and the old '
+        'collection can then be removed (ADR 0040 §9)', (tester) async {
+      const taken = RelayProfile(id: 'other', url: 'https://taken.example');
+      relayMoveReport = const RelayMoveReport(notes: 2).asMerged();
+      final removed = <String>[];
+      await pump(
+        tester,
+        mode: RelaySetupMode.moveCollection,
+        profile: inUse,
+        profiles: const [inUse, taken],
+        onRemoveCollection: (profile) async => removed.add(profile.id),
+      );
       await enterUrl(tester, 'https://taken.example');
+      await enterAccess(tester, null);
+      expect(verified, ['https://taken.example']);
       expect(
-        find.textContaining('already has notes on that server'),
+        find.textContaining('already has notes on taken.example'),
         findsOneWidget,
       );
-      expect(verified, isEmpty);
+
+      await tapKey(tester, 'relay-move-confirm');
+      expect(find.text('Your notes are on taken.example'), findsOneWidget);
+      expect(find.textContaining('still on this device'), findsOneWidget);
+
+      await tapKey(tester, 'relay-move-remove-old');
+      expect(
+        find.byKey(const Key('relay-move-remove-old-confirm')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('relay-move-remove-old-yes')));
+      await tester.pumpAndSettle();
+      expect(removed, ['relay']);
+      expect(find.byKey(const Key('relay-move-removed-old')), findsOneWidget);
     });
 
     testWidgets('a move that fails before it is written can be tried again', (

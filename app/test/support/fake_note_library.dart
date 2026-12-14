@@ -908,6 +908,33 @@ class FakeNoteLibrary implements NoteLibrary {
     );
   }
 
+  /// The account's ID, once there is one; tests may give another library the
+  /// same one, as another device of the account would have.
+  String? accountIdOverride;
+
+  @override
+  String? get accountId =>
+      accountIdOverride ?? (hasAccount ? 'account-of-$hashCode' : null);
+
+  /// What [leftToUpload] answers, one value per call, the last for ever.
+  List<int> leftToUploadAnswers = [0];
+
+  @override
+  Future<int> leftToUpload() async {
+    calls.add('leftToUpload()');
+    return leftToUploadAnswers.length > 1
+        ? leftToUploadAnswers.removeAt(0)
+        : leftToUploadAnswers.single;
+  }
+
+  bool wiped = false;
+
+  @override
+  Future<void> wipeLocal() async {
+    calls.add('wipeLocal()');
+    wiped = true;
+  }
+
   /// What the account says it moved to.
   @override
   String? relayMovedTo;

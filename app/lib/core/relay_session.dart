@@ -414,17 +414,15 @@ class RelaySession extends ChangeNotifier {
     if (url == _profile.url) {
       throw StateError('These notes are already on that server.');
     }
-    if (profiles.profiles.any((p) => p.url == url)) {
-      throw StateError(
-        'This device already has notes on that server. Moving into them is '
-        'not possible yet.',
-      );
-    }
     if (!_library.hasAccount) {
       throw StateError(
         'Only notes with an account can move to another server.',
       );
     }
+    // A collection this device already has there is moved into, if it is the
+    // same account's (ADR 0040 §9). Asked before anything changes.
+    final into = profiles.profiles.where((p) => p.url == url).firstOrNull;
+    if (into != null) await _checkSameAccount(into);
     if (!_library.canJoin) {
       throw StateError(
         'This tab has no storage. Keep it open and save its notes first.',
@@ -448,6 +446,7 @@ class RelaySession extends ChangeNotifier {
       }
     }
     final report = await _library.prepareRelayMove();
+    if (into != null) return _bringInto(into, report);
     _profile = await profiles.moveRelay(_profile, url, access: access);
     // Tell the app about the durable move even if starting sync throws.
     notifyListeners();
@@ -492,6 +491,101 @@ class RelaySession extends ChangeNotifier {
       }
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
+  }
+
+  /// How long [moveToRelay] waits for the relay to take everything when it
+  /// moves into a collection already there, before it gives up and leaves
+  /// the notes where they were.
+  Duration bringIntoPatience = const Duration(minutes: 5);
+
+  /// Refuse to move into [into] unless it is this account's too. Two
+  /// accounts are never merged (ADR 0040 §9).
+  Future<void> _checkSameAccount(RelayProfile into) async {
+    final here = _library.accountId;
+    final other = await _open(into, connect: false, allowEphemeral: false);
+    final String? there;
+    try {
+      there = other.accountId;
+    } finally {
+      await other.dispose();
+    }
+    if (here == null || there != here) {
+      throw StateError(
+        'This device already has notes of another account on that server. '
+        'Two accounts cannot be put together: choose another server, or '
+        'switch to that one.',
+      );
+    }
+  }
+
+  /// Give the relay of [into], a collection of the same account, everything
+  /// this one holds, then open [into] (ADR 0040 §9). This collection uploads
+  /// as the device it is, and [into] receives it from the relay like any
+  /// other device's notes. Until everything is there nothing is switched: a
+  /// failure puts this collection back on its own server, as it was.
+  Future<RelayMoveReport> _bringInto(
+    RelayProfile into,
+    RelayMoveReport report,
+  ) async {
+    final from = _profile;
+    try {
+      await _library.connect(into.url!, access: into.access);
+      final deadline = DateTime.now().add(bringIntoPatience);
+      while (true) {
+        try {
+          await _library.syncNow();
+        } on Object {
+          // Slow is not a failure yet; what is left says whether it is.
+        }
+        final left = await _library.leftToUpload();
+        if (left == 0) break;
+        if (DateTime.now().isAfter(deadline)) {
+          throw StateError(
+            '$left still to send, after ${bringIntoPatience.inMinutes} '
+            'minutes',
+          );
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    } on Object catch (error) {
+      // Back on its own server, which receives again what it already has.
+      try {
+        await _library.prepareRelayMove();
+        await _library.connect(from.url!, access: from.access);
+      } on Object catch (back) {
+        debugPrint('could not reconnect after a failed move: $back');
+      }
+      throw StateError(
+        'Not everything reached ${into.url} ($error). Your notes are still '
+        'here, on ${from.url}; try again.',
+      );
+    }
+    // This collection stays under its own server until the person removes
+    // it. Its cursors now count the other relay's sequence; rewound, a later
+    // visit to its own server starts over there rather than skipping what
+    // that relay has.
+    await _library.prepareRelayMove();
+    await _select(into, connect: true);
+    notifyListeners();
+    return report.asMerged();
+  }
+
+  /// Remove [profile], a collection this device no longer needs, and
+  /// everything it holds here: after a move into another collection of the
+  /// same account (ADR 0040 §9). Nothing on any server changes. Never the
+  /// profile in use.
+  Future<void> removeCollection(RelayProfile profile) async {
+    if (profile.id == _profile.id) {
+      throw StateError('These are the notes in use.');
+    }
+    final library = await _open(profile, connect: false, allowEphemeral: false);
+    try {
+      await library.wipeLocal();
+    } finally {
+      await library.dispose();
+    }
+    await profiles.remove(profile);
+    notifyListeners();
   }
 
   /// Keep [access] as this relay's access key, or forget it when null, and

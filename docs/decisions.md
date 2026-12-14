@@ -312,7 +312,7 @@ retained for existing references.
 <a id="adr-0040"></a>
 ## ADR 0040 — Moving to another relay
 
-**Proposed; the move, the old relay telling other devices where the notes went, and deleting the copy left there are implemented and offered in Sync & devices. Moving into a collection already on the new relay is not built yet.** A move is driven by the
+**Proposed; the move, the old relay telling other devices where the notes went, deleting the copy left there, and moving into a collection of the same account already on the new relay are implemented and offered in Sync & devices.** A move is driven by the
 devices, not by the relays, because the case it exists for is a relay that is
 gone. Before a device connects to the new relay it reseeds: the account
 document and every note it syncs go into its own log as one fresh envelope
@@ -347,6 +347,17 @@ the old relay keeps its notes and is told the account was deleted or moved, in
 words that do not send it to the step that would delete them here; it can
 move later. The old relay keeps a tombstone for every topic it purged, so these
 notes cannot be moved back to it.
+
+A device that already has a collection of the same account on the new relay
+moves into it rather than beside it: the moving collection uploads to the new
+relay as a device of its own, and the device switches to the collection there
+only once the new relay has acknowledged everything and every attachment. Two
+accounts are never put together; another account's collection there refuses
+the move. The collection left behind stays as it was until the
+person removes it. A device whose old relay is gone and told it nothing can
+follow another of its devices by scanning that device's pairing QR code: the
+code names the new relay, and a device that already has the account moves
+there instead of adopting it.
 
 <a id="adr-0041"></a>
 ## ADR 0041 — A backup file, and a readable export

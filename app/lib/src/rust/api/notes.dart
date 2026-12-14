@@ -25,6 +25,15 @@ Uint8List? masterKeyBesideTheDatabase({required String dir}) =>
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Library>>
 abstract class Library implements RustOpaqueInterface {
+  /// The account this library belongs to, by its account document's ID, or
+  /// none. Two profiles with the same one are the same person's.
+  String? accountId();
+
+  /// Whether the approved transfer waiting here is of the account this
+  /// device already has: then a device on another relay is offered the
+  /// move there rather than refused ([ADR 0040 §10](../../../../docs/decisions.md#adr-0040)).
+  bool accountTransferIsOurs();
+
   /// Whether a new device has scanned the QR, and the code to compare on
   /// both screens before approving it.
   Future<String?> accountTransferRequestCode();
@@ -257,6 +266,13 @@ abstract class Library implements RustOpaqueInterface {
 
   /// Whether the grid is a masonry or one column, as this person last left it.
   NoteLayout layout();
+
+  /// How much of what this device holds the relay it syncs with has not
+  /// taken yet: documents with something of its own unacknowledged, and
+  /// attachments still staged here for upload. Zero once a collection
+  /// brought into another profile of the same account is all on the relay
+  /// ([ADR 0040 §9](../../../../docs/decisions.md#adr-0040)).
+  Future<int> leftToUpload();
 
   /// The list as [`Library::notes`] last left it, and as every edit since has
   /// changed it. Loads nothing and tells nobody, so it is safe to call from
@@ -607,6 +623,13 @@ abstract class Library implements RustOpaqueInterface {
 
   /// The transfers now and at every change, until [`Library::stop_watching`].
   Stream<List<TransferView>> watchTransfers();
+
+  /// Remove everything this library holds from this device, and nothing
+  /// anywhere else: no relay is told, no list is left. For a collection
+  /// whose notes are all in another profile of the same account now
+  /// ([ADR 0040 §9](../../../../docs/decisions.md#adr-0040)). Refused while
+  /// the library is on a relay. The library must be closed afterwards.
+  Future<void> wipeLocal();
 
   /// Take an invite down, on the relay and here. Anyone holding the link is
   /// told it does not exist.
