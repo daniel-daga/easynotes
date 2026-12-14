@@ -34,6 +34,7 @@ import '../core/readable_export.dart';
 import '../core/recording_output.dart';
 import '../core/reminder_scheduler.dart';
 import '../core/relay_profiles.dart';
+import '../core/relay_session.dart' show RelayMoveSteps;
 import '../core/shared_text.dart';
 import '../core/sync_status.dart';
 import 'about_screen.dart';
@@ -140,6 +141,7 @@ class NoteListScreen extends StatefulWidget {
     this.onMoveLocalToRelay,
     this.onMoveToRelay,
     this.onClearOldRelay,
+    this.moveSteps,
     this.onRemoveCollection,
     this.onRestoreBackup,
     this.onAccountDeleted,
@@ -167,6 +169,11 @@ class NoteListScreen extends StatefulWidget {
   /// that do not go there.
   final Future<OldRelayReport> Function(String, {String? access})?
   onClearOldRelay;
+
+  /// Ask the old relay and count what a move takes, and fetch the
+  /// attachments it would leave behind (ADR 0040 §1, §7). Null in tests that
+  /// do not go there.
+  final RelayMoveSteps? moveSteps;
 
   /// Remove a collection from this device after its notes went into another
   /// of the same account (ADR 0040 §9).
@@ -857,6 +864,7 @@ class _NoteListScreenState extends State<NoteListScreen> {
           onMoveLocalToRelay: widget.onMoveLocalToRelay,
           onMoveToRelay: widget.onMoveToRelay,
           onClearOldRelay: widget.onClearOldRelay,
+          moveSteps: widget.moveSteps,
           onRemoveCollection: widget.onRemoveCollection,
           onExportNotes: _exportNotes,
           onSaveBackup: widget.library.hasAccount ? _saveBackup : null,

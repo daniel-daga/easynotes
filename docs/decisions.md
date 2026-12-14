@@ -359,6 +359,16 @@ follow another of its devices by scanning that device's pairing QR code: the
 code names the new relay, and a device that already has the account moves
 there instead of adopting it.
 
+Before the move is confirmed, the device asks the old relay whether it
+answers, catching up with it if it does, and says which of three it found: it
+answers, it answers but is read-only, or it does not answer. It then counts
+what goes, read without writing anything: the notes, how many of them are
+shared, the notes it cannot open, and the photos and recordings the notes name
+that it does not hold, with their size. While the old relay answers, those can
+be downloaded first, with progress and a way to stop, so that the move takes
+them along. A relay that does not answer leaves them for another device to
+bring. Neither step is needed for the move itself.
+
 <a id="adr-0041"></a>
 ## ADR 0041 — A backup file, and a readable export
 

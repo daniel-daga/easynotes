@@ -253,6 +253,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PersonView dco_decode_person_view(dynamic raw);
 
   @protected
+  RelayMovePreview dco_decode_relay_move_preview(dynamic raw);
+
+  @protected
   RelayMoveReport dco_decode_relay_move_report(dynamic raw);
 
   @protected
@@ -571,6 +574,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PersonView sse_decode_person_view(SseDeserializer deserializer);
+
+  @protected
+  RelayMovePreview sse_decode_relay_move_preview(SseDeserializer deserializer);
 
   @protected
   RelayMoveReport sse_decode_relay_move_report(SseDeserializer deserializer);
@@ -966,6 +972,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_person_view(PersonView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_relay_move_preview(
+    RelayMovePreview self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_relay_move_report(

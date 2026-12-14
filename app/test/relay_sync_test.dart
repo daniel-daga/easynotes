@@ -685,6 +685,71 @@ void main() {
   }, skip: skip);
 
   group('moving to another relay (ADR 0040)', () {
+    test('a photo another device added is counted as missing before a move, '
+        'and fetched from the old relay to go along', () async {
+      final (a, phrase) = await deviceWithPhrase();
+      final noteId = await a.createNote();
+      final groceries = await a.openNote(noteId);
+      addTearDown(groceries.dispose);
+      final photo = _png(800, 600, 50000);
+      final thumb = _png(160, 120, 2000);
+      final added = await groceries.importAttachment(
+        'market.png',
+        photo,
+        thumbnail: thumb,
+      );
+      await _until(
+        groceries.watch(),
+        (view) => view.attachments.any((x) => x.id == added.id),
+        'A never published its photo',
+      );
+      await synced(groceries, 'A');
+
+      // Another device of the account, which has the note and has never
+      // shown the photo, so holds none of its bytes.
+      final b = await device(account: false);
+      await b.adoptAccount(phrase.join(' '));
+      await b.connect(relayUrl);
+      await _untilNotes(
+        b.watchNotes(),
+        (notes) => notes.any((note) => note.id == noteId),
+        'B never received the note',
+      );
+      final bGroceries = await b.openNote(noteId);
+      addTearDown(bGroceries.dispose);
+      await _until(
+        bGroceries.watch(),
+        (view) => view.attachments.any((x) => x.id == added.id),
+        'B never received the photo in the note',
+      );
+
+      final before = await b.movePreview();
+      expect(before.notes, 1);
+      expect(before.shared, 0);
+      expect(before.unreachable, 0);
+      expect(before.missingAttachments, 2, reason: 'original and thumbnail');
+      expect(before.missingBytes, greaterThan(photo.length + thumb.length));
+
+      expect(await b.fetchMissingAttachments(), 2);
+      final deadline = DateTime.now().add(patience);
+      while ((await b.movePreview()).missingAttachments > 0) {
+        if (DateTime.now().isAfter(deadline)) {
+          fail('the photo never arrived from the old relay');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect(await bGroceries.readAttachment(added.id), photo);
+      expect(
+        await bGroceries.readAttachment(added.id, thumbnail: true),
+        thumb,
+      );
+      expect(
+        await a.movePreview(),
+        const RelayMovePreview(notes: 1),
+        reason: 'the device that added it holds it all',
+      );
+    });
+
     test('the notes and their photos go to a new relay from a device, after '
         'the old relay is gone', () async {
       final (doomed, doomedUrl) = await _startRelay(relayPath!);

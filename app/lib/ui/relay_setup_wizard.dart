@@ -7,13 +7,22 @@
 /// collection where it was.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/default_relay.dart';
-import '../core/note_library.dart' show OldRelayReport, RelayMoveReport;
+import '../core/note_library.dart'
+    show OldRelayReport, RelayMovePreview, RelayMoveReport;
 import '../core/relay_profiles.dart';
 import '../core/relay_session.dart'
-    show SyncNotStartedAfterMove, SyncSetupCancelled;
+    show
+        OldRelayReach,
+        RelayMovePlan,
+        RelayMoveSteps,
+        SyncNotStartedAfterMove,
+        SyncSetupCancelled;
+import 'attachments.dart' show formatSize;
 import 'relay_address.dart';
 
 /// What the wizard was opened to do.
@@ -55,6 +64,7 @@ class RelaySetupWizard extends StatefulWidget {
     this.onRemoveCollection,
     this.onExportNotes,
     this.onSaveBackup,
+    this.moveSteps,
     this.mode = RelaySetupMode.connect,
     this.profile,
     this.profiles = const [],
@@ -116,6 +126,12 @@ class RelaySetupWizard extends StatefulWidget {
   /// Save an encrypted backup file first (ADR 0041), offered before a move
   /// beside the readable copy. Null where there is nowhere to save one.
   final Future<void> Function()? onSaveBackup;
+
+  /// For [RelaySetupMode.moveCollection]: ask the old server and count what
+  /// goes before the move is confirmed, and fetch the attachments it would
+  /// leave behind (ADR 0040 §1, §7). Without it the move is offered without
+  /// counts.
+  final RelayMoveSteps? moveSteps;
 
   final RelaySetupMode mode;
 
@@ -214,6 +230,19 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
 
   /// What the finished move did, for the last step.
   RelayMoveReport? _report;
+
+  /// How the old server answered and what the move would take, once asked;
+  /// whether that is being asked now.
+  RelayMovePlan? _plan;
+  bool _planning = false;
+
+  /// While and after fetching the attachments the move would leave behind:
+  /// what is still missing, whether it is going on, whether the person asked
+  /// it to stop, and whether asking for them failed outright.
+  RelayMovePreview? _fetchLeft;
+  bool _fetching = false;
+  bool _stopFetching = false;
+  bool _fetchFailed = false;
 
   /// The profile as it was before the move: the old server's address and
   /// key, for deleting the copy there.
@@ -401,6 +430,7 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
         _busy = false;
         _step = _Step.confirmMove;
       });
+      unawaited(_planMove());
       return;
     }
     if (_canOfferMove) {
@@ -461,6 +491,59 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
     }
     if (!mounted) return;
     Navigator.of(context).pop(true);
+  }
+
+  /// Ask the old server whether it answers and count what the move takes,
+  /// for the confirmation to say. Nothing changes; a failure leaves the move
+  /// offered without counts.
+  Future<void> _planMove() async {
+    final steps = widget.moveSteps;
+    if (steps == null || _planning) return;
+    setState(() {
+      _planning = true;
+      _plan = null;
+      _fetchLeft = null;
+      _fetchFailed = false;
+    });
+    RelayMovePlan? plan;
+    try {
+      plan = await steps.plan();
+    } on Object catch (error) {
+      debugPrint('could not count what a move takes: $error');
+    }
+    if (!mounted) return;
+    setState(() {
+      _planning = false;
+      _plan = plan;
+    });
+  }
+
+  /// Fetch the attachments the move would leave behind from the old server,
+  /// until they are all here, the person stops it, or nothing more arrives.
+  Future<void> _fetchAttachments() async {
+    final steps = widget.moveSteps;
+    if (steps == null || _fetching) return;
+    setState(() {
+      _fetching = true;
+      _stopFetching = false;
+    });
+    RelayMovePreview? left;
+    try {
+      left = await steps.fetchAttachments(
+        onProgress: (now) {
+          if (mounted) setState(() => _fetchLeft = now);
+        },
+        stop: () => _stopFetching || !mounted,
+      );
+    } on Object catch (error) {
+      debugPrint('could not fetch attachments before a move: $error');
+    }
+    if (!mounted) return;
+    setState(() {
+      _fetching = false;
+      _fetchFailed = left == null;
+      if (left != null) _fetchLeft = left;
+    });
   }
 
   /// Move this collection, then say how it went. A failure before the
@@ -940,6 +1023,7 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
           ].join('\n\n'),
           key: const Key('relay-move-what-moves'),
         ),
+        ..._planSection(host),
         const SizedBox(height: 24),
         if (widget.onSaveBackup != null) ...[
           OutlinedButton.icon(
@@ -961,7 +1045,7 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
         ],
         FilledButton(
           key: const Key('relay-move-confirm'),
-          onPressed: _busy ? null : _moveCollection,
+          onPressed: _busy || _planning || _fetching ? null : _moveCollection,
           child: _busy
               ? const SizedBox.square(
                   dimension: 20,
@@ -971,6 +1055,123 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
         ),
       ],
     );
+  }
+
+  /// How the old server answered and what the move takes, with the offer to
+  /// fetch what it would leave behind (ADR 0040 §1, §7).
+  List<Widget> _planSection(String host) {
+    if (widget.moveSteps == null) return const [];
+    if (_planning) {
+      return [
+        const SizedBox(height: 16),
+        Row(
+          key: const Key('relay-move-planning'),
+          children: [
+            const SizedBox.square(
+              dimension: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: Text('Asking $_currentHost what it still has…')),
+          ],
+        ),
+      ];
+    }
+    final plan = _plan;
+    if (plan == null) return const [];
+    final old = _currentHost;
+    final preview = plan.preview;
+    String notes(int n) => n == 1 ? '1 note' : '$n notes';
+    String things(int n) =>
+        n == 1 ? '1 photo or recording' : '$n photos and recordings';
+    final reach = switch (plan.reach) {
+      OldRelayReach.writable =>
+        '$old answers, and this device is up to date with it.',
+      OldRelayReach.readOnly =>
+        '$old answers but is read-only. This device is up to date with it, '
+            'and nothing is written there.',
+      OldRelayReach.unreachable =>
+        '$old does not answer. Whatever this device never received from it '
+            'stays behind, unless another of your devices brings it.',
+    };
+    final go = '${notes(preview.notes)} ${preview.notes == 1 ? 'goes' : 'go'}';
+    final counts = [
+      switch (preview.shared) {
+        0 => '$go to $host.',
+        1 when preview.notes == 1 =>
+          '$go to $host, and it is shared. A shared note keeps its people; '
+              'whoever has not moved still sees it on $old.',
+        final shared =>
+          '$go to $host, $shared of them shared. Shared notes keep their '
+              'people; whoever has not moved still sees them on $old.',
+      },
+      if (preview.unreachable > 0)
+        '${notes(preview.unreachable)} shared with you cannot be opened on '
+            'this device. Another of your devices that has them brings them.',
+    ].join(' ');
+    final left = _fetchLeft ?? preview;
+    final missing = left.missingAttachments;
+    final size = formatSize(left.missingBytes);
+    final canFetch = plan.reach != OldRelayReach.unreachable;
+    final tried = _fetchLeft != null || _fetchFailed;
+    final them = missing == 1 ? 'it' : 'them';
+    return [
+      const SizedBox(height: 16),
+      Text(reach, key: const Key('relay-move-old-relay')),
+      const SizedBox(height: 8),
+      Text(counts, key: const Key('relay-move-counts')),
+      if (_fetching) ...[
+        const SizedBox(height: 16),
+        const LinearProgressIndicator(),
+        const SizedBox(height: 8),
+        Text(
+          'Downloading from $old: ${things(missing)} left ($size).',
+          key: const Key('relay-move-fetching'),
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            key: const Key('relay-move-fetch-stop'),
+            onPressed: _stopFetching
+                ? null
+                : () => setState(() => _stopFetching = true),
+            child: const Text('Stop'),
+          ),
+        ),
+      ] else if (_fetchLeft != null && missing == 0) ...[
+        const SizedBox(height: 8),
+        const Text(
+          'Every photo and recording is on this device now, and goes too.',
+          key: Key('relay-move-fetched'),
+        ),
+      ] else if (missing > 0) ...[
+        const SizedBox(height: 8),
+        Text(
+          [
+            tried
+                ? '${things(missing)} could not be downloaded ($size).'
+                : '${things(missing)} in your notes '
+                      '${missing == 1 ? 'is' : 'are'} not on this device '
+                      '($size).',
+            canFetch
+                ? 'Download $them first to take $them along, or leave $them '
+                      'for another of your devices to bring.'
+                : '${missing == 1 ? 'It stays' : 'They stay'} behind unless '
+                      'another of your devices has $them.',
+          ].join(' '),
+          key: const Key('relay-move-missing'),
+        ),
+        if (canFetch) ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const Key('relay-move-fetch'),
+            onPressed: _busy ? null : _fetchAttachments,
+            icon: const Icon(Icons.cloud_download_outlined),
+            label: Text(tried ? 'Try again' : 'Download first ($size)'),
+          ),
+        ],
+      ],
+    ];
   }
 
   /// How the move went, and what is left for the person to do.

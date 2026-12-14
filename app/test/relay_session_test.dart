@@ -5,6 +5,7 @@
 /// real store cannot be made to fail on cue.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -18,6 +19,14 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// A library whose dispose is recorded, and can be told to lose a write on
 /// the way out.
+/// A library whose relay never answers a catch-up.
+class _SlowLibrary extends _Library {
+  _SlowLibrary(super.name);
+
+  @override
+  Future<void> syncNow() => Completer<void>().future;
+}
+
 class _Library extends FakeNoteLibrary {
   _Library(this.name, {super.canJoin});
 
@@ -883,6 +892,98 @@ void main() {
       final again = RelayProfiles();
       await again.load();
       expect(again.selected.url, 'https://new.example');
+    });
+
+    test('planning a move catches up with the old relay and says how it '
+        'answered, changing nothing', () async {
+      final (s, library) = await onOldRelay();
+      library.preview = const RelayMovePreview(
+        notes: 3,
+        shared: 1,
+        missingAttachments: 2,
+        missingBytes: 2048,
+      );
+      library.pushStatus(const SyncStatus(state: SyncState.synced));
+
+      final plan = await s.planMove();
+
+      expect(plan.reach, OldRelayReach.writable);
+      expect(plan.preview, library.preview);
+      expect(library.calls, ['syncNow()', 'movePreview()']);
+      expect(s.profile.url, 'https://old.example');
+    });
+
+    test('an old relay that is offline or read-only is said so', () async {
+      final (s, library) = await onOldRelay();
+      library.pushStatus(const SyncStatus.offline());
+      expect((await s.planMove()).reach, OldRelayReach.unreachable);
+
+      library.pushStatus(
+        const SyncStatus(
+          state: SyncState.synced,
+          lastError: 'This relay is read-only until the plan is renewed.',
+        ),
+      );
+      expect((await s.planMove()).reach, OldRelayReach.readOnly);
+    });
+
+    test('an old relay that never answers is unreachable after the patience '
+        'runs out', () async {
+      final s = session(_SlowLibrary('local'));
+      await s.switchTo('https://old.example');
+      final plan = await s.planMove(patience: const Duration(milliseconds: 10));
+      expect(plan.reach, OldRelayReach.unreachable);
+    });
+
+    test('fetching attachments before a move reports progress until none is '
+        'missing', () async {
+      final (s, library) = await onOldRelay();
+      library.preview = const RelayMovePreview(
+        notes: 1,
+        missingAttachments: 3,
+        missingBytes: 3000,
+      );
+      final seen = <int>[];
+
+      final left = await s.fetchAttachmentsForMove(
+        onProgress: (now) => seen.add(now.missingAttachments),
+        poll: Duration.zero,
+      );
+
+      expect(left.missingAttachments, 0);
+      expect(seen, [3, 2, 1, 0]);
+      expect(library.calls.first, 'fetchMissingAttachments()');
+    });
+
+    test('fetching gives up when nothing arrives, or when asked to', () async {
+      final (s, library) = await onOldRelay();
+      library.preview = const RelayMovePreview(
+        notes: 1,
+        missingAttachments: 2,
+        missingBytes: 10,
+      );
+      library.fetchStalls = true;
+      final stalled = await s.fetchAttachmentsForMove(
+        stall: const Duration(milliseconds: 20),
+        poll: const Duration(milliseconds: 5),
+      );
+      expect(stalled.missingAttachments, 2);
+
+      library.fetchStalls = false;
+      var looks = 0;
+      final stopped = await s.fetchAttachmentsForMove(
+        onProgress: (_) => looks++,
+        stop: () => looks >= 2,
+        poll: Duration.zero,
+      );
+      expect(stopped.missingAttachments, 1);
+    });
+
+    test('fetching while not connected fails, and nothing moves', () async {
+      final (s, library) = await onOldRelay();
+      library.fetchMissingError = StateError('Not connected to the server.');
+      await expectLater(s.fetchAttachmentsForMove(), throwsStateError);
+      expect(s.profile.url, 'https://old.example');
     });
   });
 

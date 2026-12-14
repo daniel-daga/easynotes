@@ -11,6 +11,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import '../core/default_relay.dart';
 import '../core/note_library.dart';
 import '../core/relay_profiles.dart';
+import '../core/relay_session.dart' show RelayMoveSteps;
 import '../core/sync_status.dart';
 import 'account_screen.dart';
 import 'account_transfer_screen.dart';
@@ -32,6 +33,7 @@ class SyncDevicesScreen extends StatefulWidget {
     this.onMoveLocalToRelay,
     this.onMoveToRelay,
     this.onClearOldRelay,
+    this.moveSteps,
     this.onRemoveCollection,
     this.onExportNotes,
     this.onSaveBackup,
@@ -64,6 +66,10 @@ class SyncDevicesScreen extends StatefulWidget {
   /// Delete the copy on the server just left, which the move offers last.
   final Future<OldRelayReport> Function(String, {String? access})?
   onClearOldRelay;
+
+  /// What the move asks before it moves: how the old relay answers, what
+  /// goes, and the attachments to fetch first.
+  final RelayMoveSteps? moveSteps;
 
   /// Remove a collection from this device, which a move into another of the
   /// same account offers last.
@@ -432,6 +438,7 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
           onVerifyRelay: widget.library.verifyRelay,
           onMoveToRelay: widget.onMoveToRelay,
           onClearOldRelay: widget.onClearOldRelay,
+          moveSteps: widget.moveSteps,
           onRemoveCollection: widget.onRemoveCollection,
           onExportNotes: widget.onExportNotes,
           onSaveBackup: widget.onSaveBackup,

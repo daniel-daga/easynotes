@@ -311,6 +311,49 @@ class RelayMoveReport {
   );
 }
 
+/// What a move to another relay would take, counted before anything changes
+/// ([NoteLibrary.movePreview], ADR 0040 §7).
+@immutable
+class RelayMovePreview {
+  const RelayMovePreview({
+    required this.notes,
+    this.shared = 0,
+    this.unreachable = 0,
+    this.missingAttachments = 0,
+    this.missingBytes = 0,
+  });
+
+  /// Notes whose whole document would go.
+  final int notes;
+
+  /// Of those, the ones someone else is in.
+  final int shared;
+
+  /// Notes this device has no key for. Another device brings them.
+  final int unreachable;
+
+  /// Photo and recording variants (an original or a thumbnail) the notes
+  /// name and this device does not hold. They do not move unless fetched
+  /// first ([NoteLibrary.fetchMissingAttachments]).
+  final int missingAttachments;
+
+  /// What those weigh, as they would be downloaded.
+  final int missingBytes;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RelayMovePreview &&
+      other.notes == notes &&
+      other.shared == shared &&
+      other.unreachable == unreachable &&
+      other.missingAttachments == missingAttachments &&
+      other.missingBytes == missingBytes;
+
+  @override
+  int get hashCode =>
+      Object.hash(notes, shared, unreachable, missingAttachments, missingBytes);
+}
+
 /// A backup file, ready to be saved (ADR 0041).
 class BackupFile {
   const BackupFile({
@@ -687,6 +730,17 @@ abstract class NoteLibrary implements StorageHealth, Invites {
   /// relay the profile now names, uploads it. Needs no relay, and is harmless
   /// to repeat.
   Future<RelayMoveReport> prepareRelayMove();
+
+  /// What [prepareRelayMove] would take, read without changing anything:
+  /// the notes, the shared ones among them, and the attachments this device
+  /// would have to fetch first to take them along (ADR 0040 §7).
+  Future<RelayMovePreview> movePreview();
+
+  /// Ask the relay for every attachment the notes name and this device does
+  /// not hold, so that a move takes them along (ADR 0040 §1). Returns how
+  /// many were asked for; [movePreview] says how many are still missing.
+  /// Throws when not connected.
+  Future<int> fetchMissingAttachments();
 
   /// The account this library belongs to, as its account document's ID, or
   /// null without one. Two libraries with the same one are the same person's.

@@ -51,6 +51,44 @@ class SyncNotStartedAfterMove implements Exception {
   String toString() => message;
 }
 
+/// How the relay a move leaves answered when it was last asked (ADR 0040 §1).
+enum OldRelayReach {
+  /// It answered and takes writes: this device caught up with it.
+  writable,
+
+  /// It answered and is read-only until its plan is renewed: this device
+  /// caught up with it, and nothing is written there.
+  readOnly,
+
+  /// It did not answer. What this device never received from it stays
+  /// behind, unless another device brings it.
+  unreachable,
+}
+
+/// What a move would take and how the relay it leaves answered, for the move
+/// to say before it is made (ADR 0040 §7).
+@immutable
+class RelayMovePlan {
+  const RelayMovePlan({required this.reach, required this.preview});
+
+  final OldRelayReach reach;
+  final RelayMovePreview preview;
+}
+
+/// The steps of a move the move screen runs before the move itself:
+/// [RelaySession.planMove] and [RelaySession.fetchAttachmentsForMove].
+@immutable
+class RelayMoveSteps {
+  const RelayMoveSteps({required this.plan, required this.fetchAttachments});
+
+  final Future<RelayMovePlan> Function() plan;
+  final Future<RelayMovePreview> Function({
+    void Function(RelayMovePreview left)? onProgress,
+    bool Function()? stop,
+  })
+  fetchAttachments;
+}
+
 class RelaySession extends ChangeNotifier {
   RelaySession({
     required this.profiles,
@@ -459,6 +497,62 @@ class RelaySession extends ChangeNotifier {
       );
     }
     return report;
+  }
+
+  /// Ask the relay these notes are on whether it answers, catching up with it
+  /// if it does, then count what a move would take (ADR 0040 §1, §7).
+  /// Nothing changes; a relay that does not answer within [patience] is
+  /// reported as [OldRelayReach.unreachable].
+  Future<RelayMovePlan> planMove({
+    Duration patience = const Duration(seconds: 10),
+  }) async {
+    try {
+      await _library.syncNow().timeout(patience);
+    } on Object catch (error) {
+      // Slow, offline or gone: the status below says which, and a move does
+      // not need the old relay.
+      debugPrint('the old relay did not answer before a move: $error');
+    }
+    final status = _library.syncStatus;
+    final OldRelayReach reach;
+    if (status.lastError?.contains('read-only') ?? false) {
+      reach = OldRelayReach.readOnly;
+    } else if (status.state == SyncState.synced) {
+      reach = OldRelayReach.writable;
+    } else {
+      reach = OldRelayReach.unreachable;
+    }
+    return RelayMovePlan(reach: reach, preview: await _library.movePreview());
+  }
+
+  /// Fetch every attachment the notes name and this device does not hold
+  /// from the relay these notes are still on, so that a move takes them
+  /// along (ADR 0040 §1). [onProgress] hears what is still missing after
+  /// each look; it stops when nothing is, when [stop] says so, or when
+  /// nothing has arrived for [stall]. Returns what is still missing then.
+  Future<RelayMovePreview> fetchAttachmentsForMove({
+    void Function(RelayMovePreview left)? onProgress,
+    bool Function()? stop,
+    Duration stall = const Duration(minutes: 2),
+    Duration poll = const Duration(seconds: 1),
+  }) async {
+    await _library.fetchMissingAttachments();
+    var left = await _library.movePreview();
+    onProgress?.call(left);
+    final quiet = Stopwatch()..start();
+    while (left.missingAttachments > 0 &&
+        !(stop?.call() ?? false) &&
+        quiet.elapsed < stall) {
+      await Future<void>.delayed(poll);
+      final next = await _library.movePreview();
+      if (next.missingAttachments < left.missingAttachments ||
+          next.missingBytes < left.missingBytes) {
+        quiet.reset();
+      }
+      left = next;
+      onProgress?.call(left);
+    }
+    return left;
   }
 
   /// Delete the copy of these notes on [url], the server they moved away
