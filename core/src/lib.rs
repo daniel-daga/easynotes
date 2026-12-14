@@ -7,6 +7,7 @@ pub mod access;
 pub mod account;
 pub mod account_transfer;
 pub mod attachment;
+pub mod backup;
 pub mod collaborators;
 pub mod compaction;
 pub mod crdt;
