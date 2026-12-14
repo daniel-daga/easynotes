@@ -362,7 +362,7 @@ there instead of adopting it.
 <a id="adr-0041"></a>
 ## ADR 0041 — A backup file, and a readable export
 
-**Proposed; the readable export is implemented, and the backup file's format, writing and restoring are in the core. The app does not offer the backup file yet.** Two exports, for two jobs.
+**Proposed; both exports are implemented. The backup file is saved and restored from the menu, and offered before a move to another relay; restoring into a new device goes through setting up sync with the twelve words first.** Two exports, for two jobs.
 The readable export writes every note, including the archive and the trash,
 as a Markdown file in one zip: checklists in the interchange format, labels,
 colour, pin state and reminders in front matter, and the attachments that are

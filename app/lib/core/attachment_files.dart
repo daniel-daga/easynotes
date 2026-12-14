@@ -42,6 +42,10 @@ abstract interface class AttachmentFiles {
   /// Offer [bytes] to be saved as [name]. False if the person cancelled.
   Future<bool> save(String name, String mime, Uint8List bytes);
 
+  /// One file to restore a backup from, read whole; null if the person
+  /// cancelled.
+  Future<PickedFile?> pickBackup();
+
   /// A preview of [image] for the gallery, or null if it cannot be made:
   /// [makeThumbnail], for anything but a test.
   Future<Uint8List?> thumbnail(Uint8List image);
@@ -66,6 +70,14 @@ class DeviceAttachmentFiles implements AttachmentFiles {
           ? PickedFile(name: file.name, bytes: await file.readAsBytes())
           : PickedFile(name: file.name, path: file.path),
   ];
+
+  @override
+  Future<PickedFile?> pickBackup() async {
+    final picked = await FilePicker.pickFiles();
+    if (picked.isEmpty) return null;
+    final file = picked.first;
+    return PickedFile(name: file.name, bytes: await file.readAsBytes());
+  }
 
   @override
   Future<bool> save(String name, String mime, Uint8List bytes) async =>

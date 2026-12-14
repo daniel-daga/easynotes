@@ -6,6 +6,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'support/fake_note_library.dart';
 import 'package:easynotes/core/note_library.dart';
@@ -882,6 +883,49 @@ void main() {
       final again = RelayProfiles();
       await again.load();
       expect(again.selected.url, 'https://new.example');
+    });
+  });
+
+  group('restoring a backup file (ADR 0041)', () {
+    test('restores, then connects again so the server gets it', () async {
+      final s = session(_Library('local'));
+      await s.switchTo('https://relay.example');
+      final library = s.library as _Library;
+      library.setUpSharing();
+      library.calls.clear();
+
+      final report = await s.restoreBackup(Uint8List.fromList([1, 2]));
+
+      expect(report.notes, 2);
+      expect(library.calls, [
+        'restoreBackup(2)',
+        'connect(https://relay.example)',
+      ]);
+    });
+
+    test('a refused file still leaves sync connected, and says why', () async {
+      final s = session(_Library('local'));
+      await s.switchTo('https://relay.example');
+      final library = s.library as _Library;
+      library.setUpSharing();
+      library.restoreError = StateError('another account');
+      library.calls.clear();
+
+      await expectLater(
+        s.restoreBackup(Uint8List.fromList([1])),
+        throwsA(isA<StateError>()),
+      );
+      expect(library.calls.last, 'connect(https://relay.example)');
+    });
+
+    test('without an account nothing is restored', () async {
+      final s = session(_Library('local'));
+      final library = s.library as _Library;
+      await expectLater(
+        s.restoreBackup(Uint8List.fromList([1])),
+        throwsA(isA<StateError>()),
+      );
+      expect(library.calls, isNot(contains('restoreBackup(1)')));
     });
   });
 }

@@ -493,6 +493,28 @@ class RelaySession extends ChangeNotifier {
     }
   }
 
+  /// Restore a backup file of this account into the collection in use, and
+  /// connect again so that what it brought goes to the server (ADR 0041 §3).
+  /// The library stops syncing for the restore; it is connected again whether
+  /// the restore worked or not, and a failure is thrown after that.
+  Future<BackupRestored> restoreBackup(Uint8List bytes) async {
+    if (!_library.hasAccount) {
+      throw StateError(
+        'A backup is restored into its account. Set up sync with your '
+        'twelve words first.',
+      );
+    }
+    try {
+      return await _library.restoreBackup(bytes);
+    } finally {
+      try {
+        await connectCurrent();
+      } on Object catch (error) {
+        debugPrint('reconnecting after a restore failed: $error');
+      }
+    }
+  }
+
   /// How long [moveToRelay] waits for the relay to take everything when it
   /// moves into a collection already there, before it gives up and leaves
   /// the notes where they were.

@@ -688,6 +688,28 @@ class RustNoteLibrary implements NoteLibrary, AccountTransfers {
   Future<void> wipeLocal() => _library.wipeLocal();
 
   @override
+  Future<BackupFile> writeBackup() async {
+    final file = await _library.writeBackup();
+    return BackupFile(
+      bytes: file.bytes,
+      notes: file.notes,
+      media: file.media,
+      missingMedia: file.missingMedia,
+    );
+  }
+
+  @override
+  Future<BackupRestored> restoreBackup(Uint8List bytes) async {
+    final report = await _library.restoreBackup(bytes: bytes);
+    return BackupRestored(
+      notes: report.notes,
+      unchanged: report.unchanged,
+      deleted: report.deleted,
+      media: report.media,
+    );
+  }
+
+  @override
   String? get relayMovedTo => _library.relayMovedTo();
 
   @override
