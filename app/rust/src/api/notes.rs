@@ -642,6 +642,24 @@ pub struct BackupRestored {
     pub media: u32,
 }
 
+/// What a move to another relay would take, counted before anything changes
+/// ([`Library::move_preview`], [ADR 0040 §7](../../../../docs/decisions.md#adr-0040)).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RelayMovePreview {
+    /// Notes whose whole document would go.
+    pub notes: u32,
+    /// Of those, the ones someone else is in.
+    pub shared: u32,
+    /// Notes this device has no key for. Another device brings them.
+    pub unreachable: u32,
+    /// Photo and recording variants (an original or a thumbnail) that the
+    /// notes name and this device does not hold. They do not move unless they
+    /// are fetched first ([`Library::fetch_missing_attachments`]).
+    pub missing_attachments: u32,
+    /// What those weigh, sealed, as they would be downloaded.
+    pub missing_bytes: u64,
+}
+
 /// What getting ready to move to another relay did
 /// ([`Library::prepare_relay_move`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -4322,6 +4340,79 @@ impl Library {
             held_back: count(&report.held_back),
             caught_up,
         })
+    }
+
+    /// What a move to another relay would take, read without changing
+    /// anything ([ADR 0040 §7](../../../../docs/decisions.md#adr-0040)): the
+    /// notes, the shared ones among them, and the attachment variants this
+    /// device would have to fetch first to take them along.
+    pub async fn move_preview(&self) -> Result<RelayMovePreview, String> {
+        let preview = self
+            .shared
+            .locked()?
+            .move_preview()
+            .map_err(|e| e.to_string())?;
+        let missing = self.missing_media().await?;
+        Ok(RelayMovePreview {
+            notes: preview.notes.len() as u32,
+            shared: preview.shared.len() as u32,
+            unreachable: preview.unreachable.len() as u32,
+            missing_attachments: missing.len() as u32,
+            missing_bytes: missing.iter().map(|m| m.3).sum(),
+        })
+    }
+
+    /// Ask the relay for every attachment variant the notes name and this
+    /// device does not hold, so that a move takes them along
+    /// ([ADR 0040 §1](../../../../docs/decisions.md#adr-0040)). Returns how
+    /// many were asked for; [`Library::move_preview`] says how many are still
+    /// missing, and [`Library::transfers`] follows them.
+    pub async fn fetch_missing_attachments(&self) -> Result<u32, String> {
+        let missing = self.missing_media().await?;
+        if missing.is_empty() {
+            return Ok(0);
+        }
+        let (_, queue) = self.shared.transfers().await?;
+        let queue = queue.ok_or("Not connected to the server. Nothing was downloaded.")?;
+        for (note, id, variant, _) in &missing {
+            queue.fetch(*note, *id, *variant);
+        }
+        Ok(missing.len() as u32)
+    }
+
+    /// Every attachment variant a syncable note names that the store does not
+    /// hold, with its sealed size.
+    async fn missing_media(&self) -> Result<Vec<(NoteId, AttachmentId, Variant, u64)>, String> {
+        // The core is synchronous and the store need not be, so the list is
+        // read first.
+        let named: Vec<(NoteId, AttachmentId, Variant, MediaRef)> = {
+            let mut core = self.shared.locked()?;
+            let mut named = Vec::new();
+            for note in core.syncable().map_err(|e| e.to_string())? {
+                let Ok(view) = core.open_note(note) else {
+                    continue;
+                };
+                for attachment in view.attachments {
+                    let media = attachment.media;
+                    named.push((note, attachment.id, Variant::Original, media.original));
+                    if let Some(thumbnail) = media.thumbnail {
+                        named.push((note, attachment.id, Variant::Thumbnail, thumbnail.media));
+                    }
+                }
+            }
+            named
+        };
+        if named.is_empty() {
+            return Ok(Vec::new());
+        }
+        let store = self.shared.media_store().await?;
+        let mut missing = Vec::new();
+        for (note, id, variant, media) in named {
+            if !store.has(note, &media).await {
+                missing.push((note, id, variant, media.sealed_len()));
+            }
+        }
+        Ok(missing)
     }
 
     /// This collection as a backup file

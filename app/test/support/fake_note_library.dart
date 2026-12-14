@@ -908,6 +908,48 @@ class FakeNoteLibrary implements NoteLibrary {
     );
   }
 
+  /// What [movePreview] says. [fetchMissingAttachments] takes one missing
+  /// attachment off it per call to [movePreview] after that, so a fetch
+  /// visibly progresses, unless [fetchStalls].
+  RelayMovePreview preview = const RelayMovePreview(notes: 0);
+
+  /// Whether fetched attachments never arrive.
+  bool fetchStalls = false;
+
+  /// What the next [fetchMissingAttachments] throws, once.
+  Object? fetchMissingError;
+
+  bool _fetching = false;
+
+  @override
+  Future<RelayMovePreview> movePreview() async {
+    calls.add('movePreview()');
+    final now = preview;
+    if (_fetching && !fetchStalls && now.missingAttachments > 0) {
+      final left = now.missingAttachments - 1;
+      preview = RelayMovePreview(
+        notes: now.notes,
+        shared: now.shared,
+        unreachable: now.unreachable,
+        missingAttachments: left,
+        missingBytes: left == 0
+            ? 0
+            : now.missingBytes - now.missingBytes ~/ now.missingAttachments,
+      );
+    }
+    return now;
+  }
+
+  @override
+  Future<int> fetchMissingAttachments() async {
+    final error = fetchMissingError;
+    fetchMissingError = null;
+    if (error != null) throw error;
+    calls.add('fetchMissingAttachments()');
+    _fetching = true;
+    return preview.missingAttachments;
+  }
+
   /// The account's ID, once there is one; tests may give another library the
   /// same one, as another device of the account would have.
   String? accountIdOverride;

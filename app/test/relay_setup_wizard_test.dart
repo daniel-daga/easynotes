@@ -5,11 +5,12 @@
 /// relay that does not answer leaves the collection where it was.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:easynotes/core/default_relay.dart';
 import 'package:easynotes/core/note_library.dart'
-    show OldRelayReport, RelayMoveReport;
+    show OldRelayReport, RelayMovePreview, RelayMoveReport;
 import 'package:easynotes/core/relay_profiles.dart';
 import 'package:easynotes/core/relay_session.dart';
 import 'package:easynotes/ui/relay_setup_wizard.dart';
@@ -71,6 +72,7 @@ void main() {
     bool offerMove = false,
     DefaultRelay? preset,
     Future<void> Function(RelayProfile)? onRemoveCollection,
+    RelayMoveSteps? moveSteps,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -124,6 +126,7 @@ void main() {
                             }
                           : null,
                       onRemoveCollection: onRemoveCollection,
+                      moveSteps: moveSteps,
                       onClearOldRelay: (url, {access}) async {
                         events.add('clear old relay');
                         clears.add(access == null ? url : '$url with $access');
@@ -778,6 +781,263 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('Move each of them too'), findsOneWidget);
+    });
+
+    group('what the move takes (ADR 0040 §1, §7)', () {
+      const counted = RelayMovePreview(
+        notes: 4,
+        shared: 1,
+        missingAttachments: 2,
+        missingBytes: 3 * 1024 * 1024,
+      );
+
+      RelayMoveSteps steps({
+        OldRelayReach reach = OldRelayReach.writable,
+        RelayMovePreview preview = counted,
+        Future<RelayMovePlan> Function()? plan,
+        Future<RelayMovePreview> Function({
+          void Function(RelayMovePreview left)? onProgress,
+          bool Function()? stop,
+        })?
+        fetch,
+      }) => RelayMoveSteps(
+        plan:
+            plan ??
+            () async {
+              events.add('plan');
+              return RelayMovePlan(reach: reach, preview: preview);
+            },
+        fetchAttachments:
+            fetch ??
+            ({onProgress, stop}) async {
+              events.add('fetch');
+              return const RelayMovePreview(notes: 4);
+            },
+      );
+
+      testWidgets('asks the old server and counts what goes, and the move '
+          'waits for the answer', (tester) async {
+        final answer = Completer<RelayMovePlan>();
+        await pump(
+          tester,
+          mode: RelaySetupMode.moveCollection,
+          profile: inUse,
+          moveSteps: steps(plan: () => answer.future),
+        );
+        await enterUrl(tester, 'https://new.example');
+        await tester.tap(find.byKey(const Key('relay-setup-access-continue')));
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byKey(const Key('relay-move-planning')), findsOneWidget);
+        expect(
+          tester
+              .widget<FilledButton>(find.byKey(const Key('relay-move-confirm')))
+              .onPressed,
+          isNull,
+          reason: 'the move waits until the old server has been asked',
+        );
+
+        answer.complete(
+          const RelayMovePlan(reach: OldRelayReach.writable, preview: counted),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('relay-move-planning')), findsNothing);
+        expect(
+          find.text(
+            'old.example answers, and this device is up to date with '
+            'it.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('4 notes go to new.example, 1 of them shared.'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(
+            '2 photos and recordings in your notes are not on this device '
+            '(3.0 MB).',
+          ),
+          findsOneWidget,
+        );
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('relay-move-fetch')),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(find.text('Download first (3.0 MB)'), findsOneWidget);
+        expect(relayMoves, isEmpty);
+      });
+
+      testWidgets('what is missing can be downloaded first, with progress, '
+          'and the move then goes ahead', (tester) async {
+        final done = Completer<RelayMovePreview>();
+        void Function(RelayMovePreview)? progress;
+        await pump(
+          tester,
+          mode: RelaySetupMode.moveCollection,
+          profile: inUse,
+          moveSteps: steps(
+            fetch: ({onProgress, stop}) {
+              events.add('fetch');
+              progress = onProgress;
+              return done.future;
+            },
+          ),
+        );
+        await enterUrl(tester, 'https://new.example');
+        await enterAccess(tester);
+        final fetch = find.byKey(const Key('relay-move-fetch'));
+        await tester.scrollUntilVisible(
+          fetch,
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(fetch);
+        await tester.pump();
+        progress!(
+          const RelayMovePreview(
+            notes: 4,
+            missingAttachments: 1,
+            missingBytes: 1024 * 1024,
+          ),
+        );
+        await tester.pump();
+
+        expect(
+          find.text(
+            'Downloading from old.example: 1 photo or recording left '
+            '(1.0 MB).',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<FilledButton>(find.byKey(const Key('relay-move-confirm')))
+              .onPressed,
+          isNull,
+          reason: 'nothing moves while attachments are still arriving',
+        );
+
+        done.complete(const RelayMovePreview(notes: 4));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('relay-move-fetched')), findsOneWidget);
+        expect(find.byKey(const Key('relay-move-fetch')), findsNothing);
+
+        await tapKey(tester, 'relay-move-confirm');
+        expect(events, ['verify', 'plan', 'fetch', 'move to relay']);
+      });
+
+      testWidgets('downloading can be stopped, and what did not arrive is '
+          'said', (tester) async {
+        bool Function()? stopped;
+        final done = Completer<RelayMovePreview>();
+        await pump(
+          tester,
+          mode: RelaySetupMode.moveCollection,
+          profile: inUse,
+          moveSteps: steps(
+            fetch: ({onProgress, stop}) {
+              stopped = stop;
+              return done.future;
+            },
+          ),
+        );
+        await enterUrl(tester, 'https://new.example');
+        await enterAccess(tester);
+        final fetch = find.byKey(const Key('relay-move-fetch'));
+        await tester.scrollUntilVisible(
+          fetch,
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(fetch);
+        await tester.pump();
+        expect(stopped!(), isFalse);
+        final stop = find.byKey(const Key('relay-move-fetch-stop'));
+        await tester.ensureVisible(stop);
+        await tester.tap(stop);
+        await tester.pump();
+        expect(stopped!(), isTrue);
+
+        done.complete(
+          const RelayMovePreview(
+            notes: 4,
+            missingAttachments: 1,
+            missingBytes: 2048,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining(
+            '1 photo or recording could not be downloaded '
+            '(2 KB).',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Try again'), findsOneWidget);
+      });
+
+      testWidgets('an old server that does not answer offers no download, and '
+          'the move still goes', (tester) async {
+        await pump(
+          tester,
+          mode: RelaySetupMode.moveCollection,
+          profile: inUse,
+          moveSteps: steps(reach: OldRelayReach.unreachable),
+        );
+        await enterUrl(tester, 'https://new.example');
+        await enterAccess(tester);
+
+        expect(
+          find.textContaining('old.example does not answer.'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(
+            'They stay behind unless another of your '
+            'devices has them.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('relay-move-fetch')), findsNothing);
+        await tapKey(tester, 'relay-move-confirm');
+        expect(relayMoves, ['https://new.example']);
+      });
+
+      testWidgets('a read-only old server is said so, and nothing is missing '
+          'to download', (tester) async {
+        await pump(
+          tester,
+          mode: RelaySetupMode.moveCollection,
+          profile: inUse,
+          moveSteps: steps(
+            reach: OldRelayReach.readOnly,
+            preview: const RelayMovePreview(notes: 1, unreachable: 2),
+          ),
+        );
+        await enterUrl(tester, 'https://new.example');
+        await enterAccess(tester);
+
+        expect(
+          find.textContaining('old.example answers but is read-only.'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            '1 note goes to new.example. 2 notes shared with you '
+            'cannot be opened on this device. Another of your devices that '
+            'has them brings them.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('2 notes shared with you cannot be opened'),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('relay-move-missing')), findsNothing);
+      });
     });
 
     testWidgets('a backup can be saved first, and the move then goes ahead', (

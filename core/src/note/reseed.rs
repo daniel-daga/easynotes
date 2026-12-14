@@ -48,6 +48,20 @@ pub struct ReseedReport {
     pub held_back: Vec<NoteId>,
 }
 
+/// What a move would take, counted before anything is written
+/// ([`NoteCore::move_preview`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MovePreview {
+    /// Notes whose whole document would go.
+    pub notes: Vec<NoteId>,
+    /// Of those, the ones anyone besides this person is in: they go with
+    /// their members, who stay on the old relay until they move too.
+    pub shared: Vec<NoteId>,
+    /// Notes this device has a record for and no key, as in
+    /// [`ReseedReport::unreachable`].
+    pub unreachable: Vec<NoteId>,
+}
+
 /// What [`NoteCore::old_relay_plan`] found.
 #[derive(Clone, Debug, Default)]
 pub struct OldRelayPlan {
@@ -110,6 +124,28 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
             report.notes.push(id);
         }
         Ok(report)
+    }
+
+    /// What [`NoteCore::reseed`] would take to the new relay, read without
+    /// writing anything, for the move to say before it is made
+    /// ([ADR 0040 §7](../../../docs/decisions.md#adr-0040)).
+    pub fn move_preview(&mut self) -> Result<MovePreview> {
+        let mut preview = MovePreview::default();
+        if !self.has_account() {
+            return Ok(preview);
+        }
+        for id in self.syncable()? {
+            if self.keyring.note_key(id)?.is_none() {
+                preview.unreachable.push(id);
+                continue;
+            }
+            // A note with no record yet has no one else in it.
+            if self.people(id).is_ok_and(|people| people.shared) {
+                preview.shared.push(id);
+            }
+            preview.notes.push(id);
+        }
+        Ok(preview)
     }
 
     /// Put the whole of note `id` into its log as one envelope of this

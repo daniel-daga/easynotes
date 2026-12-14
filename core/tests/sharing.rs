@@ -458,6 +458,7 @@ both_backends!(
     a_restored_guest_phone_cannot_reopen_a_note_after_leaving,
     a_guest_can_be_invited_again_after_leaving,
     a_forged_leave_record_removes_nobody,
+    a_move_preview_counts_shared_notes_on_both_sides,
 );
 
 // ---------------------------------------------------------------------------
@@ -1771,4 +1772,35 @@ fn a_forged_leave_record_removes_nobody<D: NoteDoc>() {
     owner.sync(&mut relay, note);
 
     assert_eq!(owner.names(note), ["Olga", "Anna"]);
+}
+
+/// What a move would take, counted on the owner's device and the guest's
+/// before either moves (ADR 0040 §7): the shared note is shared on both, the
+/// owner's private note only on the owner's, and nothing is written.
+fn a_move_preview_counts_shared_notes_on_both_sides<D: NoteDoc>() {
+    let mut relay = Relay::default();
+    let (mut owner, note) = shared::<D>(&mut relay, "Groceries");
+    let private = owner.core().create_note(NoteKind::Checklist).unwrap();
+    owner.sync_account(&mut relay);
+    let mut anna = Phone::<D>::person("Anna");
+    let_in(&mut relay, &mut owner, &mut anna, note);
+
+    let before = owner.core().unsent(note, None).unwrap().len();
+    let preview = owner.core().move_preview().unwrap();
+    let mut notes = preview.notes.clone();
+    notes.sort_by_key(|id| id.encode());
+    let mut expected = vec![note, private];
+    expected.sort_by_key(|id| id.encode());
+    assert_eq!(notes, expected);
+    assert_eq!(preview.shared, [note]);
+    assert!(preview.unreachable.is_empty());
+    assert_eq!(
+        owner.core().unsent(note, None).unwrap().len(),
+        before,
+        "a preview writes nothing"
+    );
+
+    let guest = anna.core().move_preview().unwrap();
+    assert_eq!(guest.notes, [note]);
+    assert_eq!(guest.shared, [note]);
 }

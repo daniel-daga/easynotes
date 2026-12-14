@@ -147,6 +147,7 @@ fn a_topic_the_old_relay_purged_is_not_gone_on_the_new_one() {
 fn a_device_without_an_account_has_nothing_to_move() {
     let mut a = blank();
     a.create_note(NoteKind::Checklist).unwrap();
+    assert_eq!(a.move_preview().unwrap(), Default::default());
     let report = a.reseed().unwrap();
     assert!(!report.account);
     assert!(report.notes.is_empty());

@@ -679,6 +679,22 @@ class RustNoteLibrary implements NoteLibrary, AccountTransfers {
   }
 
   @override
+  Future<RelayMovePreview> movePreview() async {
+    final preview = await _library.movePreview();
+    return RelayMovePreview(
+      notes: preview.notes,
+      shared: preview.shared,
+      unreachable: preview.unreachable,
+      missingAttachments: preview.missingAttachments,
+      // A u64 is a BigInt on the web; no device holds 2^53 bytes.
+      missingBytes: preview.missingBytes.toInt(),
+    );
+  }
+
+  @override
+  Future<int> fetchMissingAttachments() => _library.fetchMissingAttachments();
+
+  @override
   String? get accountId => _library.accountId();
 
   @override
