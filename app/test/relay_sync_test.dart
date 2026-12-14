@@ -784,7 +784,17 @@ void main() {
       expect(report.caughtUp, isTrue, reason: 'A was up to date as it left');
       await a.connect(otherRelayUrl);
       await a.syncNow();
-      final cleared = await a.clearOldRelay(oldUrl);
+      // Asked again while the new relay takes what the move sent, as
+      // `RelaySession.clearOldRelay` does.
+      var cleared = await a.clearOldRelay(oldUrl);
+      final deadline = DateTime.now().add(patience);
+      while (cleared.waiting > 0) {
+        if (DateTime.now().isAfter(deadline)) {
+          fail('the new relay never acknowledged everything');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        cleared = await a.clearOldRelay(oldUrl);
+      }
       expect(cleared.deleted, 1);
       expect(cleared.account, isTrue);
       expect(cleared.shared, 0);
