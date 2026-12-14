@@ -794,6 +794,13 @@ fn permanent(e: &CoreError) -> bool {
 }
 
 /// Upload both of an import's variants, reporting each chunk as it goes.
+///
+/// An attachment already in the note — restaged because its note moved to a
+/// relay that has never seen its bytes (ADR 0040) — goes up with what this
+/// device holds of it. A variant it never downloaded is not here to send, and
+/// waiting for it would be waiting for ever: another device that holds it
+/// sends it when that device moves. An import, which has not been published,
+/// holds both variants, and one missing is an error as it always was.
 async fn push<P: TransferPeer, S: MediaStorage>(
     peer: Arc<P>,
     store: Arc<S>,
@@ -802,10 +809,22 @@ async fn push<P: TransferPeer, S: MediaStorage>(
     staged: Staged,
     progress: Progress,
 ) -> Result<()> {
-    let token = tokens.get(&http_base, &*peer).await?;
-    let variants: Vec<&MediaRef> = std::iter::once(&staged.media.original)
+    let published = matches!(
+        peer.attachment_state(staged.note, staged.id),
+        Ok(AttachmentState::Live)
+    );
+    let mut variants: Vec<&MediaRef> = Vec::new();
+    for variant in std::iter::once(&staged.media.original)
         .chain(staged.media.thumbnail.as_ref().map(|t| &t.media))
-        .collect();
+    {
+        if !published || store.has(staged.note, variant).await {
+            variants.push(variant);
+        }
+    }
+    if variants.is_empty() {
+        return Ok(());
+    }
+    let token = tokens.get(&http_base, &*peer).await?;
     let of = variants.iter().map(|v| v.chunks()).sum();
     let mut done = 0;
     progress.set(done, of);
