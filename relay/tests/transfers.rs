@@ -10,7 +10,7 @@ use easynotes_core::attachment::{AttachmentState, Media, Variant};
 use easynotes_core::crdt::DefaultNoteDoc;
 use easynotes_core::crypto::{AuthorKey, DeviceSigner, MasterKey};
 use easynotes_core::ids::{AttachmentId, NoteId};
-use easynotes_core::note::{NoteCore, NoteKind};
+use easynotes_core::note::{NoteCore, NoteKind, SyncCursor};
 use easynotes_core::store::{MemoryKeyring, MemoryStore};
 use easynotes_core::sync::media::download_into;
 use easynotes_core::sync::transfers::{
@@ -170,6 +170,34 @@ impl App {
                 queue.kick();
             }
         });
+    }
+
+    /// Move the note to another relay, as the app does after a reseed
+    /// (ADR 0040): the cursor rewound, every live attachment restaged — what
+    /// the bridge's `connect` does for a note with no relay cursor — and a
+    /// queue and an engine for the new relay.
+    async fn move_to(&mut self, endpoint: &RelayEndpoint) {
+        if let Some(handle) = self.peer.handle.lock().unwrap().take() {
+            handle.shutdown();
+        }
+        self.queue.stop().await;
+        let attachments = {
+            let mut core = self.peer.core.lock().unwrap();
+            core.set_sync_cursor(self.note, SyncCursor::default())
+                .unwrap();
+            core.open_note(self.note).unwrap().attachments
+        };
+        for attachment in attachments {
+            self.media
+                .restage(&Staged {
+                    note: self.note,
+                    id: attachment.id,
+                    media: attachment.media,
+                })
+                .unwrap();
+        }
+        self.queue = start(&self.peer, &self.media, Some(endpoint));
+        self.connect(endpoint);
     }
 
     fn import(&self, name: &str, bytes: &[u8], thumbnail: Option<Vec<u8>>) -> Staged {
@@ -345,6 +373,64 @@ async fn a_photo_goes_up_is_published_and_comes_down_on_its_own() {
         photo
     );
     eventually("b's queue to empty", || b.queue.transfers().is_empty()).await;
+}
+
+/// A note moved to a relay that has never seen its attachments
+/// ([ADR 0040](../../docs/decisions.md#adr-0040)): each device sends the
+/// variants it holds, and none waits for one it never downloaded.
+#[tokio::test]
+async fn a_moved_attachment_goes_up_from_whichever_device_holds_it() {
+    let (old, endpoint) = relay_with(Some(Arc::new(MemoryBlobs::default()))).await;
+    let blobs = Arc::new(MemoryBlobs::default());
+    let (_new, moved) = relay_with(Some(blobs.clone())).await;
+    let (mut a, mut b) = pair(&endpoint);
+    a.connect(&endpoint);
+    b.connect(&endpoint);
+
+    let photo = png(4000, 3000, (2 << 20) + 99);
+    let thumb = png(512, 384, 7000);
+    let staged = a.import("market.png", &photo, Some(thumb.clone()));
+    let thumbnail = staged.media.thumbnail.as_ref().unwrap().media.clone();
+    eventually("a's upload to settle", || {
+        a.state(staged.id) == AttachmentState::Live && a.media.staged().unwrap().is_empty()
+    })
+    .await;
+    eventually("the descriptor on b", || {
+        b.state(staged.id) == AttachmentState::Live
+    })
+    .await;
+    b.queue.fetch(b.note, staged.id, Variant::Thumbnail);
+    eventually("the thumbnail on b", || b.media.has(b.note, &thumbnail)).await;
+    old.shutdown(Duration::from_millis(200)).await;
+
+    // b moves first, with only the thumbnail: it sends that and is done.
+    b.move_to(&moved).await;
+    eventually("b's record to settle", || {
+        b.media.staged().unwrap().is_empty() && b.queue.transfers().is_empty()
+    })
+    .await;
+    assert_eq!(blobs.all_bytes().len(), 1, "only the thumbnail went");
+    assert!(!b.media.has(b.note, &staged.media.original));
+
+    // a, which imported it, brings the original.
+    a.move_to(&moved).await;
+    eventually(
+        "a's record to settle with both objects on the relay",
+        || a.media.staged().unwrap().is_empty() && blobs.all_bytes().len() == 2,
+    )
+    .await;
+
+    b.queue.fetch(b.note, staged.id, Variant::Original);
+    eventually("the original on b, from the new relay", || {
+        b.media.has(b.note, &staged.media.original)
+    })
+    .await;
+    assert_eq!(
+        b.media
+            .read(b.note, staged.id, &staged.media, Variant::Original)
+            .unwrap(),
+        photo
+    );
 }
 
 #[tokio::test]

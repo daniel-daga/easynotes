@@ -3908,15 +3908,18 @@ impl Library {
         }
         self.shared.stop_transfers();
         let store = self.shared.media_store().await?;
-        // A note with no relay cursor has never uploaded its local media.
-        // Restage every live descriptor before starting its note connection:
-        // after a crash, either the zero cursor or these records retries it.
+        // A note with no relay cursor has never uploaded its local media —
+        // a local note, or one reseeded for a relay that has never seen it
+        // (ADR 0040). Restage every live descriptor before starting its note
+        // connection: after a crash, either the zero cursor or these records
+        // retries it. `open_note`, not `view`: a note nobody has opened since
+        // launch is not open, and `view` would pass over its attachments.
         let local_media = {
-            let core = self.shared.locked()?;
+            let mut core = self.shared.locked()?;
             let mut media = Vec::new();
             for note in core.syncable().map_err(|e| e.to_string())? {
                 if core.sync_cursor(note).map_err(|e| e.to_string())?.last_seq == 0 {
-                    if let Ok(view) = core.view(note) {
+                    if let Ok(view) = core.open_note(note) {
                         media.extend(view.attachments.into_iter().map(|a| Staged {
                             note,
                             id: a.id,
