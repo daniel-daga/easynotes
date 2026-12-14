@@ -189,6 +189,24 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _switchServer,
               ),
+              if (_fullySetUp &&
+                  widget.onMoveToRelay != null &&
+                  _movedTo != null)
+                ListTile(
+                  key: const Key('follow-move'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    Icons.drive_file_move_outline,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  title: Text('Your notes moved to ${_hostOf(_movedTo!)}'),
+                  subtitle: const Text(
+                    'Another of your devices moved them. Move this device '
+                    'too, to keep it syncing.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _moveServer(to: _movedTo),
+                ),
               if (_fullySetUp && widget.onMoveToRelay != null)
                 ListTile(
                   key: const Key('move-server'),
@@ -369,13 +387,23 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
     _leaveIfChanged(switched);
   }
 
+  /// Where another device of the account moved these notes, if not here
+  /// (ADR 0040 §5).
+  String? get _movedTo => movedAwayTo(widget.library.relayMovedTo, _profile);
+
+  static String _hostOf(String url) {
+    final host = Uri.tryParse(url)?.host;
+    return host == null || host.isEmpty ? url : host;
+  }
+
   /// Take this collection to another server. The screen leaves afterwards:
   /// the profile it was drawn for now names another server.
-  Future<void> _moveServer() async {
+  Future<void> _moveServer({String? to}) async {
     final moved = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => RelaySetupWizard(
           mode: RelaySetupMode.moveCollection,
+          initialUrl: to,
           onSwitchRelay: widget.onSwitchRelay,
           onVerifyRelay: widget.library.verifyRelay,
           onMoveToRelay: widget.onMoveToRelay,

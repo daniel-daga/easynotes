@@ -312,7 +312,7 @@ retained for existing references.
 <a id="adr-0040"></a>
 ## ADR 0040 — Moving to another relay
 
-**Proposed; the move, and deleting the copy left on the old relay, are implemented and offered in Sync & devices. Moving into a collection already on the new relay, and the old relay telling other devices where the notes went, are not built yet.** A move is driven by the
+**Proposed; the move, the old relay telling other devices where the notes went, and deleting the copy left there are implemented and offered in Sync & devices. Moving into a collection already on the new relay is not built yet.** A move is driven by the
 devices, not by the relays, because the case it exists for is a relay that is
 gone. Before a device connects to the new relay it reseeds: the account
 document and every note it syncs go into its own log as one fresh envelope
@@ -328,6 +328,12 @@ lost. Running a reseed twice is harmless, which is what makes an interrupted
 move resumable. Attachments go up from whichever device holds their bytes, and
 a device that asks for bytes nobody has brought yet waits for them rather than
 failing.
+
+A device that can still reach the old relay first writes where it is going
+into the account document there: the new relay's address, never its key. The
+devices still on the old relay then say the notes moved, and offer the same
+move with that address filled in. A relay that is gone or does not answer is
+no obstacle; the person then moves each device as before.
 
 The copy on the old relay can be deleted after a move, never automatically,
 and only from a device that was caught up with the old relay when it left,

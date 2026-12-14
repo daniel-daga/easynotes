@@ -454,6 +454,41 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('move-server')), findsNothing);
     });
+
+    testWidgets('a device left behind is told where the notes went, and the '
+        'move opens with that address (ADR 0040 §5)', (tester) async {
+      final library = FakeNoteLibrary();
+      await library.createAccount();
+      library.relayMovedTo = 'https://new.example';
+      await pump(tester, library, onMoveToRelay: move);
+
+      expect(find.text('Your notes moved to new.example'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('follow-move')));
+      await tester.pumpAndSettle();
+      expect(find.text('Move to another server'), findsOneWidget);
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(
+                of: find.byKey(const Key('relay-setup-url')),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .controller
+            .text,
+        'https://new.example',
+      );
+    });
+
+    testWidgets('a device already on that server is told nothing', (
+      tester,
+    ) async {
+      final library = FakeNoteLibrary();
+      await library.createAccount();
+      library.relayMovedTo = 'wss://relay.example/';
+      await pump(tester, library, onMoveToRelay: move);
+      expect(find.byKey(const Key('follow-move')), findsNothing);
+    });
   });
 }
 

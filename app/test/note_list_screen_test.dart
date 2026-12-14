@@ -2739,6 +2739,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('storage-error')), findsOneWidget);
   });
+
+  testWidgets('a device left behind on the old server is told where the notes '
+      'went (ADR 0040 §5)', (tester) async {
+    final library = twoLists();
+    await library.createAccount();
+    library.relayMovedTo = 'https://new.example';
+    Future<RelayMoveReport> move(String url, {String? access}) async =>
+        const RelayMoveReport(notes: 2);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: NoteListScreen(
+          library: library,
+          profile: const RelayProfile(id: 'r', url: 'https://old.example'),
+          onMoveToRelay: move,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('moved-banner')), findsOneWidget);
+    expect(find.textContaining('moved to new.example'), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: NoteListScreen(
+          library: library,
+          profile: const RelayProfile(id: 'r', url: 'https://new.example'),
+          onMoveToRelay: move,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('moved-banner')), findsNothing);
+  });
 }
 
 /// The save dialog, as a map of what was saved.

@@ -4282,6 +4282,36 @@ impl Library {
         })
     }
 
+    /// The relay this account moved to, as the device that moved wrote it
+    /// into the account document ([ADR 0040 §5](../../../../docs/decisions.md#adr-0040)).
+    /// The caller compares it with the relay this device is on: the same one
+    /// means there is nothing to follow.
+    #[frb(sync)]
+    pub fn relay_moved_to(&self) -> Result<Option<String>, String> {
+        Ok(self.shared.locked()?.relay_moved_to().map(str::to_string))
+    }
+
+    /// Tell the devices still on this relay that the account is moving to
+    /// `relay`, and wait for this relay to have it: a marker in the account
+    /// document holding the address only, never a key
+    /// ([ADR 0040 §5](../../../../docs/decisions.md#adr-0040)).
+    ///
+    /// Fails at once when this device is not connected, and after 30 seconds
+    /// when the relay does not acknowledge. Either way the move can go ahead:
+    /// the other devices are then told by the person, as when the old relay
+    /// is gone.
+    pub async fn mark_relay_moved(&self, relay: String) -> Result<(), String> {
+        let account = {
+            let mut core = self.shared.locked()?;
+            let account = core
+                .account_id()
+                .ok_or("Only notes with an account can move to another sync server.")?;
+            core.set_relay_moved_to(&relay).map_err(|e| e.to_string())?;
+            account
+        };
+        self.flush_notes(&[account]).await
+    }
+
     /// Delete the copy of this account that the relay it moved away from
     /// still holds ([ADR 0040 §6](../../../../docs/decisions.md#adr-0040)),
     /// once the relay it is on now holds it all.

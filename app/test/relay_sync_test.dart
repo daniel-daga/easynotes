@@ -780,6 +780,15 @@ void main() {
       );
       await a.syncNow();
 
+      // A tells the old relay where it is going; B, still there, hears it
+      // (ADR 0040 §5).
+      await a.markRelayMoved(otherRelayUrl);
+      final told = DateTime.now().add(patience);
+      while (b.relayMovedTo != otherRelayUrl) {
+        if (DateTime.now().isAfter(told)) fail('B never heard where A went');
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+
       final report = await a.prepareRelayMove();
       expect(report.caughtUp, isTrue, reason: 'A was up to date as it left');
       await a.connect(otherRelayUrl);

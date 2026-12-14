@@ -825,6 +825,13 @@ class _NoteListScreenState extends State<NoteListScreen> {
     return title == null || title.isEmpty ? 'a note' : '"$title"';
   }
 
+  /// Where another device of the account moved these notes, if somewhere
+  /// other than this device's server (ADR 0040 §5). Read on every rebuild:
+  /// the account arrives through the note list's stream.
+  String? get _movedTo => widget.onMoveToRelay == null
+      ? null
+      : movedAwayTo(widget.library.relayMovedTo, widget.profile);
+
   /// Where this device becomes one of a person's devices. Rebuilt on the way
   /// back, because the drawer's line about it has changed if an account was
   /// made or adopted and nothing streams that.
@@ -1760,6 +1767,22 @@ class _NoteListScreenState extends State<NoteListScreen> {
             body: Column(
               children: [
                 StorageBanner(storage: widget.library),
+                if (_movedTo case final movedTo?)
+                  MaterialBanner(
+                    key: const Key('moved-banner'),
+                    leading: const Icon(Icons.drive_file_move_outline),
+                    content: Text(
+                      'Your notes moved to ${Uri.tryParse(movedTo)?.host ?? movedTo}. '
+                      'Move this device too, to keep it syncing.',
+                    ),
+                    actions: [
+                      TextButton(
+                        key: const Key('moved-banner-open'),
+                        onPressed: _openSyncDevices,
+                        child: const Text('Sync & devices'),
+                      ),
+                    ],
+                  ),
                 InviteBanners(
                   invites: widget.library,
                   titleOf: _titleOf,

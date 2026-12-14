@@ -58,6 +58,7 @@ class RelaySetupWizard extends StatefulWidget {
     this.profiles = const [],
     this.hasLocalNotes = false,
     this.preset,
+    this.initialUrl,
     bool? servedOverHttps,
     bool? mobileRelease,
   }) : assert(
@@ -133,6 +134,11 @@ class RelaySetupWizard extends StatefulWidget {
   /// address field, no key field, and neither is ever shown.
   final DefaultRelay? preset;
 
+  /// An address to start the address field with: where the account says its
+  /// notes went, when this device follows a move (ADR 0040 §5). Only filled
+  /// in; the person still confirms it, and gives its key.
+  final String? initialUrl;
+
   @override
   State<RelaySetupWizard> createState() => _RelaySetupWizardState();
 }
@@ -165,6 +171,7 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
       _canonical = widget.profile?.url;
       _accessKey = widget.profile?.access;
     }
+    if (widget.initialUrl case final url?) _url.text = url;
     final preset = widget.preset;
     if (preset != null) {
       // Straight to the handshake, which starts once the first frame is up:

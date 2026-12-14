@@ -628,6 +628,17 @@ abstract class NoteLibrary implements StorageHealth, Invites {
   /// to repeat.
   Future<RelayMoveReport> prepareRelayMove();
 
+  /// The relay this account moved to, as the device that moved wrote it into
+  /// the account (ADR 0040 §5), or null. An address only, never a key. A
+  /// device on another relay is being told where its notes went.
+  String? get relayMovedTo;
+
+  /// Tell the devices still on this relay that the account is moving to
+  /// [url], and wait for the relay to have it. Throws when this device is not
+  /// connected or the relay does not answer; the move can go ahead either
+  /// way.
+  Future<void> markRelayMoved(String url);
+
   /// Delete the copy of this account on [url], the relay it moved away from,
   /// with [access] as that relay's key (ADR 0040 §6). Only the notes this
   /// person shares with nobody, and the account; attachments the new relay

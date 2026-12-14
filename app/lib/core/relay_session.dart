@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart';
 
 import 'note_library.dart';
 import 'relay_profiles.dart';
+import 'sync_status.dart';
 
 /// Opens [profile]'s library, connected to its relay when [connect] is true.
 ///
@@ -436,6 +437,16 @@ class RelaySession extends ChangeNotifier {
       );
     }
     if (catchUpFirst) await _library.syncNow();
+    // Tell the devices still on the old relay where the notes are going,
+    // while this one can still reach it (ADR 0040 §5). Best effort: a relay
+    // that is gone or slow is the case the move exists for.
+    if (_library.syncStatus.state == SyncState.synced) {
+      try {
+        await _library.markRelayMoved(url);
+      } on Object catch (error) {
+        debugPrint('could not tell the old relay about the move: $error');
+      }
+    }
     final report = await _library.prepareRelayMove();
     _profile = await profiles.moveRelay(_profile, url, access: access);
     // Tell the app about the durable move even if starting sync throws.
