@@ -29,7 +29,7 @@ Facts the answers rest on:
 - No analytics, advertising, crash reporting or third-party SDK that sends data
   (`app/pubspec.yaml`). `EASYNOTES_BILLING` is not set, so the Play build has
   no billing.
-- Beta builds on the internal track bake in the default relay
+- Beta builds on the internal and closed test tracks bake in the default relay
   `https://sync.easynotes.fraisl.eu`, which the developer operates. Note
   contents, labels, reminders and attachments reach it end-to-end encrypted.
   It does see IP addresses (rate limiting, in memory; logged only at `debug`),

@@ -40,11 +40,16 @@ name: Release
 # in. Only a beta run reads them: an ordinary release never contains the key,
 # even while the secret is set. Because anyone with the build can read the key,
 # a beta run publishes nothing: no GitHub release, no workflow artifact, no
-# provenance attestation. It goes to Play's internal track only, under a
-# release name marked "beta". Never promote a beta build beyond internal
-# testing; a public release is a separate, ordinary run with its own version
-# tag (Play refuses a versionCode twice, so a beta and a public build cannot
-# share a tag either).
+# provenance attestation. It goes to Play's internal track or, with
+# `play_track: alpha`, to the closed test, under a release name marked "beta".
+# The closed test is what the default relay is for; never promote a beta build
+# to open testing or production. A public release is a separate, ordinary run
+# with its own version tag (Play refuses a versionCode twice, so a beta and a
+# public build cannot share a tag either).
+#
+# `play_track` picks the Play track the bundle is uploaded to: `internal`
+# (the default) or `alpha`, Play's ID for the closed test track ("Geschlossener
+# Test - Alpha"). Open testing and production stay manual.
 on:
   workflow_dispatch:
     inputs:
@@ -58,10 +63,18 @@ on:
         default: false
         type: boolean
       beta:
-        description: Tester build with the default relay baked in (Play internal track only, nothing published)
+        description: Tester build with the default relay baked in (internal or closed test only, nothing published)
         required: false
         default: false
         type: boolean
+      play_track:
+        description: Play track to upload to (alpha is the closed test)
+        required: false
+        default: internal
+        type: choice
+        options:
+          - internal
+          - alpha
 
 permissions:
   contents: read
@@ -135,7 +148,7 @@ jobs:
           [ -n "$DEFAULT_RELAY" ] || fail "beta needs the EASYNOTES_DEFAULT_RELAY variable"
           [ -n "$DEFAULT_ACCESS_KEY" ] || fail "beta needs the EASYNOTES_DEFAULT_ACCESS_KEY secret"
           [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] \
-            || fail "beta needs EASYNOTES_PLAY_SERVICE_ACCOUNT_JSON: Play's internal track is the only place a beta build goes"
+            || fail "beta needs EASYNOTES_PLAY_SERVICE_ACCOUNT_JSON: Play's internal or closed test track is the only place a beta build goes"
 
       # vMAJOR.MINOR.PATCH → versionName, and a versionCode that only goes up
       # while the version does: MAJOR*1000000 + MINOR*1000 + PATCH. Derived from
@@ -371,8 +384,9 @@ jobs:
             --notes-file "$RUNNER_TEMP/notes.md"
 
       # Play's internal track reaches only the testers listed in the Play
-      # Console, so a tagged build goes there by itself; closed, open and
-      # production stay manual. Skipped, with a warning, when the service
+      # Console, so a tagged build goes there by itself, or to the closed test
+      # (`alpha`) when `play_track` says so; open testing and production stay
+      # manual. Skipped, with a warning, when the service
       # account secret is not set. The store changelog doubles as the
       # testers' "what's new", as it does for the draft above.
       - name: Check for the Play service account
@@ -392,14 +406,14 @@ jobs:
             "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
           echo "upload=true" >> "$GITHUB_OUTPUT"
 
-      - name: Upload to Play's internal track
+      - name: Upload to Play's ${{ inputs.play_track || 'internal' }} track
         if: steps.play.outputs.upload == 'true'
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
           serviceAccountJsonPlainText: ${{ secrets.EASYNOTES_PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: eu.fraisl.easynotes
           releaseFiles: dist/easynotes-${{ steps.version.outputs.name }}.aab
-          releaseName: ${{ steps.version.outputs.name }}${{ inputs.beta && ' beta (default relay, never promote)' || '' }}
-          track: internal
+          releaseName: ${{ steps.version.outputs.name }}${{ inputs.beta && ' beta (default relay, testing tracks only)' || '' }}
+          track: ${{ inputs.play_track || 'internal' }}
           status: completed
           whatsNewDirectory: ${{ runner.temp }}/whatsnew
