@@ -238,6 +238,21 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
             self.adopt_note_keys()?;
         }
 
+        // A note someone shared with this person opens with the key in its
+        // package, which a connection takes up once the relay's backlog has
+        // settled. The relay may be gone, and the file is the backlog: take
+        // the key up here. Only for a note this device has no key for, and
+        // only the switch to the granted key: an owner's settling (building
+        // packages, making removals) still waits for a relay.
+        for id in &seen_notes {
+            if self.keyring.note_key(*id)?.is_none()
+                && self.switch_if_needed(*id)?.is_some()
+                && !changed.contains(id)
+            {
+                changed.push(*id);
+            }
+        }
+
         // Publish what came from the file as this device's own, whole: the
         // relay this collection syncs with may never have had it.
         if account_changed {
