@@ -93,9 +93,10 @@ Both empty keeps the ordinary first run. The release and TestFlight workflows
 pass the repository variable `EASYNOTES_DEFAULT_RELAY` and the repository
 secret `EASYNOTES_DEFAULT_ACCESS_KEY` only when dispatched with `beta`; an
 ordinary release never contains them. A beta run of `release.yml` needs a
-version tag of its own, goes to Play's internal track only, and publishes
-nothing else (no draft release, no artifact, no attestation). Never promote
-it past internal testing. A key baked into a build can be
+version tag of its own, goes to Play's internal track or, with
+`play_track: alpha`, to the closed test, and publishes nothing else (no draft
+release, no artifact, no attestation). The closed test is what it is for;
+never promote it to open testing or production. A key baked into a build can be
 extracted from it and is shared by every install, so rotating it is the only
 revocation: use a dedicated key, never the operator's own, and do not give the
 build to anyone you would not give the key. The rules and the rotation steps
@@ -186,8 +187,10 @@ Publishing it is a person's decision. If the optional
 `EASYNOTES_PLAY_SERVICE_ACCOUNT_JSON` secret is set, the bundle also goes to
 Play's **internal** track, with this version's store changelog as the testers'
 "what's new"; without it the step is skipped with a warning. Internal testing
-reaches only the testers listed in the Play Console; promoting a build to
-closed, open or production testing stays manual. The service account needs
+reaches only the testers listed in the Play Console. Dispatched with
+`play_track: alpha`, the bundle goes to the closed test track ("Geschlossener
+Test - Alpha") instead; promoting a build to open testing or production stays
+manual. The service account needs
 **Release to testing tracks** for the app under Play Console → Users and
 permissions, and Play accepts API uploads only once one bundle has been
 uploaded by hand. A `test_release` run never uploads. The top of the workflow

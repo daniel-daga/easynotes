@@ -139,12 +139,14 @@ secret of the same names, **only when dispatched with `beta`**. An ordinary
 run builds with both empty even while the variable and secret are set, so a
 release meant for the public never contains the key. A beta run of
 `release.yml` publishes nothing — no draft GitHub release, no workflow
-artifact, no provenance attestation — and goes to Play's internal track only,
-under a release name marked "beta"; it refuses to start without the relay,
+artifact, no provenance attestation — and goes to Play's internal track or,
+with `play_track: alpha`, to the closed test, under a release name marked
+"beta"; it refuses to start without the relay,
 the key and the Play service account. A beta run of the TestFlight workflow
 uploads as usual: give that build to internal testers only, never to App
-Store review or a public TestFlight link. Never promote a beta build; a public
-release is a separate, ordinary run with its own version tag.
+Store review or a public TestFlight link. Never promote a beta build to open
+testing or production; a public release is a separate, ordinary run with its
+own version tag.
 
 **What baking a key in means.** A key in a build is not a secret from anyone
 who has the build: it can be read out of an APK or IPA in minutes. Every
