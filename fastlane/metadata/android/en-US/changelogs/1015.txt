@@ -1,0 +1,5 @@
+Updates since v0.1.14:
+
+- Export: save every note as Markdown in one zip file
+- Backup file: save all your notes to a file and restore them, also on another device
+- Move to another sync server from Sync & devices: the app offers a backup first, brings your photos along, tells your other devices where the notes went, and offers to delete the copy left on the old server
