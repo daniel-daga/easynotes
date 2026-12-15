@@ -70,6 +70,7 @@ class RelaySetupWizard extends StatefulWidget {
     this.profiles = const [],
     this.hasLocalNotes = false,
     this.preset,
+    this.defaultRelay,
     this.initialUrl,
     bool? servedOverHttps,
     bool? mobileRelease,
@@ -159,6 +160,11 @@ class RelaySetupWizard extends StatefulWidget {
   /// and key are already known, so the wizard starts at the handshake: no
   /// address field, no key field, and neither is ever shown.
   final DefaultRelay? preset;
+
+  /// The relay this build comes with, for [RelaySetupMode.moveCollection]:
+  /// offered as a destination beside the servers this device already has
+  /// notes on, with its own key, which the person never sees or types.
+  final DefaultRelay? defaultRelay;
 
   /// An address to start the address field with: where the account says its
   /// notes went, when this device follows a move (ADR 0040 §5). Only filled
@@ -258,6 +264,47 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
   /// move into another one; and why that failed, if it did.
   bool _removedOld = false;
   String? _removeError;
+
+  /// The servers a move can go to without typing an address or a key: those
+  /// this device already has notes on, and the relay this build comes with.
+  /// Never the one in use. Only offered when moving.
+  List<({String url, String? access, bool hasNotes})> get _knownServers {
+    if (!_moving) return const [];
+    final current = widget.profile?.url;
+    final known = <({String url, String? access, bool hasNotes})>[];
+    for (final profile in widget.profiles) {
+      final url = profile.url;
+      if (url == null || url == current || known.any((k) => k.url == url)) {
+        continue;
+      }
+      known.add((url: url, access: profile.access, hasNotes: true));
+    }
+    final builtIn = widget.defaultRelay;
+    if (builtIn != null &&
+        builtIn.url != current &&
+        !known.any((k) => k.url == builtIn.url)) {
+      known.add((url: builtIn.url, access: builtIn.access, hasNotes: false));
+    }
+    return known;
+  }
+
+  /// The server in [_knownServers] at [url], if it is one.
+  ({String url, String? access, bool hasNotes})? _knownAt(String? url) =>
+      url == null ? null : _knownServers.where((k) => k.url == url).firstOrNull;
+
+  /// Move to a server this device already knows: its address and key are
+  /// known, so the wizard goes straight to the handshake.
+  void _pickKnown(({String url, String? access, bool hasNotes}) server) {
+    if (_busy) return;
+    _canonical = server.url;
+    _accessKey = server.access;
+    _failureTitle = 'Could not connect to this sync server';
+    setState(() {
+      _step = _Step.verify;
+      _error = null;
+    });
+    _verify();
+  }
 
   /// Whether the server being moved to already has notes on this device:
   /// they are moved into, if they are the same account's.
@@ -371,6 +418,15 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
     // offered to this one.
     if (_canonical != null && link.url != _canonical) {
       _access.clear();
+    }
+    // A server this device already knows needs no key typed: it has one, or
+    // the build does. A link that brings its own key still asks, so the
+    // person sees which key is used.
+    if (link.access == null) {
+      if (_knownAt(link.url) case final known?) {
+        _pickKnown(known);
+        return;
+      }
     }
     _canonical = link.url;
     if (link.access != null) {
@@ -730,11 +786,36 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
             'EasyNotes does not provide a sync server. Get an address '
                 'from your organization or a sync server provider.',
         }, key: const Key('relay-setup-intro')),
+        if (_knownServers case final known when known.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(
+            'Servers you already use',
+            key: const Key('relay-move-known-title'),
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          for (final server in known)
+            ListTile(
+              key: Key('relay-move-known-${server.url}'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.dns_outlined),
+              title: Text(_hostOf(server.url)),
+              subtitle: Text(
+                server.hasNotes
+                    ? 'This device already has notes there.'
+                    : 'The sync server this app comes with.',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _busy ? null : () => _pickKnown(server),
+            ),
+          const SizedBox(height: 8),
+          const Text('Or enter the address of another server:'),
+        ],
         const SizedBox(height: 16),
         TextFormField(
           key: const Key('relay-setup-url'),
           controller: _url,
-          autofocus: true,
+          // With servers to pick from, a keyboard over them is in the way.
+          autofocus: _knownServers.isEmpty,
           keyboardType: TextInputType.url,
           autocorrect: false,
           decoration: const InputDecoration(

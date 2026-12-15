@@ -444,6 +444,7 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
           onSaveBackup: widget.onSaveBackup,
           profile: _profile,
           profiles: widget.profiles,
+          defaultRelay: widget.defaultRelay,
         ),
       ),
     );

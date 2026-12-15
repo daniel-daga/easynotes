@@ -71,6 +71,7 @@ void main() {
     List<RelayProfile> profiles = const [],
     bool offerMove = false,
     DefaultRelay? preset,
+    DefaultRelay? defaultRelay,
     Future<void> Function(RelayProfile)? onRemoveCollection,
     RelayMoveSteps? moveSteps,
   }) async {
@@ -88,6 +89,7 @@ void main() {
                       profiles: profiles,
                       hasLocalNotes: offerMove,
                       preset: preset,
+                      defaultRelay: defaultRelay,
                       servedOverHttps: servedOverHttps,
                       mobileRelease: mobileRelease,
                       onVerifyRelay: (url, {access}) async {
@@ -1112,8 +1114,9 @@ void main() {
         profiles: const [inUse, taken],
         onRemoveCollection: (profile) async => removed.add(profile.id),
       );
+      // A server this device has notes on needs no key typed: it has one.
       await enterUrl(tester, 'https://taken.example');
-      await enterAccess(tester, null);
+      expect(find.byKey(const Key('relay-setup-access')), findsNothing);
       expect(verified, ['https://taken.example']);
       expect(
         find.textContaining('already has notes on taken.example'),
@@ -1267,6 +1270,103 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('relay-setup-url')), findsOneWidget);
       expect(relayMoves, isEmpty);
+    });
+
+    group('to a server this device already knows', () {
+      const other = RelayProfile(
+        id: 'other',
+        url: 'https://other.example',
+        access: 'otherkey',
+      );
+      late DefaultRelay builtIn;
+      setUp(() {
+        builtIn = DefaultRelay.parse(
+          relay: 'https://sync.example.com',
+          access: key,
+        )!;
+      });
+
+      testWidgets('offers the built-in server and saved ones, not the one '
+          'in use', (tester) async {
+        await pump(
+          tester,
+          mode: RelaySetupMode.moveCollection,
+          profile: inUse,
+          profiles: const [inUse, other],
+          defaultRelay: builtIn,
+        );
+        expect(
+          find.byKey(const Key('relay-move-known-https://other.example')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('relay-move-known-https://sync.example.com')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('relay-move-known-https://old.example')),
+          findsNothing,
+        );
+        expect(find.textContaining(key), findsNothing);
+      });
+
+      testWidgets('picking the built-in server moves with its key, never '
+          'shown or typed', (tester) async {
+        await pump(
+          tester,
+          mode: RelaySetupMode.moveCollection,
+          profile: inUse,
+          profiles: const [inUse],
+          defaultRelay: builtIn,
+        );
+        await tapKey(tester, 'relay-move-known-https://sync.example.com');
+        expect(find.byKey(const Key('relay-setup-access')), findsNothing);
+        expect(verified, ['https://sync.example.com with $key']);
+        expect(find.text('Move to sync.example.com?'), findsOneWidget);
+        await tapKey(tester, 'relay-move-confirm');
+        expect(relayMoves, ['https://sync.example.com with $key']);
+        expect(find.textContaining(key), findsNothing);
+      });
+
+      testWidgets('picking a saved server uses its own key', (tester) async {
+        await pump(
+          tester,
+          mode: RelaySetupMode.moveCollection,
+          profile: inUse,
+          profiles: const [inUse, other],
+        );
+        await tapKey(tester, 'relay-move-known-https://other.example');
+        expect(verified, ['https://other.example with otherkey']);
+        expect(
+          find.textContaining('This device already has notes on other.example'),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('typing a known address skips the key step', (tester) async {
+        await pump(
+          tester,
+          mode: RelaySetupMode.moveCollection,
+          profile: inUse,
+          profiles: const [inUse],
+          defaultRelay: builtIn,
+        );
+        await enterUrl(tester, 'https://sync.example.com');
+        expect(find.byKey(const Key('relay-setup-access')), findsNothing);
+        expect(verified, ['https://sync.example.com with $key']);
+      });
+
+      testWidgets('the built-in server in use is not offered', (tester) async {
+        final onBuiltIn = RelayProfile(id: 'b', url: builtIn.url);
+        await pump(
+          tester,
+          mode: RelaySetupMode.moveCollection,
+          profile: onBuiltIn,
+          profiles: [onBuiltIn],
+          defaultRelay: builtIn,
+        );
+        expect(find.byKey(const Key('relay-move-known-title')), findsNothing);
+      });
     });
   });
 }
