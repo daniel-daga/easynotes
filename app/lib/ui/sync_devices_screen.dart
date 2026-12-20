@@ -37,6 +37,7 @@ class SyncDevicesScreen extends StatefulWidget {
     this.onRemoveCollection,
     this.onExportNotes,
     this.onSaveBackup,
+    this.onJoin,
     this.onSetAccess,
     this.onSwitchRelay = _ignoreRelaySwitch,
     this.defaultRelay,
@@ -80,6 +81,10 @@ class SyncDevicesScreen extends StatefulWidget {
 
   /// Save an encrypted backup file (ADR 0041), which the move offers first.
   final Future<void> Function()? onSaveBackup;
+
+  /// Ask to join somebody's list with an invite link that arrived somewhere
+  /// it could not be tapped; null where joining is not possible.
+  final VoidCallback? onJoin;
   final Future<void> Function(String?)? onSetAccess;
   final Future<void> Function(String?, {String? access}) onSwitchRelay;
 
@@ -309,6 +314,20 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: _openTransfer,
                   ),
+              ],
+              if (widget.onJoin case final join?) ...[
+                _SectionTitle('Shared lists'),
+                ListTile(
+                  key: const Key('join-entry'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.group_add_outlined),
+                  title: const Text('Join with a link'),
+                  subtitle: const Text(
+                    'Paste an invite link somebody sent you.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: join,
+                ),
               ],
               const SizedBox(height: 16),
               ListTile(

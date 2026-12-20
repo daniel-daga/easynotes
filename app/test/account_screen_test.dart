@@ -97,6 +97,8 @@ void main() {
     final scaffold = tester.firstState<ScaffoldState>(find.byType(Scaffold));
     scaffold.openDrawer();
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings-entry')));
+    await tester.pumpAndSettle();
     expect(find.text('Sync not set up'), findsOneWidget);
     expect(find.text('Sync & devices'), findsOneWidget);
     expect(find.text('Sync server settings'), findsNothing);

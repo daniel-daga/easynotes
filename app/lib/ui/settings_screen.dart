@@ -1,5 +1,5 @@
-/// Everything about the app rather than about a note: how lists suggest, what
-/// goes in and out of this device, and what the app is.
+/// Everything about the app rather than about a note: sync, how lists
+/// suggest, what goes in and out of this device, and what the app is.
 ///
 /// These used to be rows of the drawer, one after another under the labels,
 /// and the drawer had become a list of chores. The drawer is for getting to
@@ -9,11 +9,14 @@ library;
 import 'package:flutter/material.dart';
 
 import '../core/note_library.dart';
+import 'sync_button.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
     required this.library,
+    required this.hasRelay,
+    required this.onSyncDevices,
     required this.onImportKeep,
     required this.onExportNotes,
     this.onSaveBackup,
@@ -22,6 +25,12 @@ class SettingsScreen extends StatefulWidget {
   });
 
   final NoteLibrary library;
+
+  /// Whether this collection has a sync server, for the sync row's line.
+  final bool hasRelay;
+
+  /// Open Sync & devices: the server, the account, other devices, joining.
+  final VoidCallback onSyncDevices;
 
   /// Bring an extracted Google Keep export into this device.
   final Future<void> Function() onImportKeep;
@@ -48,6 +57,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(
         children: [
+          SyncStatusTile(
+            watch: widget.library.watchSync,
+            initial: widget.library.syncStatus,
+            hasRelay: widget.hasRelay,
+            onTap: widget.onSyncDevices,
+          ),
           // Whether this device offers back the lines this person adds over
           // and over, and how to forget what it has learned. Both together,
           // because a switch that stops learning is not the same as deleting

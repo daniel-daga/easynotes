@@ -305,7 +305,9 @@ void main() {
     },
   );
 
-  testWidgets('the note list drawer opens the new screen', (tester) async {
+  testWidgets('Settings in the note list drawer opens the new screen', (
+    tester,
+  ) async {
     final library = FakeNoteLibrary();
     await library.createAccount();
     library.pushStatus(const SyncStatus(state: SyncState.synced));
@@ -315,6 +317,8 @@ void main() {
       ),
     );
     await tester.tap(find.byTooltip('Open navigation menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings-entry')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('sync-status')));
     await tester.pumpAndSettle();

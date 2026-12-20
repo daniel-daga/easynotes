@@ -420,8 +420,20 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).last,
     );
+    await tester.ensureVisible(find.byKey(Key(key)));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(Key(key)));
     await tester.pumpAndSettle();
+  }
+
+  /// Open Sync & devices from Settings and bring "Join with a link" into view.
+  Future<void> openJoinEntry(WidgetTester tester) async {
+    await openSettingsEntry(tester, 'sync-status');
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('join-entry')),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
   }
 
   testWidgets('the drawer is for getting to notes: the chores are in '
@@ -434,6 +446,8 @@ void main() {
       'export-notes-entry',
       'save-backup-entry',
       'about-entry',
+      'sync-status',
+      'join-entry',
     ]) {
       expect(find.byKey(Key(key)), findsNothing, reason: key);
     }
@@ -656,16 +670,7 @@ void main() {
     tearDown(() => joinAlerts = null);
 
     Future<void> ask(WidgetTester tester, String link) async {
-      await tester.tap(find.byTooltip('Open navigation menu'));
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('join-entry')),
-        200,
-        scrollable: find.descendant(
-          of: find.byType(Drawer),
-          matching: find.byType(Scrollable),
-        ),
-      );
+      await openJoinEntry(tester);
       await tester.tap(find.byKey(const Key('join-entry')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('join-link-field')), link);
@@ -736,21 +741,12 @@ void main() {
       await settleWhileWaiting(tester);
     });
 
-    testWidgets('there is no join button on the grid, only in the drawer', (
+    testWidgets('there is no join button on the grid, only in Sync & devices', (
       tester,
     ) async {
       await pumpList(tester, twoLists());
       expect(find.byKey(const Key('join-button')), findsNothing);
-      await tester.tap(find.byTooltip('Open navigation menu'));
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('join-entry')),
-        200,
-        scrollable: find.descendant(
-          of: find.byType(Drawer),
-          matching: find.byType(Scrollable),
-        ),
-      );
+      await openJoinEntry(tester);
       expect(find.byKey(const Key('join-entry')), findsOneWidget);
     });
 
@@ -878,8 +874,8 @@ void main() {
     tester,
   ) async {
     await pumpList(tester, FakeNoteLibrary(canJoin: false));
-    await tester.tap(find.byTooltip('Open navigation menu'));
-    await tester.pumpAndSettle();
+    await openSettingsEntry(tester, 'sync-status');
+    expect(find.byKey(const Key('how-sync-works')), findsOneWidget);
     expect(find.byKey(const Key('join-entry')), findsNothing);
   });
 
@@ -900,7 +896,7 @@ void main() {
     expect(inList, greaterThan(inGrid));
   });
 
-  testWidgets('sync status is available in the home drawer', (tester) async {
+  testWidgets('sync status is the first thing in Settings', (tester) async {
     final library = twoLists();
     await tester.pumpWidget(
       MaterialApp(
@@ -916,9 +912,8 @@ void main() {
     await tester.pumpAndSettle();
     library.pushStatus(const SyncStatus(state: SyncState.offline, pending: 3));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Open navigation menu'));
-    await tester.pumpAndSettle();
-    // The drawer's status opens the consolidated screen with the same status.
+    await openSettingsEntry(tester, null);
+    // The status in Settings opens the consolidated screen with the same one.
     expect(
       find.descendant(
         of: find.byKey(const Key('sync-status')),

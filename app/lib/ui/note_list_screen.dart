@@ -36,7 +36,6 @@ import '../core/reminder_scheduler.dart';
 import '../core/relay_profiles.dart';
 import '../core/relay_session.dart' show RelayMoveSteps;
 import '../core/shared_text.dart';
-import '../core/sync_status.dart';
 import 'about_screen.dart';
 import 'audio_note_recorder.dart';
 import 'attachments.dart';
@@ -50,7 +49,6 @@ import 'note_expand_route.dart';
 import 'note_screen.dart';
 import 'settings_screen.dart';
 import 'storage_banner.dart';
-import 'sync_button.dart';
 
 /// Where a note can be: in the grid, out of the way, or thrown away.
 ///
@@ -851,9 +849,17 @@ class _NoteListScreenState extends State<NoteListScreen> {
       ? null
       : movedAwayTo(widget.library.relayMovedTo, widget.profile);
 
+  /// Join from Sync & devices: back to the notes first, so that the note it
+  /// opens is opened over the list and Back from it leads there.
+  void _joinFromSettings() {
+    final self = ModalRoute.of(context);
+    Navigator.of(context).popUntil((route) => route == self);
+    unawaited(_join());
+  }
+
   /// Where this device becomes one of a person's devices. Rebuilt on the way
-  /// back, because the drawer's line about it has changed if an account was
-  /// made or adopted and nothing streams that.
+  /// back, because what the list shows about sync has changed if an account
+  /// was made or adopted and nothing streams that.
   Future<void> _openSyncDevices() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -869,6 +875,9 @@ class _NoteListScreenState extends State<NoteListScreen> {
           onRemoveCollection: widget.onRemoveCollection,
           onExportNotes: _exportNotes,
           onSaveBackup: widget.library.hasAccount ? _saveBackup : null,
+          // A tapped invite link is the way in; this is for one that
+          // arrived somewhere it could not be tapped.
+          onJoin: widget.library.canJoin ? _joinFromSettings : null,
           onSetAccess: widget.onSetAccess,
           onSwitchRelay: widget.onSwitchRelay,
           defaultRelay: widget.defaultRelay,
@@ -885,6 +894,8 @@ class _NoteListScreenState extends State<NoteListScreen> {
     MaterialPageRoute<void>(
       builder: (context) => SettingsScreen(
         library: widget.library,
+        hasRelay: widget.profile.url != null,
+        onSyncDevices: _openSyncDevices,
         onImportKeep: _importKeep,
         onExportNotes: _exportNotes,
         onSaveBackup: widget.library.hasAccount ? _saveBackup : null,
@@ -1870,14 +1881,7 @@ class _NoteListScreenState extends State<NoteListScreen> {
               tags: tags,
               onChosen: _show,
               onEditLabels: () => _manageLabels(),
-              onSyncDevices: _openSyncDevices,
-              profile: widget.profile,
               onSettings: _openSettings,
-              // A tapped invite link is the way in; this is for one that
-              // arrived somewhere it could not be tapped.
-              onJoin: widget.library.canJoin ? _join : null,
-              watchSync: widget.library.watchSync,
-              initialSyncStatus: widget.library.syncStatus,
             ),
             // Only where a new note would land. One made while looking at the
             // trash would appear in a grid that is not on screen, and one made
@@ -3209,12 +3213,7 @@ class _Shelves extends StatelessWidget {
     required this.tags,
     required this.onChosen,
     required this.onEditLabels,
-    required this.onSyncDevices,
-    required this.profile,
     required this.onSettings,
-    required this.onJoin,
-    required this.watchSync,
-    required this.initialSyncStatus,
   });
 
   final _Where current;
@@ -3228,16 +3227,10 @@ class _Shelves extends StatelessWidget {
   final void Function(_Where) onChosen;
   final VoidCallback onEditLabels;
 
-  final VoidCallback onSyncDevices;
-  final RelayProfile profile;
-
-  /// Everything about the app rather than about a note: suggestions, import,
-  /// export, backups, and the about page. Kept off the drawer itself, which is
-  /// for getting to notes.
+  /// Everything about the app rather than about a note: sync and devices,
+  /// suggestions, import, export, backups, and the about page. Kept off the
+  /// drawer itself, which is for getting to notes.
   final VoidCallback onSettings;
-  final VoidCallback? onJoin;
-  final Stream<SyncStatus> Function() watchSync;
-  final SyncStatus initialSyncStatus;
 
   static const _icons = {
     _Shelf.notes: Icons.lightbulb_outline,
@@ -3314,25 +3307,6 @@ class _Shelves extends StatelessWidget {
               onTap: () => go(_Where.tag(tag.id, tag.name)),
             ),
           const Divider(),
-          SyncStatusTile(
-            watch: watchSync,
-            initial: initialSyncStatus,
-            hasRelay: profile.url != null,
-            onTap: () {
-              Navigator.of(context).pop();
-              onSyncDevices();
-            },
-          ),
-          if (onJoin != null)
-            ListTile(
-              key: const Key('join-entry'),
-              leading: const Icon(Icons.group_add_outlined),
-              title: const Text('Join with a link'),
-              onTap: () {
-                Navigator.of(context).pop();
-                onJoin!();
-              },
-            ),
           ListTile(
             key: const Key('settings-entry'),
             leading: const Icon(Icons.tune),
