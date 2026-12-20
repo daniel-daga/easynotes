@@ -399,22 +399,52 @@ void main() {
     expect(find.text('milk'), findsOneWidget);
   });
 
+  /// Open the drawer, then Settings, then (unless null) the row keyed [key]
+  /// on the settings page.
+  Future<void> openSettingsEntry(WidgetTester tester, String? key) async {
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('settings-entry')),
+      200,
+      scrollable: find.descendant(
+        of: find.byType(Drawer),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('settings-entry')));
+    await tester.pumpAndSettle();
+    if (key == null) return;
+    await tester.scrollUntilVisible(
+      find.byKey(Key(key)),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(find.byKey(Key(key)));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('the drawer is for getting to notes: the chores are in '
+      'Settings', (tester) async {
+    await pumpList(tester, twoLists()..setUpSharing());
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await tester.pumpAndSettle();
+    for (final key in const [
+      'import-keep-entry',
+      'export-notes-entry',
+      'save-backup-entry',
+      'about-entry',
+    ]) {
+      expect(find.byKey(Key(key)), findsNothing, reason: key);
+    }
+    expect(find.byKey(const Key('settings-entry')), findsOneWidget);
+  });
+
   group('export', () {
     Future<void> openExport(WidgetTester tester, NoteListScreen screen) async {
       await tester.pumpWidget(MaterialApp(home: screen));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Open navigation menu'));
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('export-notes-entry')),
-        200,
-        scrollable: find.descendant(
-          of: find.byType(Drawer),
-          matching: find.byType(Scrollable),
-        ),
-      );
-      await tester.tap(find.byKey(const Key('export-notes-entry')));
-      await tester.pumpAndSettle();
+      await openSettingsEntry(tester, 'export-notes-entry');
     }
 
     testWidgets('says the file is not encrypted, then saves a zip of every '
@@ -457,20 +487,7 @@ void main() {
     ) async {
       await tester.pumpWidget(MaterialApp(home: screen));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Open navigation menu'));
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.byKey(Key(key)),
-        200,
-        scrollable: find.descendant(
-          of: find.byType(Drawer),
-          matching: find.byType(Scrollable),
-        ),
-      );
-      await tester.ensureVisible(find.byKey(Key(key)));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(Key(key)));
-      await tester.pumpAndSettle();
+      await openSettingsEntry(tester, key);
     }
 
     testWidgets('without an account neither is offered', (tester) async {
@@ -483,8 +500,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Open navigation menu'));
-      await tester.pumpAndSettle();
+      await openSettingsEntry(tester, null);
+      expect(find.byKey(const Key('export-notes-entry')), findsOneWidget);
       expect(find.byKey(const Key('save-backup-entry')), findsNothing);
       expect(find.byKey(const Key('restore-backup-entry')), findsNothing);
     });
@@ -583,18 +600,7 @@ void main() {
       expect(tries, 0, reason: 'no file was chosen');
 
       files.backup = PickedFile(name: 'x', bytes: Uint8List(1));
-      await tester.tap(find.byTooltip('Open navigation menu'));
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('restore-backup-entry')),
-        200,
-        scrollable: find.descendant(
-          of: find.byType(Drawer),
-          matching: find.byType(Scrollable),
-        ),
-      );
-      await tester.ensureVisible(find.byKey(const Key('restore-backup-entry')));
-      await tester.pumpAndSettle();
+      // The settings page stayed open behind the message: try again there.
       await tester.tap(find.byKey(const Key('restore-backup-entry')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('restore-backup-confirm')));
@@ -612,18 +618,7 @@ void main() {
       FakeNoteLibrary library,
     ) async {
       await pumpList(tester, library);
-      await tester.tap(find.byTooltip('Open navigation menu'));
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('settings-entry')),
-        200,
-        scrollable: find.descendant(
-          of: find.byType(Drawer),
-          matching: find.byType(Scrollable),
-        ),
-      );
-      await tester.tap(find.byKey(const Key('settings-entry')));
-      await tester.pumpAndSettle();
+      await openSettingsEntry(tester, null);
     }
 
     testWidgets('suggestions can be turned off and what was learned thrown '

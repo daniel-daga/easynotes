@@ -55,14 +55,14 @@ information whose disclosure or loss could put someone at risk. See the
   attachments on the device, as Markdown files in one zip.
 - **Backup file**: everything a relay would hold, attachments included,
   encrypted so that only the twelve words open it, and restorable into the
-  same account on any device (*Save a backup*, *Restore from a backup file*).
+  same account on any device (*Save a backup*, *Restore from a backup file*, in Settings).
 - **Self-hosting** with a Rust relay, Postgres storage, access controls,
   storage quotas and Prometheus metrics.
 
 Local-only notes are not backed up by a relay. For synced accounts, keep the
 recovery phrase safe: the relay operator cannot recover your encryption keys.
 Sync is not a substitute for an independent backup. The Markdown export
-(*Export all notes* in the menu) is not encrypted and cannot be read back as
+(*Export all notes* in Settings) is not encrypted and cannot be read back as
 notes, but it needs nothing but a text editor to read.
 
 ## Getting started

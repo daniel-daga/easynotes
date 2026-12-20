@@ -75,7 +75,7 @@ request; they stay encrypted and unreadable.
   old device cannot restore a deleted list by syncing it again. It contains no
   note contents or account name.
 - **What a relay's operator could already see:** that a device connected, when,
-  and from which IP address. See the privacy notice under **About and privacy**
+  and from which IP address. See the privacy notice under **Settings → About and privacy**
   in the app.
 
 ## Questions
