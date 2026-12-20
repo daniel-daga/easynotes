@@ -36,7 +36,6 @@ import '../core/reminder_scheduler.dart';
 import '../core/relay_profiles.dart';
 import '../core/relay_session.dart' show RelayMoveSteps;
 import '../core/shared_text.dart';
-import '../core/sync_status.dart';
 import 'about_screen.dart';
 import 'audio_note_recorder.dart';
 import 'attachments.dart';
@@ -48,8 +47,8 @@ import 'label_manager_screen.dart';
 import 'note_appearance.dart';
 import 'note_expand_route.dart';
 import 'note_screen.dart';
+import 'settings_screen.dart';
 import 'storage_banner.dart';
-import 'sync_button.dart';
 
 /// Where a note can be: in the grid, out of the way, or thrown away.
 ///
@@ -850,9 +849,17 @@ class _NoteListScreenState extends State<NoteListScreen> {
       ? null
       : movedAwayTo(widget.library.relayMovedTo, widget.profile);
 
+  /// Join from Sync & devices: back to the notes first, so that the note it
+  /// opens is opened over the list and Back from it leads there.
+  void _joinFromSettings() {
+    final self = ModalRoute.of(context);
+    Navigator.of(context).popUntil((route) => route == self);
+    unawaited(_join());
+  }
+
   /// Where this device becomes one of a person's devices. Rebuilt on the way
-  /// back, because the drawer's line about it has changed if an account was
-  /// made or adopted and nothing streams that.
+  /// back, because what the list shows about sync has changed if an account
+  /// was made or adopted and nothing streams that.
   Future<void> _openSyncDevices() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -868,6 +875,9 @@ class _NoteListScreenState extends State<NoteListScreen> {
           onRemoveCollection: widget.onRemoveCollection,
           onExportNotes: _exportNotes,
           onSaveBackup: widget.library.hasAccount ? _saveBackup : null,
+          // A tapped invite link is the way in; this is for one that
+          // arrived somewhere it could not be tapped.
+          onJoin: widget.library.canJoin ? _joinFromSettings : null,
           onSetAccess: widget.onSetAccess,
           onSwitchRelay: widget.onSwitchRelay,
           defaultRelay: widget.defaultRelay,
@@ -877,64 +887,26 @@ class _NoteListScreenState extends State<NoteListScreen> {
     if (mounted) setState(() {});
   }
 
-  /// The handful of choices that are about the app rather than about a note.
-  ///
-  /// Today that is one feature: whether this device offers back the lines this
-  /// person adds over and over, and how to forget what it has learned. Both are
-  /// here, together, because a switch that stops learning is not the same as
-  /// deleting what was learned and a person looking for one will want the other.
-  Future<void> _openSettings() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheet) => StatefulBuilder(
-        builder: (sheet, setSheet) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SwitchListTile(
-                key: const Key('suggestions-setting'),
-                title: const Text('Remember what I add'),
-                subtitle: const Text(
-                  'Keeps a list of the things you add to each list, for '
-                  'suggestions. Kept on this device, never sent anywhere.',
-                ),
-                value: widget.library.suggestionsEnabled,
-                onChanged: (on) async {
-                  await widget.library.setSuggestionsEnabled(on);
-                  if (sheet.mounted) setSheet(() {});
-                },
-              ),
-              ListTile(
-                key: const Key('forget-suggestions'),
-                leading: const Icon(Icons.delete_sweep_outlined),
-                title: const Text('Forget what I have added'),
-                onTap: () async {
-                  // Taken before the wait: the sheet is gone by the time the
-                  // answer arrives, and this screen's context is the one that
-                  // can still show a message.
-                  final messenger = ScaffoldMessenger.maybeOf(context);
-                  final navigator = Navigator.of(sheet);
-                  final cleared = await widget.library.forgetSuggestions();
-                  if (!mounted) return;
-                  navigator.pop();
-                  messenger?.showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        cleared == 1
-                            ? 'Forgotten on 1 list.'
-                            : 'Forgotten on $cleared lists.',
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
+  /// The choices that are about the app rather than about a note, and what
+  /// goes in and out of this device. Dialogs and messages they raise are this
+  /// screen's, shown over the settings page, which stays where it is.
+  Future<void> _openSettings() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (context) => SettingsScreen(
+        library: widget.library,
+        hasRelay: widget.profile.url != null,
+        onSyncDevices: _openSyncDevices,
+        onImportKeep: _importKeep,
+        onExportNotes: _exportNotes,
+        onSaveBackup: widget.library.hasAccount ? _saveBackup : null,
+        onRestoreBackup:
+            widget.library.hasAccount && widget.onRestoreBackup != null
+            ? _restoreBackup
+            : null,
+        onAbout: _openAbout,
       ),
-    );
-  }
+    ),
+  );
 
   Future<void> _openAbout() => Navigator.of(context).push(
     MaterialPageRoute<void>(
@@ -1909,22 +1881,7 @@ class _NoteListScreenState extends State<NoteListScreen> {
               tags: tags,
               onChosen: _show,
               onEditLabels: () => _manageLabels(),
-              onSyncDevices: _openSyncDevices,
-              profile: widget.profile,
-              onAbout: _openAbout,
               onSettings: _openSettings,
-              onImportKeep: _importKeep,
-              onExportNotes: _exportNotes,
-              onSaveBackup: widget.library.hasAccount ? _saveBackup : null,
-              onRestoreBackup:
-                  widget.library.hasAccount && widget.onRestoreBackup != null
-                  ? _restoreBackup
-                  : null,
-              // A tapped invite link is the way in; this is for one that
-              // arrived somewhere it could not be tapped.
-              onJoin: widget.library.canJoin ? _join : null,
-              watchSync: widget.library.watchSync,
-              initialSyncStatus: widget.library.syncStatus,
             ),
             // Only where a new note would land. One made while looking at the
             // trash would appear in a grid that is not on screen, and one made
@@ -3256,17 +3213,7 @@ class _Shelves extends StatelessWidget {
     required this.tags,
     required this.onChosen,
     required this.onEditLabels,
-    required this.onSyncDevices,
-    required this.profile,
-    required this.onAbout,
     required this.onSettings,
-    required this.onImportKeep,
-    required this.onExportNotes,
-    this.onSaveBackup,
-    this.onRestoreBackup,
-    required this.onJoin,
-    required this.watchSync,
-    required this.initialSyncStatus,
   });
 
   final _Where current;
@@ -3280,27 +3227,10 @@ class _Shelves extends StatelessWidget {
   final void Function(_Where) onChosen;
   final VoidCallback onEditLabels;
 
-  final VoidCallback onSyncDevices;
-  final RelayProfile profile;
-  final VoidCallback onAbout;
-
-  /// What one person likes about how the app behaves, rather than about a note.
+  /// Everything about the app rather than about a note: sync and devices,
+  /// suggestions, import, export, backups, and the about page. Kept off the
+  /// drawer itself, which is for getting to notes.
   final VoidCallback onSettings;
-
-  /// Bring an extracted Google Keep export into this device.
-  final VoidCallback onImportKeep;
-
-  /// Save every note as Markdown in one zip.
-  final VoidCallback onExportNotes;
-
-  /// Save an encrypted backup file; null without an account.
-  final VoidCallback? onSaveBackup;
-
-  /// Restore a backup file into this collection; null without an account.
-  final VoidCallback? onRestoreBackup;
-  final VoidCallback? onJoin;
-  final Stream<SyncStatus> Function() watchSync;
-  final SyncStatus initialSyncStatus;
 
   static const _icons = {
     _Shelf.notes: Icons.lightbulb_outline,
@@ -3377,26 +3307,6 @@ class _Shelves extends StatelessWidget {
               onTap: () => go(_Where.tag(tag.id, tag.name)),
             ),
           const Divider(),
-          SyncStatusTile(
-            watch: watchSync,
-            initial: initialSyncStatus,
-            hasRelay: profile.url != null,
-            onTap: () {
-              Navigator.of(context).pop();
-              onSyncDevices();
-            },
-          ),
-          if (onJoin != null)
-            ListTile(
-              key: const Key('join-entry'),
-              leading: const Icon(Icons.group_add_outlined),
-              title: const Text('Join with a link'),
-              onTap: () {
-                Navigator.of(context).pop();
-                onJoin!();
-              },
-            ),
-          const Divider(),
           ListTile(
             key: const Key('settings-entry'),
             leading: const Icon(Icons.tune),
@@ -3406,53 +3316,6 @@ class _Shelves extends StatelessWidget {
               onSettings();
             },
           ),
-          ListTile(
-            key: const Key('about-entry'),
-            leading: const Icon(Icons.info_outline),
-            title: const Text('About and privacy'),
-            onTap: () {
-              Navigator.of(context).pop();
-              onAbout();
-            },
-          ),
-          ListTile(
-            key: const Key('import-keep-entry'),
-            leading: const Icon(Icons.upload_file_outlined),
-            title: const Text('Import from Google Keep'),
-            onTap: () {
-              Navigator.of(context).pop();
-              onImportKeep();
-            },
-          ),
-          ListTile(
-            key: const Key('export-notes-entry'),
-            leading: const Icon(Icons.download_outlined),
-            title: const Text('Export all notes'),
-            onTap: () {
-              Navigator.of(context).pop();
-              onExportNotes();
-            },
-          ),
-          if (onSaveBackup case final save?)
-            ListTile(
-              key: const Key('save-backup-entry'),
-              leading: const Icon(Icons.lock_outline),
-              title: const Text('Save a backup'),
-              onTap: () {
-                Navigator.of(context).pop();
-                save();
-              },
-            ),
-          if (onRestoreBackup case final restore?)
-            ListTile(
-              key: const Key('restore-backup-entry'),
-              leading: const Icon(Icons.settings_backup_restore),
-              title: const Text('Restore from a backup file'),
-              onTap: () {
-                Navigator.of(context).pop();
-                restore();
-              },
-            ),
         ],
       ),
     );
