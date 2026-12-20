@@ -120,6 +120,19 @@ Future<void> settleDisk(WidgetTester tester) async {
   await tester.pump();
 }
 
+/// Give the disk turns until [done] holds, for at most about five seconds.
+///
+/// One file operation can take more than one turn: `exists` finishes on the
+/// real clock, its continuation runs only at the next pump, and only then does
+/// `delete` start. How many turns that takes depends on the machine, so a fixed
+/// count passes locally and fails on a busy runner. The caller still asserts
+/// afterwards, so a step that never happens fails as before.
+Future<void> settleDiskUntil(WidgetTester tester, bool Function() done) async {
+  for (var turn = 0; turn < 100 && !done(); turn++) {
+    await settleDisk(tester);
+  }
+}
+
 void main() {
   testWidgets('People filters are one per person and update after a removal', (
     tester,
@@ -318,9 +331,14 @@ void main() {
     final library = FakeNoteLibrary()
       ..refuseAttachment = 'sound files can be up to 50 MB';
     final path = await recordAndKeep(tester, library);
-    // One turn for the kept-file rename, one for the message that follows it.
-    await settleDisk(tester);
-    await settleDisk(tester);
+    // The kept-file rename, then the message that follows it.
+    await settleDiskUntil(
+      tester,
+      () => find
+          .textContaining('The recording is still on this device at')
+          .evaluate()
+          .isNotEmpty,
+    );
 
     // Kept for the person, so no longer a name the startup sweep deletes.
     final kept = File(path).parent.listSync().whereType<File>().firstWhere(
@@ -345,7 +363,7 @@ void main() {
     // The file is only let go once the note it went into is left.
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await settleDisk(tester);
+    await settleDiskUntil(tester, () => !File(path).existsSync());
 
     expect(File(path).existsSync(), isFalse);
   });
