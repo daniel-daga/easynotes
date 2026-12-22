@@ -33,7 +33,8 @@ import 'ui/note_list_screen.dart';
 import 'ui/onboarding_screen.dart';
 import 'ui/relay_setup_wizard.dart';
 
-ThemeData _easyNotesTheme(Brightness brightness) {
+/// Also what `tool/store_screenshots.dart` draws the store's pictures in.
+ThemeData easyNotesTheme(Brightness brightness) {
   final light = brightness == Brightness.light;
   // A black or white seed gives neutral greys, but Material still puts the
   // accent roles at tone 40 and 80. Pin them to the seed itself — black on
@@ -201,8 +202,8 @@ class _StartupErrorScreen extends StatelessWidget {
     return MaterialApp(
       title: 'EasyNotes',
       debugShowCheckedModeBanner: false,
-      theme: _easyNotesTheme(Brightness.light),
-      darkTheme: _easyNotesTheme(Brightness.dark),
+      theme: easyNotesTheme(Brightness.light),
+      darkTheme: easyNotesTheme(Brightness.dark),
       home: Builder(
         builder: (context) {
           final theme = Theme.of(context);
@@ -375,6 +376,9 @@ class _EasyNotesAppState extends State<EasyNotesApp> {
   StreamSubscription<String>? _inviteSubscription;
   bool _initialShareDelivered = false;
   late bool _showOnboarding = widget.showOnboarding;
+
+  /// Onboarding has just ended, so the next note list opens on the tour.
+  bool _tourPending = false;
   late bool _relayConnectedDuringOnboarding;
   late bool _accountCreatedDuringOnboarding;
 
@@ -429,7 +433,11 @@ class _EasyNotesAppState extends State<EasyNotesApp> {
       await _session.reopenAsLocal();
     }
     await _session.profiles.completeOnboarding();
-    if (mounted) setState(() => _showOnboarding = false);
+    if (!mounted) return;
+    setState(() {
+      _showOnboarding = false;
+      _tourPending = true;
+    });
   }
 
   /// The account half of sync setup, over the library that is about to be
@@ -706,8 +714,8 @@ class _EasyNotesAppState extends State<EasyNotesApp> {
       // here is what makes the bundled copy the font that is actually drawn on
       // every platform, instead of 130 KB of assets that only the web build
       // has a use for.
-      theme: _easyNotesTheme(Brightness.light),
-      darkTheme: _easyNotesTheme(Brightness.dark),
+      theme: easyNotesTheme(Brightness.light),
+      darkTheme: easyNotesTheme(Brightness.dark),
       // A library being swapped underneath onboarding is no reason to replace
       // the screen: onboarding draws nothing from it, and replacing it would
       // throw away the step a person is on — after connecting a sync server
@@ -734,6 +742,9 @@ class _EasyNotesAppState extends State<EasyNotesApp> {
         ? null
         : widget.initialSharedText;
     _initialShareDelivered = true;
+    // Handed to one list only: a switch of server makes another.
+    final startTour = _tourPending;
+    _tourPending = false;
     return NoteListScreen(
       key: ValueKey('${_session.profile.id}/${_session.generation}'),
       library: library,
@@ -763,6 +774,7 @@ class _EasyNotesAppState extends State<EasyNotesApp> {
       initialSharedText: initialShare,
       sharedTexts: _hasNativeShares ? SharedTexts.incoming : null,
       defaultRelay: widget.defaultRelay,
+      startTour: startTour,
     );
   }
 }

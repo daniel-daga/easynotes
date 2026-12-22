@@ -151,6 +151,24 @@ until it has a second real use or a clear independent role.
   opened from Trash includes only Trash. Labels do not implicitly restrict
   search; select a label explicitly in the filter browser.
 
+### The tour
+
+- The first note list after onboarding opens on a short tour, which anyone can
+  skip and Settings → Take the tour starts again. Each stop dims the real
+  screen but for one control; it does not draw a picture of it. Somebody who
+  arrived with an invite link or shared text is not shown it.
+- A stop that says to try a control lets the tap through. On every other stop a
+  tap on the control is “Next.”
+- Keep it to what the first five minutes need. A control that needs explaining
+  later gets a tooltip or a line of supporting text, not a stop.
+
+### Leaving the app
+
+- On Android, Back undoes what was opened last: the tour, the drawer, a
+  selection, a search, an onboarding page. With nothing left to undo it asks
+  “Exit EasyNotes?” The note list and onboarding are the only screens it can be
+  asked on, through `app/lib/ui/exit_guard.dart`.
+
 ### General
 
 - A note's person-plus action opens Add collaborators: owner, approved device

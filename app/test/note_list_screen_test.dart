@@ -988,12 +988,15 @@ void main() {
 
   // -- placements -----------------------------------------------------------
 
-  /// Whether a card is drawn as selected.
+  /// Whether a card is drawn as selected. The nearest stack is the card's own;
+  /// the ones around it hold every other card as well.
   Finder selectedMark(String note) => find.descendant(
-    of: find.ancestor(
-      of: find.byKey(Key('note:$note')),
-      matching: find.byType(Stack),
-    ),
+    of: find
+        .ancestor(
+          of: find.byKey(Key('note:$note')),
+          matching: find.byType(Stack),
+        )
+        .first,
     matching: find.byKey(const Key('card-selected')),
   );
 

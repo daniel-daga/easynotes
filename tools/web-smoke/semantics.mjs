@@ -25,6 +25,8 @@ export async function dismissOnboarding(d) {
     await tap(d, /^Continue offline$/);
   }
   await tap(d, /^Start writing$/);
+  // The tour lies over the list and takes every tap until it is dismissed.
+  await tap(d, /^Skip tour$/);
 }
 
 /// Select a relay for a fresh browser profile through the same Settings flow a
