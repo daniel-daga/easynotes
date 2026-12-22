@@ -1,1 +1,1 @@
-Notes and checklists for Android and the web. The server can't read them.
+Private notes, to-do and shopping lists. Encrypted, shared by link, offline.

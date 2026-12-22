@@ -105,6 +105,11 @@ test-app:
     # gone and a dlopen that can only say `error code 126`.
     cd app && EASYNOTES_NATIVE_LIB='{{native_lib}}' EASYNOTES_RELAY_BIN='{{relay_bin}}' flutter test
 
+# Redraw the Play listing's phone screenshots, under fastlane/, from the app's
+# own screens. Look at them before committing: this draws, it does not check.
+store-screenshots:
+    cd app && flutter test tool/store_screenshots.dart
+
 # Exercises the NAS update script's control flow with a stub Docker. Builds and
 # starts nothing; it copies update.sh into throwaway trees under the temp dir.
 test-update-script:
