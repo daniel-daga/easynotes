@@ -95,7 +95,7 @@ appears.
   removed until it is reworked ([#89], [#90]): it skipped crossed-off items, sat
   away from the row it was for and moved the list as it came and went. What
   this person adds is still remembered on the device, so the rework has
-  something to show. The proposed design is
+  something to show. The design is
   [ADR 0043](decisions.md#adr-0043).
 
 [#89]: https://github.com/daniel-daga/easynotes/issues/89

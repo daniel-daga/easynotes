@@ -444,7 +444,7 @@ and still one body: every field sends its change as a change to the whole text
 <a id="adr-0043"></a>
 ## ADR 0043 — Suggestions complete the row being typed in
 
-**Proposed; not built.** A checklist offers back the lines a person adds over and
+**Accepted; not built.** A checklist offers back the lines a person adds over and
 over, and an offer is only ever a way to finish the row that has the keyboard.
 Accepting one puts its words in that row and then does what Enter does, so the
 row saves it as typing and the next row opens under it. Nothing else writes the
