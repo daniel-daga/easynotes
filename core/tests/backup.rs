@@ -40,42 +40,48 @@ fn variant(len: u64, fill: u8) -> (MediaRef, Vec<u8>) {
     (media, sealed)
 }
 
-/// Records enough to span several frames.
-fn records() -> Vec<Record> {
+/// Records enough to span several frames, each with the attachment bytes that
+/// follow it.
+fn records() -> Vec<(Record, Vec<u8>)> {
     let note = NoteId::random();
     let (media, sealed) = variant(3 * FRAME_PLAIN as u64 + 17, 7);
+    let account = NoteId::random();
+    let topic = |note, account| (Record::Topic { note, account }, Vec::new());
+    let envelope = |bytes| (Record::Envelope(bytes), Vec::new());
     vec![
-        Record::Topic {
-            note: NoteId::random(),
-            account: true,
-        },
-        Record::Envelope(vec![1; 300]),
-        Record::Topic {
-            note,
-            account: false,
-        },
-        Record::Envelope(vec![2; FRAME_PLAIN + 5]),
-        Record::Media {
-            note,
-            media,
-            sealed,
-        },
+        topic(account, true),
+        envelope(vec![1; 300]),
+        topic(note, false),
+        envelope(vec![2; FRAME_PLAIN + 5]),
+        (Record::Media { note, media }, sealed),
     ]
 }
 
-fn write(phrase: &RecoveryPhrase, records: &[Record]) -> Vec<u8> {
+fn write(phrase: &RecoveryPhrase, records: &[(Record, Vec<u8>)]) -> Vec<u8> {
     let mut file = BackupWriter::new(Vec::new(), &phrase.root()).unwrap();
-    for record in records {
+    for (record, media) in records {
         file.write(record).unwrap();
+        // In pieces that line up with nothing.
+        for piece in media.chunks(1000) {
+            file.media_bytes(piece).unwrap();
+        }
     }
     file.finish().unwrap().0
 }
 
-fn read_all(phrase: &RecoveryPhrase, bytes: &[u8]) -> Result<Vec<Record>, CoreError> {
+fn read_all(phrase: &RecoveryPhrase, bytes: &[u8]) -> Result<Vec<(Record, Vec<u8>)>, CoreError> {
     let mut reader = BackupReader::open(Cursor::new(bytes), &phrase.root())?;
     let mut out = Vec::new();
     while let Some(record) = reader.read_record()? {
-        out.push(record);
+        let mut media = Vec::new();
+        loop {
+            let piece = reader.read_media(7777)?;
+            if piece.is_empty() {
+                break;
+            }
+            media.extend_from_slice(&piece);
+        }
+        out.push((record, media));
     }
     Ok(out)
 }
@@ -96,13 +102,56 @@ fn a_backup_reads_back_record_for_record() {
     let mut read = read_all(&phrase, &bytes).unwrap();
     assert_eq!(
         read.pop(),
-        Some(Record::End(Counts {
-            topics: 2,
-            envelopes: 2,
-            media: 1,
-        }))
+        Some((
+            Record::End(Counts {
+                topics: 2,
+                envelopes: 2,
+                media: 1,
+            }),
+            Vec::new()
+        ))
     );
     assert_eq!(read, records);
+}
+
+#[test]
+fn an_attachment_nobody_reads_is_passed_over() {
+    let phrase = phrase();
+    let mut records = records();
+    records.extend(self::records());
+    let bytes = write(&phrase, &records);
+    let mut reader = BackupReader::open(Cursor::new(&bytes), &phrase.root()).unwrap();
+    let mut seen = 0;
+    while let Some(record) = reader.read_record().unwrap() {
+        if matches!(record, Record::Media { .. }) {
+            // The first only in part, the second not at all.
+            if seen == 0 {
+                assert_eq!(reader.read_media(10).unwrap(), [7; 10]);
+            }
+            seen += 1;
+        } else {
+            assert!(reader.read_media(10).unwrap().is_empty());
+        }
+    }
+    assert_eq!(seen, 2);
+}
+
+#[test]
+fn an_attachment_is_written_at_exactly_the_length_it_said() {
+    let phrase = phrase();
+    let (record, sealed) = records().pop().unwrap();
+    let begun = || {
+        let mut file = BackupWriter::new(Vec::new(), &phrase.root()).unwrap();
+        file.write(&record).unwrap();
+        file.media_bytes(&sealed[1..]).unwrap();
+        file
+    };
+    assert!(begun().media_bytes(&[7, 7]).is_err(), "too long");
+    assert!(begun().write(&record).is_err(), "cut short by a record");
+    assert!(begun().finish().is_err(), "cut short by the end");
+    let mut whole = begun();
+    whole.media_bytes(&[7]).unwrap();
+    whole.finish().unwrap();
 }
 
 #[test]
@@ -111,7 +160,7 @@ fn an_empty_backup_still_ends() {
     let bytes = write(&phrase, &[]);
     assert_eq!(
         read_all(&phrase, &bytes).unwrap(),
-        [Record::End(Counts::default())]
+        [(Record::End(Counts::default()), Vec::new())]
     );
 }
 

@@ -541,16 +541,79 @@ void main() {
       expect(find.textContaining('only your twelve words'), findsOneWidget);
     });
 
+    testWidgets('where there is a file to write into, the backup goes straight '
+        'there', (tester) async {
+      for (final (target, call) in [
+        (const PathTarget('/b/x'), 'writeBackupToFile(/b/x)'),
+        (
+          const DescriptorTarget(fd: 7, uri: 'content://x'),
+          'writeBackupToDescriptor(7)',
+        ),
+      ]) {
+        final library = twoLists()..setUpSharing();
+        final files = _SavedFiles()
+          ..savesInPlace = true
+          ..target = target;
+        await openEntry(
+          tester,
+          NoteListScreen(key: UniqueKey(), library: library, files: files),
+          'save-backup-entry',
+        );
+
+        expect(
+          files.asked.single,
+          matches(r'^easynotes-backup-\d{4}-\d{2}-\d{2}\.easynotes$'),
+        );
+        expect(library.calls, contains(call));
+        expect(library.calls, isNot(contains('writeBackup()')));
+        expect(files.saved, isEmpty);
+        expect(files.discarded, isEmpty);
+        expect(find.byKey(const Key('backup-saved')), findsOneWidget);
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('a cancelled save dialog makes no backup', (tester) async {
+      final library = twoLists()..setUpSharing();
+      final files = _SavedFiles()..savesInPlace = true;
+      await openEntry(
+        tester,
+        NoteListScreen(library: library, files: files),
+        'save-backup-entry',
+      );
+      expect(files.asked, hasLength(1));
+      expect(library.calls.where((c) => c.startsWith('writeBackup')), isEmpty);
+      expect(find.byKey(const Key('backup-saved')), findsNothing);
+    });
+
+    testWidgets('a backup that could not be finished is removed, and said to '
+        'have failed', (tester) async {
+      final library = twoLists()
+        ..setUpSharing()
+        ..backupError = StateError('No space left on device');
+      const target = DescriptorTarget(fd: 7, uri: 'content://x');
+      final files = _SavedFiles()
+        ..savesInPlace = true
+        ..target = target;
+      await openEntry(
+        tester,
+        NoteListScreen(library: library, files: files),
+        'save-backup-entry',
+      );
+      expect(files.discarded, [target]);
+      expect(find.byKey(const Key('save-backup-error')), findsOneWidget);
+      expect(find.textContaining('No space left'), findsOneWidget);
+      expect(find.byKey(const Key('backup-saved')), findsNothing);
+    });
+
     testWidgets('photos this device lacks are said to be missing', (
       tester,
     ) async {
       final library = twoLists()
         ..setUpSharing()
-        ..backup = BackupFile(
-          bytes: Uint8List.fromList(const [9]),
-          notes: 1,
-          missingMedia: 2,
-        );
+        ..backup = const BackupSummary(notes: 1, missingMedia: 2);
       await openEntry(
         tester,
         NoteListScreen(library: library, files: _SavedFiles()),
@@ -566,16 +629,16 @@ void main() {
       final files = _SavedFiles()
         ..backup = PickedFile(
           name: 'easynotes-backup.easynotes',
-          bytes: Uint8List.fromList(const [4, 5, 6]),
+          path: '/backups/easynotes-backup.easynotes',
         );
-      final restored = <List<int>>[];
+      final restored = <PickedFile>[];
       await openEntry(
         tester,
         NoteListScreen(
           library: library,
           files: files,
-          onRestoreBackup: (bytes) async {
-            restored.add(bytes);
+          onRestoreBackup: (file) async {
+            restored.add(file);
             return const BackupRestored(notes: 2, deleted: 1);
           },
         ),
@@ -587,9 +650,7 @@ void main() {
       await tester.tap(find.byKey(const Key('restore-backup-confirm')));
       await tester.pumpAndSettle();
 
-      expect(restored, [
-        [4, 5, 6],
-      ]);
+      expect(restored, [files.backup]);
       expect(find.byKey(const Key('backup-restored')), findsOneWidget);
       expect(find.textContaining('2 notes restored'), findsOneWidget);
       expect(find.textContaining('stayed deleted'), findsOneWidget);
@@ -2954,6 +3015,24 @@ class _SavedFiles implements AttachmentFiles {
 
   @override
   Future<PickedFile?> pickBackup() async => backup;
+
+  /// Where the save dialog leads when the file is written as it is made; null
+  /// is a cancelled dialog.
+  SaveTarget? target;
+  final asked = <String>[];
+  final discarded = <SaveTarget>[];
+
+  @override
+  bool savesInPlace = false;
+
+  @override
+  Future<SaveTarget?> chooseTarget(String name, String mime) async {
+    asked.add(name);
+    return target;
+  }
+
+  @override
+  Future<void> discard(SaveTarget target) async => discarded.add(target);
 
   @override
   Future<bool> save(String name, String mime, Uint8List bytes) async {

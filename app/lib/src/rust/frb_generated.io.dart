@@ -100,6 +100,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BackupRestored dco_decode_backup_restored(dynamic raw);
 
   @protected
+  BackupSummary dco_decode_backup_summary(dynamic raw);
+
+  @protected
   BodyEditView dco_decode_body_edit_view(dynamic raw);
 
   @protected
@@ -410,6 +413,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BackupRestored sse_decode_backup_restored(SseDeserializer deserializer);
+
+  @protected
+  BackupSummary sse_decode_backup_summary(SseDeserializer deserializer);
 
   @protected
   BodyEditView sse_decode_body_edit_view(SseDeserializer deserializer);
@@ -766,6 +772,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     BackupRestored self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_backup_summary(BackupSummary self, SseSerializer serializer);
 
   @protected
   void sse_encode_body_edit_view(BodyEditView self, SseSerializer serializer);
