@@ -7,9 +7,9 @@
 //! thread the Rust asking for it is on.
 //!
 //! **One connection per thread.** An `IDBDatabase` belongs to the thread that
-//! opened it, and flutter_rust_bridge runs some calls on the page and others on
-//! workers (`app/rust/src/lock.rs`), while the transfer queue runs on a thread
-//! of its own. So an [`IdbRows`] is only a name, which any thread may hold, and
+//! opened it, and each bridge call runs on whichever worker is free
+//! (`app/rust/src/executor.rs`), while the transfer queue runs on a thread of
+//! its own. So an [`IdbRows`] is only a name, which any thread may hold, and
 //! each thread opens its own connection on first use and keeps it. IndexedDB
 //! orders transactions across connections to the same database exactly as it
 //! does within one, so a chunk written on one thread is there for a read on

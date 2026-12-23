@@ -94,6 +94,105 @@ class RustNoteCore implements NoteCore {
   Future<void> setTitle(String title) => _note.setTitle(title: title);
 
   @override
+  Future<String> bodyText() => _note.bodyText();
+
+  @override
+  Future<String> insertTable(int at, List<List<String>> cells) => _onTable(
+    () => _note.insertTable(
+      at: at,
+      columns: cells.firstOrNull?.length ?? 0,
+      cells: [for (final row in cells) ...row],
+    ),
+  );
+
+  @override
+  Future<bool> isTable(String text) => _note.isTable(text: text);
+
+  @override
+  Future<String?> textToTable(String text, int near) =>
+      _onTable(() => _note.textToTable(text: text, near: near));
+
+  @override
+  Future<void> tableToText(String tableId) =>
+      _onTable(() => _note.tableToText(table: tableId));
+
+  @override
+  Future<void> removeTable(String tableId) =>
+      _onTable(() => _note.removeTable(table: tableId));
+
+  @override
+  Future<String> insertTableLine(String tableId, TableAxis axis, int index) =>
+      _onTable(
+        () => _note.insertTableLine(
+          table: tableId,
+          axis: _toRustAxis(axis),
+          index: index,
+        ),
+      );
+
+  @override
+  Future<void> moveTableLine(
+    String tableId,
+    TableAxis axis,
+    String lineId,
+    int toIndex,
+  ) => _onTable(
+    () => _note.moveTableLine(
+      table: tableId,
+      axis: _toRustAxis(axis),
+      line: lineId,
+      toIndex: toIndex,
+    ),
+  );
+
+  @override
+  Future<void> removeTableLine(String tableId, TableAxis axis, String lineId) =>
+      _onTable(
+        () => _note.removeTableLine(
+          table: tableId,
+          axis: _toRustAxis(axis),
+          line: lineId,
+        ),
+      );
+
+  @override
+  Future<int> editCell(
+    String tableId,
+    String rowId,
+    String columnId,
+    String from,
+    String to,
+  ) => _onTable(
+    () => _note.editCell(
+      table: tableId,
+      row: rowId,
+      column: columnId,
+      from: from,
+      to: to,
+    ),
+  );
+
+  /// Turn the bridge's refusals about a table into what [NoteCore] throws.
+  static Future<T> _onTable<T>(Future<T> Function() call) async {
+    try {
+      return await call();
+    } on String catch (message) {
+      switch (bridgeErrorCode(message)) {
+        case 'unknown_table':
+          throw const UnknownTableException();
+        case 'table_refused':
+          throw TableRefusedException(bridgeErrorText(message));
+      }
+      rethrow;
+    }
+  }
+
+  static rust.TableAxisView _toRustAxis(TableAxis axis) => switch (axis) {
+    TableAxis.row => rust.TableAxisView.row,
+    TableAxis.column => rust.TableAxisView.column,
+  };
+
+  @override
   Future<int> editBody(String from, String to) =>
       _note.editBody(from: from, to: to);
 
@@ -189,8 +288,8 @@ class RustNoteCore implements NoteCore {
   // -- what this person adds over and over ----------------------------------
 
   @override
-  Future<void> rememberItem(String text) =>
-      _note.rememberItem(text: text, now: _now());
+  Future<void> rememberItem(String text, {String? replacing}) =>
+      _note.rememberItem(text: text, replacing: replacing, now: _now());
 
   @override
   Future<List<String>> suggestions(String prefix, {int limit = 5}) =>
@@ -341,6 +440,19 @@ class RustNoteCore implements NoteCore {
           checked: i.checked,
           order: i.order,
           heading: i.heading,
+        ),
+    ],
+    tables: [
+      for (final t in v.tables)
+        TableView(
+          id: t.id,
+          at: t.at,
+          rows: t.rows,
+          columns: t.columns,
+          cells: [
+            for (var i = 0; i < t.cells.length; i += t.columns.length)
+              t.cells.sublist(i, i + t.columns.length),
+          ],
         ),
     ],
     attachments: [for (final a in v.attachments) toAttachment(a)],

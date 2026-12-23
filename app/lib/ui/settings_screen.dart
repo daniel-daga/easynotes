@@ -10,8 +10,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../core/bridge_error.dart';
 import '../core/external_links.dart';
 import '../core/note_library.dart';
+import '../core/sync_status.dart';
 import 'about_screen.dart' show appVersion, supportContact;
 import 'sync_button.dart';
 
@@ -108,7 +110,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [
           SyncStatusTile(
             watch: widget.library.watchSync,
-            initial: widget.library.syncStatus,
+            initial: whileOpen(
+              () => widget.library.syncStatus,
+              const SyncStatus.offline(),
+            ),
             hasRelay: widget.hasRelay,
             onTap: widget.onSyncDevices,
           ),
@@ -124,7 +129,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               'Keeps a list of the things you add to each list, for '
               'suggestions. Kept on this device, never sent anywhere.',
             ),
-            value: widget.library.suggestionsEnabled,
+            value: whileOpen(() => widget.library.suggestionsEnabled, false),
             onChanged: (on) async {
               await widget.library.setSuggestionsEnabled(on);
               if (mounted) setState(() {});

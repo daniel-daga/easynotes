@@ -5,6 +5,11 @@
 //! decides what goes in ([`crate::note::NoteCore::write_backup`]) and what a
 //! restore does with it ([`crate::note::NoteCore::restore_backup`]).
 //!
+//! Neither side ever holds more than a frame and one record, and an attachment
+//! passes through in pieces ([`BackupWriter::media_bytes`],
+//! [`BackupReader::read_media`]) rather than as a record's contents, so what a
+//! backup costs in memory does not grow with the attachments in it.
+//!
 //! # Layout
 //!
 //! ```text
@@ -63,6 +68,10 @@ fn damaged() -> CoreError {
     CoreError::Backup("This backup file is damaged or incomplete.")
 }
 
+fn wrong_size() -> CoreError {
+    CoreError::Crypto("an attachment is not the size it says")
+}
+
 fn io(e: std::io::Error) -> CoreError {
     CoreError::Storage(e.to_string())
 }
@@ -75,12 +84,11 @@ pub enum Record {
     Topic { note: NoteId, account: bool },
     /// One envelope, exactly as a relay would hold it.
     Envelope(Vec<u8>),
-    /// One sealed attachment variant, exactly as a relay would hold it.
-    Media {
-        note: NoteId,
-        media: MediaRef,
-        sealed: Vec<u8>,
-    },
+    /// One sealed attachment variant follows, exactly as a relay would hold
+    /// it: [`MediaRef::sealed_len`] bytes, written with
+    /// [`BackupWriter::media_bytes`] and read with
+    /// [`BackupReader::read_media`].
+    Media { note: NoteId, media: MediaRef },
     /// The end: how much came before it. A file without one is refused.
     End(Counts),
 }
@@ -135,6 +143,9 @@ pub struct BackupWriter<W: Write> {
     plain: Vec<u8>,
     index: u64,
     counts: Counts,
+    /// What [`Record::Media`] announced and [`BackupWriter::media_bytes`] has
+    /// not been given yet.
+    media_left: u64,
 }
 
 impl<W: Write> BackupWriter<W> {
@@ -154,11 +165,15 @@ impl<W: Write> BackupWriter<W> {
             plain: Vec::with_capacity(FRAME_PLAIN),
             index: 0,
             counts: Counts::default(),
+            media_left: 0,
         })
     }
 
-    /// Add one record. [`Record::End`] is written by [`BackupWriter::finish`].
+    /// Add one record. [`Record::End`] is written by [`BackupWriter::finish`],
+    /// and the bytes a [`Record::Media`] announces by
+    /// [`BackupWriter::media_bytes`], before anything else may follow.
     pub fn write(&mut self, record: &Record) -> Result<()> {
+        self.media_complete()?;
         match record {
             Record::Topic { note, account } => {
                 self.put(&[TAG_TOPIC])?;
@@ -175,15 +190,10 @@ impl<W: Write> BackupWriter<W> {
                 self.put(&(bytes.len() as u32).to_be_bytes())?;
                 self.put(bytes)?;
             }
-            Record::Media {
-                note,
-                media,
-                sealed,
-            } => {
-                if sealed.len() as u64 != media.sealed_len()
-                    || sealed.len() as u64 > MAX_MEDIA_BYTES
-                {
-                    return Err(CoreError::Crypto("an attachment is not the size it says"));
+            Record::Media { note, media } => {
+                let len = media.sealed_len();
+                if len > MAX_MEDIA_BYTES {
+                    return Err(wrong_size());
                 }
                 let described =
                     serde_json::to_vec(media).map_err(|e| CoreError::Storage(e.to_string()))?;
@@ -191,8 +201,8 @@ impl<W: Write> BackupWriter<W> {
                 self.put(note.as_bytes())?;
                 self.put(&(described.len() as u32).to_be_bytes())?;
                 self.put(&described)?;
-                self.put(&(sealed.len() as u64).to_be_bytes())?;
-                self.put(sealed)?;
+                self.put(&len.to_be_bytes())?;
+                self.media_left = len;
             }
             Record::End(_) => {
                 return Err(CoreError::Crypto("a backup ends with finish"));
@@ -202,8 +212,26 @@ impl<W: Write> BackupWriter<W> {
         Ok(())
     }
 
+    /// The next piece of the attachment variant the last record announced, of
+    /// any length; the pieces together are exactly as long as it said.
+    pub fn media_bytes(&mut self, sealed: &[u8]) -> Result<()> {
+        self.media_left = self
+            .media_left
+            .checked_sub(sealed.len() as u64)
+            .ok_or_else(wrong_size)?;
+        self.put(sealed)
+    }
+
+    fn media_complete(&self) -> Result<()> {
+        match self.media_left {
+            0 => Ok(()),
+            _ => Err(wrong_size()),
+        }
+    }
+
     /// Write [`Record::End`] and the last frame, and hand back the output.
     pub fn finish(mut self) -> Result<(W, Counts)> {
+        self.media_complete()?;
         let counts = self.counts;
         self.put(&[TAG_END])?;
         for n in [counts.topics, counts.envelopes, counts.media] {
@@ -266,6 +294,8 @@ pub struct BackupReader<R: Read> {
     last_seen: bool,
     ended: bool,
     counts: Counts,
+    /// What is left of the attachment variant the last record announced.
+    media_left: u64,
 }
 
 impl<R: Read> BackupReader<R> {
@@ -306,6 +336,7 @@ impl<R: Read> BackupReader<R> {
             last_seen: false,
             ended: false,
             counts: Counts::default(),
+            media_left: 0,
         };
         reader.next_frame().map_err(|e| match e {
             CoreError::Backup(_) if reader.index == 0 => CoreError::Backup(
@@ -317,11 +348,14 @@ impl<R: Read> BackupReader<R> {
     }
 
     /// The next record, or `None` after [`Record::End`]. The counts in `End`
-    /// are checked against what came before it.
+    /// are checked against what came before it. Whatever
+    /// [`BackupReader::read_media`] was not asked for of a [`Record::Media`]
+    /// is passed over, but still has to open.
     pub fn read_record(&mut self) -> Result<Option<Record>> {
         if self.ended {
             return Ok(None);
         }
+        while !self.read_media(FRAME_PLAIN)?.is_empty() {}
         let tag = self.take(1)?[0];
         let record = match tag {
             TAG_TOPIC => {
@@ -352,12 +386,8 @@ impl<R: Read> BackupReader<R> {
                 if len > MAX_MEDIA_BYTES || len != media.sealed_len() {
                     return Err(damaged());
                 }
-                let sealed = self.take(len as usize)?;
-                Record::Media {
-                    note,
-                    media,
-                    sealed,
-                }
+                self.media_left = len;
+                Record::Media { note, media }
             }
             TAG_END => {
                 let mut said = [0u64; 3];
@@ -381,6 +411,16 @@ impl<R: Read> BackupReader<R> {
         };
         self.counts.count(&record);
         Ok(Some(record))
+    }
+
+    /// The next `max` bytes of the attachment variant the last record
+    /// announced; fewer only at its end, and none after it. The digest in its
+    /// descriptor is for whoever keeps the bytes to check.
+    pub fn read_media(&mut self, max: usize) -> Result<Vec<u8>> {
+        let n = self.media_left.min(max as u64);
+        let piece = self.take(n as usize)?;
+        self.media_left -= n;
+        Ok(piece)
     }
 
     /// `n` bytes of plaintext, across frames.

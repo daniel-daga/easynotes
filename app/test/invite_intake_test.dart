@@ -11,6 +11,7 @@ import 'package:easynotes/core/invites.dart';
 import 'package:easynotes/core/relay_profiles.dart';
 import 'package:easynotes/core/relay_session.dart';
 import 'package:easynotes/main.dart';
+import 'package:easynotes/ui/note_list_screen.dart';
 import 'package:easynotes/ui/invites.dart' show invitePollInterval;
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -120,6 +121,36 @@ void main() {
     expect(opened, isEmpty);
   });
 
+  testWidgets('a page open over the notes is left before the device moves', (
+    tester,
+  ) async {
+    final (session, _) = await pumpApp(
+      tester,
+      existingRelay: 'https://mine.example',
+    );
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings-entry')));
+    await tester.pumpAndSettle();
+    expect(find.text('Settings'), findsOneWidget);
+
+    tester
+        .widget<NoteListScreen>(
+          find.byType(NoteListScreen, skipOffstage: false),
+        )
+        .onInviteLink!(_link);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('join-switch')));
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(session.profile.url, _relay);
+    // The settings page was opened on the library this closed.
+    expect(find.text('Settings', skipOffstage: false), findsNothing);
+    expect(find.byKey(const Key('join-confirm')), findsOneWidget);
+  });
+
   testWidgets('a first-time joiner gets the join account copy', (tester) async {
     await pumpApp(tester, link: _link, account: false);
 
@@ -179,10 +210,7 @@ void main() {
     expect(find.byKey(const Key('join-waiting')), findsOneWidget);
 
     // The owner's device answers, and the note opens.
-    (session.library as FakeNoteLibrary).fakeAnswer(
-      _secret,
-      JoinState.joined,
-    );
+    (session.library as FakeNoteLibrary).fakeAnswer(_secret, JoinState.joined);
     await tester.pump(invitePollInterval);
     await tester.pumpAndSettle();
     expect(find.text('Shared list'), findsWidgets);

@@ -17,11 +17,13 @@ import 'package:easynotes/core/browser_store.dart';
 import 'package:easynotes/core/master_key.dart';
 import 'package:easynotes/core/note_core.dart';
 import 'package:easynotes/core/note_library.dart';
+import 'package:easynotes/core/note_view.dart' show TableAxis, TableView;
 import 'package:easynotes/core/relay_profiles.dart';
 import 'package:easynotes/core/rust_note_core.dart';
 import 'package:easynotes/core/rust_note_library.dart';
 import 'package:easynotes/core/sync_status.dart';
 import 'package:easynotes/main.dart';
+import 'package:easynotes/ui/note_body.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:easynotes/src/rust/api/notes.dart'
     show Library, NoteKindView, StorageArea, StorageBatch, StorageRow;
@@ -112,9 +114,9 @@ void main() {
           await Future<void>.delayed(const Duration(seconds: 16));
           expect(library.syncStatus.state, SyncState.paused);
 
-          final resumed = library
-              .watchSync()
-              .firstWhere((status) => status.state != SyncState.paused);
+          final resumed = library.watchSync().firstWhere(
+            (status) => status.state != SyncState.paused,
+          );
           await library.setForeground(true);
           await resumed.timeout(
             const Duration(seconds: 10),
@@ -205,8 +207,21 @@ void main() {
           await core.rememberItem('Butter');
           await core.rememberItem('Butter');
           expect(await core.suggestions('but', limit: 4), ['Butter']);
+          expect(await core.suggestions(''), ['Butter']);
+
+          // A corrected line is remembered in place of the mistake.
+          await core.rememberItem('Bred');
+          await core.rememberItem('Bread', replacing: 'Bred');
+          expect(await core.suggestions('br'), ['Bread']);
+
           await core.forgetHistory();
           expect(await core.suggestions('but', limit: 4), isEmpty);
+
+          // Crossed off on the note is offered with nothing remembered.
+          final milk = core.current.items.last.id;
+          expect(await core.suggestions(''), isEmpty);
+          await core.setChecked(milk, true);
+          expect(await core.suggestions(''), ['milk']);
         },
       );
 
@@ -222,6 +237,107 @@ void main() {
         ]);
       });
 
+      test('a table comes across with its cells and its place', () async {
+        final library = await openLibraryInTempDir();
+        final id = await library.createNote(kind: NoteKind.text);
+        final core = await library.openNote(id);
+        addTearDown(core.dispose);
+        await core.editBody('', '🎉 before\nafter');
+
+        final table = await core.insertTable(9, [
+          ['milk', '2'],
+          ['', 'a|b'],
+        ]);
+
+        final view = core.current;
+        expect(view.body, '🎉 before\n\uFFFC\nafter');
+        final shown = view.tables.single;
+        expect(shown.id, table);
+        expect(shown.at, 9);
+        expect(shown.rows.toSet(), hasLength(2));
+        expect(shown.columns.toSet(), hasLength(2));
+        expect(shown.cells, [
+          ['milk', '2'],
+          ['', 'a|b'],
+        ]);
+        expect(splitBody(view.body, view.tables), [
+          (table: null, gap: '', text: '🎉 before'),
+          (table: table, gap: '\n\uFFFC\n', text: 'after'),
+        ]);
+        expect(
+          await core.bodyText(),
+          '🎉 before\n\n| milk | 2 |\n| --- | --- |\n|  | a\\|b |\n\nafter',
+        );
+        expect(library.notes.single.preview, [
+          '🎉 before',
+          'milk · 2',
+          'a|b',
+          'after',
+        ]);
+
+        // Everything the screen does to one.
+        final row = await core.insertTableLine(table, TableAxis.row, 2);
+        await core.moveTableLine(table, TableAxis.row, row, 0);
+        await core.removeTableLine(table, TableAxis.column, shown.columns[1]);
+        final rev = await core.editCell(
+          table,
+          row,
+          shown.columns[0],
+          '',
+          'item',
+        );
+        expect(rev, core.current.rev);
+        expect(core.current.tables.single.rows, [row, ...shown.rows]);
+        expect(core.current.tables.single.cells, [
+          ['item'],
+          ['milk'],
+          [''],
+        ]);
+        await expectLater(
+          core.editCell(table, row, shown.columns[1], '', 'x'),
+          throwsA(isA<UnknownTableException>()),
+        );
+        for (var columns = 1; columns < TableView.maxColumns; columns++) {
+          await core.insertTableLine(table, TableAxis.column, columns);
+        }
+        await expectLater(
+          core.insertTableLine(table, TableAxis.column, 0),
+          throwsA(
+            isA<TableRefusedException>().having(
+              (refused) => refused.message,
+              'message',
+              'A table can have up to ${TableView.maxColumns} columns.',
+            ),
+          ),
+        );
+
+        // To text and back, and gone.
+        final pasted = 'a\tb\n🎉\t2';
+        expect(await core.isTable(pasted), isTrue);
+        expect(await core.isTable('a\nb'), isFalse);
+        expect(await core.isTable('a\tb\n' * 101), isFalse);
+        expect(await core.textToTable(pasted, 0), isNull);
+        final before = core.current.body;
+        await core.editBody(before, '$before\n$pasted');
+        final second = await core.textToTable(pasted, 0);
+        expect(core.current.body, '$before\n\uFFFC\n');
+        await core.tableToText(second!);
+        expect(
+          core.current.body,
+          '$before\n| a | b |\n| --- | --- |\n| 🎉 | 2 |\n',
+        );
+        await core.removeTable(table);
+        expect(core.current.tables, isEmpty);
+        await core.insertTable(0, [
+          ['kept'],
+        ]);
+
+        // Its anchor goes with the body, and it stays.
+        await core.setKind(NoteKind.checklist);
+        expect(core.current.body, '');
+        expect(core.current.tables.single.at, isNull);
+      });
+
       test(
         'a text note keeps its body and switches to a list and back',
         () async {
@@ -235,6 +351,7 @@ void main() {
           // The same text again is not an edit, and must not fail as one.
           await core.editBody('milk\nbread', 'milk\nbread');
           expect(core.current.body, 'milk\nbread');
+          expect(await core.bodyText(), 'milk\nbread');
           expect(library.notes.single.kind, NoteKind.text);
           expect(library.notes.single.preview, ['milk', 'bread']);
 
@@ -329,43 +446,82 @@ void main() {
         ]);
       });
 
-      test('a backup file restores into a new device of the account, and '
-          'is refused by another (ADR 0041)', () async {
-        final first = await openLibraryInTempDir();
-        final words = await first.createAccount();
-        final id = await first.createNote();
-        final note = await first.openNote(id);
-        await note.setTitle('Groceries');
-        await note.addItem('milk');
-        await note.addItem('bread');
-        await note.dispose();
+      // The same backup, whichever way it travels: through a file, as on a
+      // device, and in memory, as in a browser.
+      for (final inFile in [true, false]) {
+        test('a backup ${inFile ? 'written to a file' : 'held in memory'} '
+            'restores into a new device of the account, and is refused by '
+            'another (ADR 0041)', () async {
+          final dir = await Directory.systemTemp.createTemp('easynotes-backup');
+          addTearDown(() => dir.delete(recursive: true));
+          final path = '${dir.path}/x.easynotes';
 
-        final file = await first.writeBackup();
-        expect(file.notes, 1);
-        expect(file.bytes.length, greaterThan(100));
+          final first = await openLibraryInTempDir();
+          final words = await first.createAccount();
+          final id = await first.createNote();
+          final note = await first.openNote(id);
+          await note.setTitle('Groceries');
+          await note.addItem('milk');
+          await note.addItem('bread');
+          // Several chunks long, and not a whole number of them.
+          final recording = Uint8List(3 * 1024 * 1024 + 123)
+            ..setAll(0, ascii.encode('RIFF\u0000\u0000\u0000\u0000WAVEfmt '));
+          for (var i = 16; i < recording.length; i++) {
+            recording[i] = i % 251;
+          }
+          await note.importAttachment('song.wav', recording);
+          while (note.current.attachments.isEmpty) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+          await note.dispose();
 
-        final second = await openLibraryInTempDir();
-        await second.adoptAccount(words.join(' '));
-        final restored = await second.restoreBackup(file.bytes);
-        expect(restored.notes, 1);
-        expect(second.notes.map((n) => n.id), [id]);
-        final reopened = await second.openNote(id);
-        addTearDown(reopened.dispose);
-        expect(reopened.current.title, 'Groceries');
-        expect(reopened.current.items.map((i) => i.text), ['milk', 'bread']);
+          Uint8List? bytes;
+          final BackupSummary summary;
+          if (inFile) {
+            summary = await first.writeBackupToFile(path);
+            expect(File(path).lengthSync(), greaterThan(recording.length));
+          } else {
+            final file = await first.writeBackup();
+            bytes = file.bytes;
+            summary = file.summary;
+          }
+          expect(
+            (summary.notes, summary.media, summary.missingMedia),
+            (1, 1, 0),
+          );
+          Future<BackupRestored> restore(RustNoteLibrary into) => inFile
+              ? into.restoreBackupFile(path)
+              : into.restoreBackup(bytes!);
 
-        // Again: everything is already here.
-        final again = await second.restoreBackup(file.bytes);
-        expect((again.notes, again.unchanged), (0, 1));
+          final second = await openLibraryInTempDir();
+          await second.adoptAccount(words.join(' '));
+          final restored = await restore(second);
+          expect((restored.notes, restored.media), (1, 1));
+          expect(second.notes.map((n) => n.id), [id]);
+          final reopened = await second.openNote(id);
+          addTearDown(reopened.dispose);
+          expect(reopened.current.title, 'Groceries');
+          expect(reopened.current.items.map((i) => i.text), ['milk', 'bread']);
+          expect(
+            await reopened.readAttachment(
+              reopened.current.attachments.single.id,
+            ),
+            recording,
+          );
 
-        final stranger = await openLibraryInTempDir();
-        await stranger.createAccount();
-        await expectLater(
-          stranger.restoreBackup(file.bytes),
-          throwsA(predicate((e) => '$e'.contains('another account'))),
-        );
-        expect(stranger.notes, isEmpty);
-      });
+          // Again: everything is already here.
+          final again = await restore(second);
+          expect((again.notes, again.unchanged), (0, 1));
+
+          final stranger = await openLibraryInTempDir();
+          await stranger.createAccount();
+          await expectLater(
+            restore(stranger),
+            throwsA(predicate((e) => '$e'.contains('another account'))),
+          );
+          expect(stranger.notes, isEmpty);
+        });
+      }
 
       test('several notes live side by side, newest first', () async {
         final library = await openLibraryInTempDir();

@@ -19,6 +19,7 @@ class ServerSwitcherScreen extends StatefulWidget {
     required this.profiles,
     required this.onSwitchRelay,
     required this.onVerifyRelay,
+    this.onOpenLocal,
     this.onMoveLocalToRelay,
     this.hasLocalNotes = false,
     bool? servedOverHttps,
@@ -32,6 +33,11 @@ class ServerSwitcherScreen extends StatefulWidget {
   /// Switch to the relay at a canonical URL, or to notes on this device for
   /// null, keeping [access] as that relay's access key when given.
   final Future<void> Function(String?, {String? access}) onSwitchRelay;
+
+  /// Open one particular collection that stays on this device. A device can
+  /// have two, both with notes, and [onSwitchRelay] with null means whichever
+  /// comes first. Without this, that is the one that opens.
+  final Future<void> Function(RelayProfile)? onOpenLocal;
 
   /// Prove an address and key to the relay without committing anything.
   final Future<void> Function(String url, {String? access}) onVerifyRelay;
@@ -63,6 +69,32 @@ class ServerSwitcherScreen extends StatefulWidget {
 class _ServerSwitcherScreenState extends State<ServerSwitcherScreen> {
   bool _switching = false;
 
+  /// Whether this screen is still the one to leave. The app leaves every
+  /// screen over the note list once the library under them was replaced, and
+  /// a pop from here after that would take the note list away.
+  bool get _onTop => ModalRoute.of(context)?.isCurrent ?? true;
+
+  /// What [profile] is called here. A second collection on this device is
+  /// numbered, so that the two can be told apart.
+  String _labelOf(RelayProfile profile) {
+    if (profile.url != null) return profile.label;
+    final place = widget.profiles
+        .where((p) => p.url == null)
+        .toList()
+        .indexWhere((p) => p.id == profile.id);
+    return place > 0 ? '${profile.label} (${place + 1})' : profile.label;
+  }
+
+  Key _keyOf(RelayProfile profile) {
+    if (profile.url case final url?) return Key('saved-server-$url');
+    final first = widget.profiles.firstWhere((p) => p.url == null);
+    return Key(
+      profile.id == first.id
+          ? 'saved-server-local'
+          : 'saved-server-local-${profile.id}',
+    );
+  }
+
   /// Open a collection this device already knows, after saying what that does
   /// to the notes on screen. No handshake: this profile has been connected
   /// before, and its key is already kept.
@@ -77,7 +109,7 @@ class _ServerSwitcherScreenState extends State<ServerSwitcherScreen> {
           'notes stay here, and you can switch back to see them again. '
           'Pending edits resume syncing when you select this server again. '
           'Its saved notes will open. '
-          'Switch to ${target.label}?',
+          'Switch to ${_labelOf(target)}?',
         ),
         actions: [
           TextButton(
@@ -94,9 +126,14 @@ class _ServerSwitcherScreenState extends State<ServerSwitcherScreen> {
     if (confirmed != true || !mounted) return;
     setState(() => _switching = true);
     try {
-      await widget.onSwitchRelay(target.url);
+      final openLocal = widget.onOpenLocal;
+      if (target.url == null && openLocal != null) {
+        await openLocal(target);
+      } else {
+        await widget.onSwitchRelay(target.url);
+      }
     } on Object catch (error) {
-      if (!mounted) return;
+      if (!mounted || !_onTop) return;
       setState(() => _switching = false);
       final message = error is StateError
           ? error.message.toString()
@@ -106,7 +143,7 @@ class _ServerSwitcherScreenState extends State<ServerSwitcherScreen> {
       );
       return;
     }
-    if (mounted) Navigator.of(context).pop(true);
+    if (mounted && _onTop) Navigator.of(context).pop(true);
   }
 
   /// A server this device has not used yet: checked before anything is kept.
@@ -154,14 +191,14 @@ class _ServerSwitcherScreenState extends State<ServerSwitcherScreen> {
           const SizedBox(height: 16),
           for (final profile in profiles)
             ListTile(
-              key: Key('saved-server-${profile.url ?? 'local'}'),
+              key: _keyOf(profile),
               contentPadding: EdgeInsets.zero,
               leading: Icon(
                 profile.id == widget.profile.id
                     ? Icons.radio_button_checked
                     : Icons.radio_button_unchecked,
               ),
-              title: Text(profile.label),
+              title: Text(_labelOf(profile)),
               subtitle: profile.id == widget.profile.id
                   ? const Text('Selected')
                   : widget.refuses(profile.url)

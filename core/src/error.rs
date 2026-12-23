@@ -50,6 +50,14 @@ pub enum CoreError {
     /// format this release takes, too many on one note.
     #[error("{0}")]
     Attachment(String),
+    /// A table, row or column that is not in the note any more: somebody else
+    /// deleted it while this screen was still showing it.
+    #[error("unknown table, row or column {0}")]
+    UnknownTable(String),
+    /// A table refused, in words a person can be shown: too large, or in a note
+    /// that does not take one ([ADR 0042](../../docs/decisions.md#adr-0042)).
+    #[error("{0}")]
+    Table(&'static str),
     /// The relay no longer speaks the protocol this build does (ADR 0029).
     /// Nothing local is affected: the app keeps working and stops syncing
     /// until it is updated.

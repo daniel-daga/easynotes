@@ -11,6 +11,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'attachment_files.dart' show PickedFile;
 import 'note_library.dart';
 import 'relay_profiles.dart';
 import 'sync_status.dart';
@@ -87,6 +88,48 @@ class RelayMoveSteps {
     bool Function()? stop,
   })
   fetchAttachments;
+}
+
+/// Remove the local collections this device has too many of, as far as that
+/// loses nothing.
+///
+/// There is meant to be one. Deleting a server's account used to leave a
+/// second, because the server's collection became a local one beside the one
+/// already there, and only the first of them could be opened again. An empty
+/// one is dropped from the list; one with notes or an account in it never is,
+/// so a device where both have some keeps both. One that cannot be opened
+/// counts as having some.
+///
+/// Opens each of them to look, so none may be open already.
+Future<void> dropEmptyLocals(RelayProfiles profiles, LibraryOpener open) async {
+  final locals = profiles.profiles.where((p) => p.url == null).toList();
+  if (locals.length < 2) return;
+  final empty = <RelayProfile>[];
+  for (final local in locals) {
+    try {
+      final library = await open(local, connect: false, allowEphemeral: false);
+      try {
+        if (library.notes.isEmpty && !library.hasAccount) empty.add(local);
+      } finally {
+        await library.dispose();
+      }
+    } on Object catch (error) {
+      debugPrint('could not look into a local collection: $error');
+    }
+  }
+  if (empty.length == locals.length) {
+    final selected = profiles.selected.id;
+    final keep = locals.where((p) => p.id == selected).firstOrNull;
+    empty.remove(keep ?? locals.first);
+  }
+  for (final local in empty) {
+    try {
+      await profiles.remove(local);
+    } on Object catch (error) {
+      // Still listed, and looked at again on the next launch.
+      debugPrint('could not forget an empty local collection: $error');
+    }
+  }
 }
 
 class RelaySession extends ChangeNotifier {
@@ -331,12 +374,14 @@ class RelaySession extends ChangeNotifier {
   /// End this profile's server relationship after its account was deleted:
   /// the same collection stays, as the local one, and the address is
   /// forgotten (ADR 0031). A profile with a URL and no account must not be
-  /// left behind.
+  /// left behind. A device keeps one local collection where it can: if it had
+  /// one already, whichever of the two is empty goes ([dropEmptyLocals]), and
+  /// the one that is left opens.
   Future<void> reopenAsLocal() async {
     if (_profile.url != null) {
       _profile = await profiles.clearRelay(_profile);
     }
-    await reopen();
+    await _reopen(tidy: true);
   }
 
   /// Move this device's local collection to an unused relay. No data or key
@@ -591,7 +636,7 @@ class RelaySession extends ChangeNotifier {
   /// connect again so that what it brought goes to the server (ADR 0041 §3).
   /// The library stops syncing for the restore; it is connected again whether
   /// the restore worked or not, and a failure is thrown after that.
-  Future<BackupRestored> restoreBackup(Uint8List bytes) async {
+  Future<BackupRestored> restoreBackup(PickedFile file) async {
     if (!_library.hasAccount) {
       throw StateError(
         'A backup is restored into its account. Set up sync with your '
@@ -599,7 +644,11 @@ class RelaySession extends ChangeNotifier {
       );
     }
     try {
-      return await _library.restoreBackup(bytes);
+      return await switch (file) {
+        PickedFile(:final path?) => _library.restoreBackupFile(path),
+        PickedFile(:final bytes?) => _library.restoreBackup(bytes),
+        _ => throw StateError('The backup file could not be read.'),
+      };
     } finally {
       try {
         await connectCurrent();
@@ -722,10 +771,16 @@ class RelaySession extends ChangeNotifier {
 
   /// Close this profile's library and open it again, as after deleting the
   /// account: the storage is empty, and opening it makes a new device.
-  Future<void> reopen() async {
+  Future<void> reopen() => _reopen();
+
+  Future<void> _reopen({bool tidy = false}) async {
     final old = _library;
     await onRelease?.call(old);
     await old.dispose();
+    if (tidy) {
+      await dropEmptyLocals(profiles, _open);
+      _profile = profiles.selected;
+    }
     final next = await _open(_profile);
     _library = next;
     _generation++;
@@ -747,6 +802,9 @@ class RelaySession extends ChangeNotifier {
     final restored = await _open(previous);
     _library = restored;
     _profile = previous;
+    // The same profile, but not the same library: a list that was not taken
+    // away in between would go on listening to the closed one.
+    _generation++;
     onInstall?.call(restored);
   }
 }

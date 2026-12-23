@@ -19,10 +19,11 @@
 
 use crate::attachment::{AttachmentView, Media};
 use crate::error::Result;
-use crate::ids::{AttachmentId, ItemId};
+use crate::ids::{AttachmentId, ItemId, LineId, TableId};
 use serde::{Deserialize, Serialize};
 
 pub mod account;
+pub mod table;
 
 #[cfg(feature = "automerge-backend")]
 pub mod automerge_account;
@@ -36,6 +37,8 @@ pub mod yrs_doc;
 pub use account::{
     AccountDoc, AccountEdit, AccountView, Colour, Layout, Placement, Reminder, RepeatRule,
 };
+
+pub use table::{Axis, NewTable, TableLine, TableView};
 
 #[cfg(feature = "automerge-backend")]
 pub use automerge_account::AutomergeAccount;
@@ -140,6 +143,12 @@ pub struct NoteView {
     /// Items the document holds and this view does not draw: dropped as blank
     /// and still blank. Sorted. An edit to one is accepted, and brings it back.
     pub dropped_items: Vec<ItemId>,
+    /// The tables, in the order they are drawn: where their anchors stand in
+    /// `body`, then any without one. `body` still holds the anchors, since an
+    /// edit to it is worked out against exactly what the document says. A note
+    /// of either kind can have them: switching to a checklist keeps them, under
+    /// the items ([ADR 0042](../../../docs/decisions.md#adr-0042)).
+    pub tables: Vec<TableView>,
 }
 
 impl NoteView {
@@ -157,6 +166,10 @@ impl NoteView {
     /// setting, per the design, so it belongs to the UI and not to the data.
     pub fn checked_count(&self) -> usize {
         self.items.iter().filter(|i| i.checked).count()
+    }
+
+    pub fn table(&self, id: TableId) -> Option<&TableView> {
+        self.tables.iter().find(|t| t.id == id)
     }
 
     pub fn attachment(&self, id: AttachmentId) -> Option<&AttachmentView> {
@@ -262,6 +275,43 @@ pub enum Edit {
     RemoveAttachment {
         id: AttachmentId,
     },
+    /// Put a table into the body, its cells with it, in one transaction: a peer
+    /// never sees the anchor without the table.
+    AddTable(Box<NewTable>),
+    /// Remove a table for everyone, and its anchor and text with it.
+    RemoveTable {
+        id: TableId,
+        /// What stands in the body from now on where the table stood, or at its
+        /// end if the table had no place in it. The table then leaves its line
+        /// to the text instead of taking it along.
+        text: Option<String>,
+    },
+    AddTableLine {
+        table: TableId,
+        axis: Axis,
+        id: LineId,
+        order: String,
+    },
+    MoveTableLine {
+        table: TableId,
+        axis: Axis,
+        id: LineId,
+        order: String,
+    },
+    /// Remove a row or column and the text in it. It wins over somebody typing
+    /// there at the same moment, as [`Edit::RemoveItem`] does.
+    RemoveTableLine {
+        table: TableId,
+        axis: Axis,
+        id: LineId,
+    },
+    /// Replace a cell's text, by splice like [`Edit::SetBody`].
+    SetCell {
+        table: TableId,
+        row: LineId,
+        column: LineId,
+        text: String,
+    },
     /// A person's current name, signed by their own member key
     /// ([ADR 0032](../../../docs/decisions.md#adr-0032)).
     ///
@@ -305,7 +355,7 @@ pub struct NewItem {
 /// It is not a minimal diff in general — two separate changes become one splice
 /// spanning both — but the UI sends one body per keystroke, and a keystroke is
 /// one change, so in practice it is exactly the edit that was made.
-#[cfg(feature = "yrs-backend")]
+#[cfg(any(feature = "automerge-backend", feature = "yrs-backend"))]
 pub(crate) fn splice<'a>(old: &str, new: &'a str) -> Option<(usize, usize, &'a str)> {
     if old == new {
         return None;

@@ -83,16 +83,7 @@ int _runesBetween(String text, int start, int end) {
 void adoptText(TextEditingController controller, String text) {
   final old = controller.text;
   if (text == old) return;
-  final at = commonPrefix(old, text);
-  final tail = commonSuffix(old, text, at);
-  final oldEnd = old.length - tail;
-  final newEnd = text.length - tail;
-  int carry(int offset) {
-    if (offset <= at) return offset;
-    if (offset >= oldEnd) return offset - oldEnd + newEnd;
-    return newEnd;
-  }
-
+  final carry = carryAcross(old, text);
   final selection = controller.selection;
   controller.value = TextEditingValue(
     text: text,
@@ -103,6 +94,20 @@ void adoptText(TextEditingController controller, String text) {
           )
         : TextSelection.collapsed(offset: text.length),
   );
+}
+
+/// Where an offset in [old] is in [text]: before the change where it was, after
+/// it moved along, and inside it at its end.
+int Function(int offset) carryAcross(String old, String text) {
+  final at = commonPrefix(old, text);
+  final tail = commonSuffix(old, text, at);
+  final oldEnd = old.length - tail;
+  final newEnd = text.length - tail;
+  return (offset) {
+    if (offset <= at) return offset;
+    if (offset >= oldEnd) return offset - oldEnd + newEnd;
+    return newEnd;
+  };
 }
 
 /// How much of a shared start [a] and [b] have, in UTF-16 code units.

@@ -32,12 +32,15 @@ tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-t
 # API itself, only the rules; see `crate::api::notes` for where the two meet.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 easynotes-core = { path = "../../core", default-features = false, features = ["automerge-backend", "yrs-backend", "web-store", "sync-web"] }
-# The engine needs somewhere to run, and in a tab that is the page's own event
+# The engine needs somewhere to run, and in a tab that is a Web Worker's event
 # loop rather than a runtime we start.
 wasm-bindgen-futures = "0.4.78"
 # The page's clock, for how long an invite has left. `SystemTime` panics in a
 # browser. Already in the tree under the bridge.
 js-sys = "0.3.105"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tempfile = "3"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

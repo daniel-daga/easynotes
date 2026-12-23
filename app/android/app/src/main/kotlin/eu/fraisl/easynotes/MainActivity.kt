@@ -4,11 +4,15 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.io.IOException
+import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
     private val methodChannel = "eu.fraisl.easynotes/deep_links"
@@ -17,6 +21,7 @@ class MainActivity : FlutterActivity() {
     private var linkSink: EventChannel.EventSink? = null
     private var pendingText: Map<String, String?>? = null
     private var textSink: EventChannel.EventSink? = null
+    private var pendingSave: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         pendingLink = intent?.dataString
@@ -77,6 +82,32 @@ class MainActivity : FlutterActivity() {
                 pendingText = null
             } else {
                 result.notImplemented()
+            }
+        }
+        // A file the app writes as it is made, straight into the document the
+        // person chose, instead of handing its bytes across this channel.
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "eu.fraisl.easynotes/save_file",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "create" -> createDocument(
+                    call.argument<String>("name"),
+                    call.argument<String>("mime"),
+                    result,
+                )
+                "delete" -> {
+                    val uri = call.argument<String>("uri")
+                    if (uri == null) {
+                        result.error("invalid_argument", "Missing document", null)
+                    } else {
+                        offMainThread(result) {
+                            DocumentsContract.deleteDocument(contentResolver, Uri.parse(uri))
+                            null
+                        }
+                    }
+                }
+                else -> result.notImplemented()
             }
         }
         // Screenshots and the Recents thumbnail of a screen showing the
@@ -183,7 +214,85 @@ class MainActivity : FlutterActivity() {
             packageManager.getInstallerPackageName(packageName)
         }
 
+    private fun createDocument(name: String?, mime: String?, result: MethodChannel.Result) {
+        if (name == null || mime == null) {
+            result.error("invalid_argument", "Missing name or type", null)
+            return
+        }
+        if (pendingSave != null) {
+            result.error("already_active", "A save dialog is already open", null)
+            return
+        }
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mime
+            putExtra(Intent.EXTRA_TITLE, name)
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, CREATE_DOCUMENT)
+            pendingSave = result
+        } catch (e: ActivityNotFoundException) {
+            result.error("no_picker", "This device has no app to save files with", null)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != CREATE_DOCUMENT) {
+            @Suppress("DEPRECATION")
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        // Null when the process was killed behind the dialog: whoever asked is
+        // gone, and the document stays empty.
+        val result = pendingSave ?: return
+        pendingSave = null
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) {
+            result.success(null)
+            return
+        }
+        // Detached, so that the core owns it and closes it.
+        offMainThread(result) {
+            val opened = try {
+                openForWriting(uri)
+            } catch (e: Exception) {
+                // The dialog made it, and nothing will be written to it.
+                runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
+                throw e
+            }
+            mapOf("fd" to opened.detachFd(), "uri" to uri.toString())
+        }
+    }
+
+    /// Emptied as it is opened, where the app that keeps the document can do
+    /// that; the core empties it too where it can.
+    private fun openForWriting(uri: Uri): ParcelFileDescriptor {
+        val opened = try {
+            contentResolver.openFileDescriptor(uri, "wt")
+        } catch (e: Exception) {
+            contentResolver.openFileDescriptor(uri, "w")
+        }
+        return opened ?: throw IOException("The chosen file could not be opened")
+    }
+
+    /// Run [work] on a thread of its own, since the app that keeps a document
+    /// may go to the network for it, and answer [result] on this one.
+    private fun offMainThread(result: MethodChannel.Result, work: () -> Any?) {
+        thread {
+            val answer = runCatching(work)
+            runOnUiThread {
+                answer.fold(
+                    { result.success(it) },
+                    { result.error("save_failed", it.message, null) },
+                )
+            }
+        }
+    }
+
     private companion object {
+        const val CREATE_DOCUMENT = 0x4541
         const val PLAY_STORE = "com.android.vending"
     }
 

@@ -19,8 +19,9 @@ use crate::relay::{on_network, Connection, Device};
 use crate::storage::{Pending, Queue};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use easynotes_core::account_transfer::{OpenedTransfer, TransferKeyPair};
-use easynotes_core::crdt::{Colour, DefaultNoteDoc, Layout, RepeatRule};
-use easynotes_core::ids::{InviteId, ItemId, LabelId, NoteId, ReminderId};
+use easynotes_core::crdt::table::{MAX_COLUMNS, MAX_ROWS};
+use easynotes_core::crdt::{Axis, Colour, DefaultNoteDoc, Layout, RepeatRule};
+use easynotes_core::ids::{InviteId, ItemId, LabelId, LineId, NoteId, ReminderId, TableId};
 use easynotes_core::invite::InviteSecret;
 use easynotes_core::note::{NoteCore, NoteKind, OutgoingInvite, PendingJoin};
 use easynotes_core::store::{Keyring, MemoryKeyring, MemoryStore, OpStore};
@@ -39,7 +40,8 @@ use easynotes_core::attachment::storage::{
     ImportHints, IncomingMedia, MediaStorage, Staged, ThumbnailInput,
 };
 use easynotes_core::attachment::{AttachmentKind, AttachmentState, Media, MediaRef, Variant};
-use easynotes_core::ids::{AttachmentId, MediaObjectId};
+use easynotes_core::backup::Record;
+use easynotes_core::ids::AttachmentId;
 use easynotes_core::relay_access::RelayToken;
 use easynotes_core::sync::transfers::{
     Direction, Reach, TransferPeer, TransferQueue, TransferRunner, TransferState,
@@ -73,6 +75,37 @@ pub struct ItemView {
     pub heading: bool,
 }
 
+/// A table in a note. See `easynotes_core::crdt::table::TableView`.
+pub struct TableView {
+    pub id: String,
+    /// Where its placeholder is in [`NoteView::body`], in characters and not in
+    /// Dart's UTF-16 units, or `None` for a table drawn at the end of the note.
+    pub at: Option<u32>,
+    /// The IDs of its rows and of its columns, in display order.
+    pub rows: Vec<String>,
+    pub columns: Vec<String>,
+    /// Every cell, a row after the other, in the order of `rows` and `columns`.
+    /// One list and not a list of rows, because the bridge does not compile a
+    /// `Vec<Vec<String>>` for the web.
+    pub cells: Vec<String>,
+}
+
+/// Which way a line of a table runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableAxisView {
+    Row,
+    Column,
+}
+
+impl From<TableAxisView> for Axis {
+    fn from(axis: TableAxisView) -> Self {
+        match axis {
+            TableAxisView::Row => Axis::Row,
+            TableAxisView::Column => Axis::Column,
+        }
+    }
+}
+
 /// One note, as Dart sees it. Items arrive already in display order.
 ///
 /// `body` and `items` both arrive whatever `kind` says, because a merge can
@@ -97,6 +130,8 @@ pub struct NoteView {
     pub colour: Option<NoteColour>,
     pub colour_set: bool,
     pub items: Vec<ItemView>,
+    /// In display order: the ones that stand in the body, and then the rest.
+    pub tables: Vec<TableView>,
     /// Live attachments, in display order. An import of this device's that is
     /// still waiting to be published is not here: see
     /// [`Note::pending_attachments`].
@@ -284,6 +319,17 @@ impl From<easynotes_core::note::NoteViewAt> for NoteView {
                     checked: i.checked,
                     order: i.order,
                     heading: i.heading,
+                })
+                .collect(),
+            tables: v
+                .tables
+                .into_iter()
+                .map(|t| TableView {
+                    id: t.id.encode(),
+                    at: t.at.map(|at| at as u32),
+                    rows: t.rows.iter().map(|line| line.id.encode()).collect(),
+                    columns: t.columns.iter().map(|line| line.id.encode()).collect(),
+                    cells: t.cells.into_iter().flatten().collect(),
                 })
                 .collect(),
             attachments: v
@@ -616,11 +662,17 @@ pub enum SyncState {
     Synced,
 }
 
-/// A backup file, ready to be saved, and what is in it
+/// A backup file held in memory, ready to be saved, and what is in it
 /// ([`Library::write_backup`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BackupFile {
     pub bytes: Vec<u8>,
+    pub summary: BackupSummary,
+}
+
+/// What went into a backup file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackupSummary {
     /// Notes in it, the account document not counted.
     pub notes: u32,
     /// Attachment variants in it.
@@ -1077,6 +1129,8 @@ fn core_text(error: CoreError) -> String {
     match &error {
         CoreError::TransferGone => coded("transfer_gone", &error),
         CoreError::UnknownItem(_) => coded("unknown_item", &error),
+        CoreError::UnknownTable(_) => coded("unknown_table", &error),
+        CoreError::Table(_) => coded("table_refused", &error),
         _ => error.to_string(),
     }
 }
@@ -1295,6 +1349,103 @@ pub(crate) struct Shared {
 impl Shared {
     fn locked(&self) -> Result<Open<'_>, String> {
         self.core.locked()
+    }
+
+    /// Write a backup file to `out`: the notes with the core locked, then the
+    /// attachments a chunk at a time without it, so that a long copy to a slow
+    /// place does not hold up a screen.
+    async fn write_backup_to<W: std::io::Write>(
+        &self,
+        out: W,
+    ) -> Result<(W, BackupSummary), String> {
+        let text = |e: CoreError| e.to_string();
+        let (mut file, mut report, variants) = {
+            let mut core = self.locked()?;
+            let mut file = core.backup_writer(out).map_err(text)?;
+            let (report, variants) = core.write_backup_notes(&mut file).map_err(text)?;
+            (file, report, variants)
+        };
+        if !variants.is_empty() {
+            let store = self.media_store().await?;
+            for (note, media) in variants {
+                if !store.has(note, &media).await {
+                    report.missing_media += 1;
+                    continue;
+                }
+                file.write(&Record::Media {
+                    note,
+                    media: media.clone(),
+                })
+                .map_err(text)?;
+                for index in 0..media.chunks() {
+                    let chunk = store
+                        .read_sealed_chunk(note, &media, index)
+                        .await
+                        .map_err(text)?;
+                    file.media_bytes(&chunk).map_err(text)?;
+                }
+                report.media += 1;
+            }
+        }
+        let (out, _) = file.finish().map_err(text)?;
+        Ok((
+            out,
+            BackupSummary {
+                notes: report.notes,
+                media: report.media,
+                missing_media: report.missing_media,
+            },
+        ))
+    }
+
+    /// Restore a backup file, reading it once to check it, once for the notes
+    /// and once for the attachments. Only the notes need the core locked. Call
+    /// it with sync stopped.
+    async fn restore_backup_from<R: std::io::Read + std::io::Seek>(
+        &self,
+        mut input: R,
+    ) -> Result<BackupRestored, String> {
+        let text = |e: CoreError| e.to_string();
+        {
+            let mut check = self.locked()?.backup_reader(&mut input).map_err(text)?;
+            while check.read_record().map_err(text)?.is_some() {}
+        }
+        input.rewind().map_err(|e| e.to_string())?;
+        let (report, wanted) = {
+            let mut core = self.locked()?;
+            let mut file = core.backup_reader(&mut input).map_err(text)?;
+            core.apply_backup(&mut file).map_err(text)?
+        };
+        if !wanted.is_empty() {
+            input.rewind().map_err(|e| e.to_string())?;
+            let store = self.media_store().await?;
+            let mut file = self.locked()?.backup_reader(&mut input).map_err(text)?;
+            while let Some(record) = file.read_record().map_err(text)? {
+                let Record::Media { note, media } = record else {
+                    continue;
+                };
+                if !wanted.contains(&(note, media.object)) || store.has(note, &media).await {
+                    continue;
+                }
+                let full =
+                    media.chunk_size as usize + easynotes_core::attachment::seal::CHUNK_OVERHEAD;
+                let mut incoming = store.incoming(note, &media).await.map_err(text)?;
+                loop {
+                    let chunk = file.read_media(full).map_err(text)?;
+                    if chunk.is_empty() {
+                        break;
+                    }
+                    incoming.write(&chunk).await.map_err(text)?;
+                }
+                incoming.finish().await.map_err(text)?;
+            }
+        }
+        Ok(BackupRestored {
+            notes: report.notes,
+            unchanged: report.unchanged,
+            deleted: report.deleted,
+            media: report.media,
+        })
     }
 
     /// Start syncing one note, replacing whatever connection it had.
@@ -1754,8 +1905,8 @@ fn on_disk(_root: &std::path::Path, _master: Vec<u8>) -> Result<Backing, String>
 //
 // **Dart and not Rust**, for the reason `master_key_beside_the_database` gives
 // about the keychain: the platform is Dart's. There is a sharper reason here
-// too. On the web, flutter_rust_bridge runs a `#[frb(sync)]` or `async` method
-// on the page's own thread and every other method on a Web Worker, and an
+// too. On the web, a `#[frb(sync)]` method runs on the page's own thread and
+// every other method on a Web Worker (`executor.rs`), and an
 // `IDBDatabase` belongs to the thread that opened it. A handle held in Rust
 // would therefore be reachable from some of the methods that write to it and
 // not from the others. A queue of plain bytes has no such problem, and Dart
@@ -1846,6 +1997,14 @@ fn attachment_id(s: &str) -> Result<AttachmentId, String> {
 
 fn item_id(s: &str) -> Result<ItemId, String> {
     ItemId::decode(s).map_err(|e| e.to_string())
+}
+
+fn table_id(s: &str) -> Result<TableId, String> {
+    TableId::decode(s).map_err(|e| e.to_string())
+}
+
+fn line_id(s: &str) -> Result<LineId, String> {
+    LineId::decode(s).map_err(|e| e.to_string())
 }
 
 fn note_id(s: &str) -> Result<NoteId, String> {
@@ -4419,61 +4578,95 @@ impl Library {
     /// ([ADR 0041](../../../../docs/decisions.md#adr-0041)): sealed under the
     /// account root, so only the twelve words open it. Built in memory, with
     /// the attachment variants this device holds; nothing is sent anywhere.
+    ///
+    /// For a browser, which has nowhere else to put it. A device writes to
+    /// where the file goes: [`Library::write_backup_file`],
+    /// [`Library::write_backup_descriptor`].
     pub async fn write_backup(&self) -> Result<BackupFile, String> {
+        self.ready_for_backup()?;
+        let (bytes, summary) = self.shared.write_backup_to(Vec::new()).await?;
+        Ok(BackupFile { bytes, summary })
+    }
+
+    /// [`Library::write_backup`] straight into the file at `path`, replacing
+    /// what is there, without ever holding more than a piece of an attachment.
+    /// A file that could not be finished is removed: it would not restore.
+    pub async fn write_backup_file(&self, path: String) -> Result<BackupSummary, String> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = path;
+            Err("a browser has no path to write a backup to".to_string())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.ready_for_backup()?;
+            let file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
+            let written = self.write_backup_out(file).await;
+            if written.is_err() {
+                let _ = std::fs::remove_file(&path);
+            }
+            written
+        }
+    }
+
+    /// [`Library::write_backup_file`] into a file that is already open, by its
+    /// descriptor: what Android's save dialog gives in place of a path. Takes
+    /// the descriptor over and closes it, whatever happens. Removing a file
+    /// that could not be finished is up to whoever made it.
+    pub async fn write_backup_descriptor(&self, fd: i32) -> Result<BackupSummary, String> {
+        #[cfg(not(unix))]
+        {
+            let _ = fd;
+            Err("this platform has no file descriptors".to_string())
+        }
+        #[cfg(unix)]
+        {
+            use std::os::fd::FromRawFd;
+            if fd < 0 {
+                return Err("not an open file".to_string());
+            }
+            // SAFETY: the caller detached the descriptor from whatever opened
+            // it, so this is its only owner.
+            let file = unsafe { std::fs::File::from_raw_fd(fd) };
+            self.ready_for_backup()?;
+            // Not every provider empties a file it opens for writing, and
+            // anything left after the end of a backup makes it a damaged one.
+            // One that is not a plain file refuses this and has nothing to
+            // empty.
+            let _ = file.set_len(0);
+            self.write_backup_out(file).await
+        }
+    }
+
+    /// What has to hold before a backup is written.
+    fn ready_for_backup(&self) -> Result<(), String> {
         if !self.has_account()? {
             return Err("Only notes with an account can be backed up. Set up sync first.".into());
         }
         // Held typing goes into the log, where the backup finds it.
-        self.send_held_edits()?;
-        // The core is synchronous and the store need not be, so what the
-        // backup will ask for is read first.
-        let wanted: Vec<(NoteId, MediaRef)> = {
-            let mut core = self.shared.locked()?;
-            let mut wanted = Vec::new();
-            for id in core.syncable().map_err(|e| e.to_string())? {
-                let Ok(view) = core.open_note(id) else {
-                    continue;
-                };
-                for attachment in view.attachments {
-                    wanted.push((id, attachment.media.original.clone()));
-                    if let Some(thumbnail) = attachment.media.thumbnail {
-                        wanted.push((id, thumbnail.media));
-                    }
-                }
-            }
-            wanted
-        };
-        let mut held: HashMap<(NoteId, MediaObjectId), Vec<u8>> = HashMap::new();
-        if !wanted.is_empty() {
-            let store = self.shared.media_store().await?;
-            for (note, media) in wanted {
-                if !store.has(note, &media).await {
-                    continue;
-                }
-                let mut sealed = Vec::with_capacity(media.sealed_len() as usize);
-                for index in 0..media.chunks() {
-                    let chunk = store
-                        .read_sealed_chunk(note, &media, index)
-                        .await
-                        .map_err(|e| e.to_string())?;
-                    sealed.extend_from_slice(&chunk);
-                }
-                held.insert((note, media.object), sealed);
-            }
-        }
-        let (bytes, report) = self
+        self.send_held_edits()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn write_backup_out(&self, file: std::fs::File) -> Result<BackupSummary, String> {
+        let (out, summary) = self
             .shared
-            .locked()?
-            .write_backup(Vec::new(), &mut |note, media| {
-                Ok(held.remove(&(note, media.object)))
-            })
-            .map_err(|e| e.to_string())?;
-        Ok(BackupFile {
-            bytes,
-            notes: report.notes,
-            media: report.media,
-            missing_media: report.missing_media,
-        })
+            .write_backup_to(std::io::BufWriter::new(file))
+            .await?;
+        let file = out.into_inner().map_err(|e| e.to_string())?;
+        match file.sync_all() {
+            Ok(()) => Ok(summary),
+            // A pipe to a cloud provider has no disk to wait for.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::InvalidInput | std::io::ErrorKind::Unsupported
+                ) =>
+            {
+                Ok(summary)
+            }
+            Err(e) => Err(e.to_string()),
+        }
     }
 
     /// Restore a backup file into this collection
@@ -4483,7 +4676,35 @@ impl Library {
     ///
     /// Sync stops first and stays stopped: the caller connects again, and the
     /// next connection publishes what the file brought.
+    ///
+    /// For a browser, which has the file only in memory. A device reads it
+    /// from where it is: [`Library::restore_backup_file`].
     pub async fn restore_backup(&self, bytes: Vec<u8>) -> Result<BackupRestored, String> {
+        self.ready_for_restore().await?;
+        self.shared
+            .restore_backup_from(std::io::Cursor::new(bytes))
+            .await
+    }
+
+    /// [`Library::restore_backup`] from the file at `path`, read as it goes.
+    pub async fn restore_backup_file(&self, path: String) -> Result<BackupRestored, String> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = path;
+            Err("a browser restores a backup from its bytes, not a path".to_string())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
+            self.ready_for_restore().await?;
+            self.shared
+                .restore_backup_from(std::io::BufReader::new(file))
+                .await
+        }
+    }
+
+    /// Flush what is held and stop syncing, for a restore.
+    async fn ready_for_restore(&self) -> Result<(), String> {
         if !self.has_account()? {
             return Err(
                 "A backup is restored into its account. Set up sync with your twelve words first."
@@ -4508,41 +4729,7 @@ impl Library {
                 "Sync did not stop within 30 seconds. Nothing was restored; try again.".to_string()
             })?;
         }
-        let mut media: Vec<(NoteId, MediaRef, Vec<u8>)> = Vec::new();
-        let report = self
-            .shared
-            .locked()?
-            .restore_backup(std::io::Cursor::new(bytes), &mut |note, variant, sealed| {
-                easynotes_core::attachment::seal::verify_sealed(variant, sealed)?;
-                media.push((note, variant.clone(), sealed.to_vec()));
-                Ok(())
-            })
-            .map_err(|e| e.to_string())?;
-        if !media.is_empty() {
-            let store = self.shared.media_store().await?;
-            let full = |m: &MediaRef| {
-                m.chunk_size as usize + easynotes_core::attachment::seal::CHUNK_OVERHEAD
-            };
-            for (note, variant, sealed) in media {
-                if store.has(note, &variant).await {
-                    continue;
-                }
-                let mut incoming = store
-                    .incoming(note, &variant)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                for chunk in sealed.chunks(full(&variant)) {
-                    incoming.write(chunk).await.map_err(|e| e.to_string())?;
-                }
-                incoming.finish().await.map_err(|e| e.to_string())?;
-            }
-        }
-        Ok(BackupRestored {
-            notes: report.notes,
-            unchanged: report.unchanged,
-            deleted: report.deleted,
-            media: report.media,
-        })
+        Ok(())
     }
 
     /// The account this library belongs to, by its account document's ID, or
@@ -4992,6 +5179,15 @@ impl Note {
         Ok(())
     }
 
+    /// The note's body as text for somewhere else, with its tables written out
+    /// as Markdown, whatever kind of note it is. See `NoteCore::body_text`.
+    pub fn body_text(&self) -> Result<String, String> {
+        self.shared
+            .locked()?
+            .body_text(self.id)
+            .map_err(|e| e.to_string())
+    }
+
     /// Say that this person changed the body from `from` to `to`. The core
     /// replays that change onto the body as it now stands, so a peer's edit
     /// that arrived after the screen last drew is kept rather than typed over.
@@ -5054,6 +5250,144 @@ impl Note {
         Ok(())
     }
 
+    /// Put a table into the body, on a line of its own at the character `at`,
+    /// of `cells` in rows of `columns` each. The new table's ID.
+    pub fn insert_table(
+        &self,
+        at: u32,
+        columns: u32,
+        cells: Vec<String>,
+    ) -> Result<String, String> {
+        let cells = cells
+            .chunks(columns.max(1) as usize)
+            .map(<[String]>::to_vec)
+            .collect();
+        let (id, envelope) = {
+            let mut core = self.shared.locked()?;
+            core.insert_table(self.id, at as usize, cells)
+                .map_err(core_text)?
+        };
+        self.send(envelope, false);
+        Ok(id.encode())
+    }
+
+    /// Whether `text` is a table and nothing else, of a size a note takes: what
+    /// a paste is asked before the person is.
+    pub fn is_table(&self, text: String) -> bool {
+        easynotes_core::interchange::read_table(&text).is_some_and(|cells| {
+            cells.len() <= MAX_ROWS && cells.iter().all(|row| row.len() <= MAX_COLUMNS)
+        })
+    }
+
+    /// Make a table of `text`, which is in the body around the character
+    /// `near`. The new table's ID, or `None` if the text is not there any more.
+    pub fn text_to_table(&self, text: String, near: u32) -> Result<Option<String>, String> {
+        let made = self
+            .shared
+            .locked()?
+            .text_to_table(self.id, &text, near as usize)
+            .map_err(core_text)?;
+        Ok(made.map(|(id, envelope)| {
+            self.send(envelope, false);
+            id.encode()
+        }))
+    }
+
+    /// Write a table out in the body as Markdown, and remove it.
+    pub fn table_to_text(&self, table: String) -> Result<(), String> {
+        self.edit_table(|core| {
+            core.table_to_text(self.id, table_id(&table)?)
+                .map_err(core_text)
+        })
+    }
+
+    pub fn remove_table(&self, table: String) -> Result<(), String> {
+        self.edit_table(|core| {
+            core.remove_table(self.id, table_id(&table)?)
+                .map_err(core_text)
+        })
+    }
+
+    /// Add a blank row or column so that it lands at `index`. Its ID.
+    pub fn insert_table_line(
+        &self,
+        table: String,
+        axis: TableAxisView,
+        index: u32,
+    ) -> Result<String, String> {
+        let mut line = String::new();
+        self.edit_table(|core| {
+            let (id, envelope) = core
+                .insert_table_line(self.id, table_id(&table)?, axis.into(), index as usize)
+                .map_err(core_text)?;
+            line = id.encode();
+            Ok(envelope)
+        })?;
+        Ok(line)
+    }
+
+    /// Move a row or column so that it lands at `to_index` among the others.
+    pub fn move_table_line(
+        &self,
+        table: String,
+        axis: TableAxisView,
+        line: String,
+        to_index: u32,
+    ) -> Result<(), String> {
+        self.edit_table(|core| {
+            let (table, line) = (table_id(&table)?, line_id(&line)?);
+            core.move_table_line(self.id, table, axis.into(), line, to_index as usize)
+                .map_err(core_text)
+        })
+    }
+
+    /// Remove a row or column. The last one takes the table with it.
+    pub fn remove_table_line(
+        &self,
+        table: String,
+        axis: TableAxisView,
+        line: String,
+    ) -> Result<(), String> {
+        self.edit_table(|core| {
+            let (table, line) = (table_id(&table)?, line_id(&line)?);
+            core.remove_table_line(self.id, table, axis.into(), line)
+                .map_err(core_text)
+        })
+    }
+
+    /// Change a cell as its field did, like
+    /// [`edit_item_text`](Self::edit_item_text). The revision it landed at.
+    pub fn edit_cell(
+        &self,
+        table: String,
+        row: String,
+        column: String,
+        from: String,
+        to: String,
+    ) -> Result<u32, String> {
+        let (envelope, rev) = {
+            let mut core = self.shared.locked()?;
+            let (table, row, column) = (table_id(&table)?, line_id(&row)?, line_id(&column)?);
+            let envelope = core
+                .edit_cell(self.id, table, row, column, &from, &to)
+                .map_err(core_text)?;
+            (envelope, core.rev(self.id).map_err(|e| e.to_string())?)
+        };
+        if let Some(envelope) = envelope {
+            self.send(envelope, true);
+        }
+        Ok(rev)
+    }
+
+    fn edit_table(
+        &self,
+        edit: impl FnOnce(&mut Core) -> Result<Vec<u8>, String>,
+    ) -> Result<(), String> {
+        let envelope = edit(&mut *self.shared.locked()?)?;
+        self.send(envelope, false);
+        Ok(())
+    }
+
     pub fn add_item(&self, text: String) -> Result<String, String> {
         let (id, envelope) = {
             let mut core = self.shared.locked()?;
@@ -5113,16 +5447,23 @@ impl Note {
 
     /// Remember one line this person committed into a row. Called when a row
     /// settles, because the core cannot tell a finished line from a half-typed
-    /// one.
-    pub fn remember_item(&self, text: String, now: i64) -> Result<(), String> {
+    /// one. `replacing` is what the row said when it was last left, whose use
+    /// moves to `text`.
+    pub fn remember_item(
+        &self,
+        text: String,
+        replacing: Option<String>,
+        now: i64,
+    ) -> Result<(), String> {
         self.shared
             .locked()?
-            .remember_item(self.id, &text, now)
+            .remember_item(self.id, &text, replacing.as_deref(), now)
             .map_err(|e| e.to_string())
     }
 
     /// The lines to offer back, best first. `prefix` is what has been typed so
-    /// far; anything already on the list is left out.
+    /// far; what is still open on the list is left out, and what is crossed off
+    /// on it is offered again.
     pub fn suggestions(&self, prefix: String, limit: u32, now: i64) -> Result<Vec<String>, String> {
         self.shared
             .locked()?
@@ -5698,5 +6039,107 @@ mod tests {
             library.shared.locked().unwrap().account_id(),
             Some(phrase.root().document_id())
         );
+    }
+
+    /// A library on disk with an account, and one note with a recording of
+    /// several chunks in it.
+    #[cfg(unix)]
+    async fn with_a_recording(dir: &std::path::Path) -> (Library, String, String) {
+        let library = Library::open(dir.display().to_string(), vec![7; 32]).unwrap();
+        let words = library.create_account().unwrap().join(" ");
+        let id = library.create_note(NoteKindView::Checklist).unwrap();
+        let note = library.note(id.clone()).unwrap();
+        let mut wav = b"RIFF\0\0\0\0WAVEfmt ".to_vec();
+        wav.extend((0..3_000_000u32).map(|i| (i % 251) as u8));
+        note.import_attachment("song.wav".into(), wav, None, None)
+            .await
+            .unwrap();
+        for _ in 0..500 {
+            if !note.view().unwrap().attachments.is_empty() {
+                return (library, words, id);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("the recording was never published into its note");
+    }
+
+    #[cfg(unix)]
+    fn block_on<T>(work: impl std::future::Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(work)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_backup_goes_into_an_open_file_and_restores_from_its_path() {
+        use std::os::fd::IntoRawFd;
+        block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let (library, words, id) = with_a_recording(&dir.path().join("a")).await;
+            let path = dir.path().join("x.easynotes");
+            // Longer than the backup, as an older one can be in a document the
+            // person chose to replace, and not emptied by whoever opened it.
+            std::fs::write(&path, vec![9; 8_000_000]).unwrap();
+            let file = std::fs::File::options().write(true).open(&path).unwrap();
+            let summary = library
+                .write_backup_descriptor(file.into_raw_fd())
+                .await
+                .unwrap();
+            assert_eq!(
+                (summary.notes, summary.media, summary.missing_media),
+                (1, 1, 0)
+            );
+
+            let other = dir.path().join("b").display().to_string();
+            let restored = Library::open(other, vec![8; 32]).unwrap();
+            restored.adopt_account(words).unwrap();
+            let report = restored
+                .restore_backup_file(path.display().to_string())
+                .await
+                .unwrap();
+            assert_eq!((report.notes, report.media), (1, 1));
+            let note = restored.note(id).unwrap();
+            let attachment = note.view().unwrap().attachments[0].id.clone();
+            let wav = note.read_attachment(attachment, false).await.unwrap();
+            assert_eq!(wav.expect("the recording came back").len(), 3_000_016);
+        });
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_full_disk_is_not_a_saved_backup() {
+        use std::os::fd::IntoRawFd;
+        block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let (library, _, _) = with_a_recording(dir.path()).await;
+            let full = std::fs::File::options()
+                .write(true)
+                .open("/dev/full")
+                .unwrap();
+            let error = library
+                .write_backup_descriptor(full.into_raw_fd())
+                .await
+                .unwrap_err();
+            assert!(error.contains("space"), "{error}");
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_backup_that_cannot_be_made_leaves_the_file_there_alone() {
+        block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let library = Library::open_ephemeral().unwrap();
+            let path = dir.path().join("x.easynotes");
+            std::fs::write(&path, b"an older backup").unwrap();
+            assert!(library
+                .write_backup_file(path.display().to_string())
+                .await
+                .is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), b"an older backup");
+        });
     }
 }

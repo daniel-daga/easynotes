@@ -11,6 +11,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:easynotes/core/attachments.dart';
+import 'package:easynotes/core/bridge_error.dart';
 import 'fake_note_core.dart';
 import 'package:easynotes/core/note_core.dart';
 import 'package:easynotes/core/note_library.dart';
@@ -52,6 +53,21 @@ class FakeNoteLibrary implements NoteLibrary {
       }
     }
     _emit();
+  }
+
+  /// Set by [dispose]. From then on what the real library reads across the
+  /// bridge fails here too, with the same error: a widget that still draws
+  /// from a library that was switched away from is a bug on a device, and has
+  /// to be one in a test.
+  bool _closed = false;
+
+  void _checkOpen() {
+    if (_closed) throw bridgeError('library_closed', 'the library is closed');
+  }
+
+  T _whileOpen<T>(T Function() read) {
+    _checkOpen();
+    return read();
   }
 
   final _notes = StreamController<List<NoteSummary>>.broadcast();
@@ -101,7 +117,7 @@ class FakeNoteLibrary implements NoteLibrary {
   FakeNoteCore core(String id) => _cores[id]!;
 
   @override
-  List<NoteSummary> get notes => _summaries;
+  List<NoteSummary> get notes => _whileOpen(() => _summaries);
 
   @override
   Stream<List<NoteSummary>> watchNotes() async* {
@@ -111,6 +127,7 @@ class FakeNoteLibrary implements NoteLibrary {
 
   @override
   List<Reminder> get reminders {
+    _checkOpen();
     final all = _reminders.values.toList()
       ..sort((a, b) {
         final due = a.fireAt.compareTo(b.fireAt);
@@ -211,8 +228,9 @@ class FakeNoteLibrary implements NoteLibrary {
   );
 
   @override
-  People people(String noteId) =>
-      _people[noteId] ?? People(canManage: true, people: [_me]);
+  People people(String noteId) => _whileOpen(
+    () => _people[noteId] ?? People(canManage: true, people: [_me]),
+  );
 
   /// Stand a note's list up as a test needs it.
   void setPeople(String noteId, People value) {
@@ -261,11 +279,13 @@ class FakeNoteLibrary implements NoteLibrary {
   ];
 
   @override
-  List<Invite> get allInvites => _invites.values.toList();
+  List<Invite> get allInvites => _whileOpen(() => _invites.values.toList());
 
   @override
   Future<InviteStatus> checkInvite(String inviteId) async {
     calls.add('checkInvite($inviteId)');
+    final reported = _reportedJoins[inviteId];
+    if (reported != null) return reported;
     final invite = _invites[inviteId];
     if (invite == null) throw 'This device has no such invite open.';
     final name = _opened[inviteId];
@@ -286,12 +306,16 @@ class FakeNoteLibrary implements NoteLibrary {
       ...people(noteId).people,
       Person(member: 'member-$inviteId', invite: inviteId, name: name),
     ]);
-    return InviteStatus(
+    return _reportedJoins[inviteId] = InviteStatus(
       open: false,
       expiresIn: const Duration(days: 7),
       joined: name,
     );
   }
+
+  /// Whoever asks after the core forgot the invite still hears who joined, as
+  /// from the real one.
+  final _reportedJoins = <String, InviteStatus>{};
 
   @override
   Future<void> withdrawInvite(String inviteId) async {
@@ -343,6 +367,7 @@ class FakeNoteLibrary implements NoteLibrary {
 
   @override
   List<Removal> takeRemovals() {
+    _checkOpen();
     final taken = List.of(_removals);
     _removals.clear();
     return taken;
@@ -375,7 +400,8 @@ class FakeNoteLibrary implements NoteLibrary {
   }
 
   @override
-  List<PendingJoin> get pendingJoins => _joins.values.toList();
+  List<PendingJoin> get pendingJoins =>
+      _whileOpen(() => _joins.values.toList());
 
   @override
   Future<JoinCheck> checkJoin(String inviteId) async {
@@ -483,6 +509,7 @@ class FakeNoteLibrary implements NoteLibrary {
   /// carries it, and sorted so a menu holds still.
   @override
   List<Tag> get tags {
+    _checkOpen();
     final counts = {for (final id in _labels.keys) id: 0};
     for (final placement in _placements.values) {
       for (final id in placement.tags) {
@@ -708,7 +735,7 @@ class FakeNoteLibrary implements NoteLibrary {
   }
 
   @override
-  NoteLayout get layout => _layout;
+  NoteLayout get layout => _whileOpen(() => _layout);
 
   @override
   Future<void> setLayout(NoteLayout layout) async {
@@ -717,7 +744,7 @@ class FakeNoteLibrary implements NoteLibrary {
   }
 
   @override
-  bool get tickedShown => _tickedShown;
+  bool get tickedShown => _whileOpen(() => _tickedShown);
 
   @override
   Future<void> setTickedShown(bool shown) async {
@@ -728,7 +755,7 @@ class FakeNoteLibrary implements NoteLibrary {
   bool _suggestionsEnabled = true;
 
   @override
-  bool get suggestionsEnabled => _suggestionsEnabled;
+  bool get suggestionsEnabled => _whileOpen(() => _suggestionsEnabled);
 
   @override
   Future<void> setSuggestionsEnabled(bool enabled) async {
@@ -771,10 +798,10 @@ class FakeNoteLibrary implements NoteLibrary {
   String? _profileName;
 
   @override
-  bool get hasAccount => _hasAccount;
+  bool get hasAccount => _whileOpen(() => _hasAccount);
 
   @override
-  String? get profileName => _profileName;
+  String? get profileName => _whileOpen(() => _profileName);
 
   @override
   Future<void> setProfileName(String name) async {
@@ -971,33 +998,49 @@ class FakeNoteLibrary implements NoteLibrary {
 
   bool wiped = false;
 
-  /// What [writeBackup] hands back.
-  BackupFile backup = BackupFile(
-    bytes: Uint8List.fromList(const [1, 2, 3]),
-    notes: 2,
-    media: 1,
-  );
+  /// What [writeBackup] and its kin say is in the backup, or throw when
+  /// [backupError] is set.
+  BackupSummary backup = const BackupSummary(notes: 2, media: 1);
+  Object? backupError;
 
   /// What [restoreBackup] reports, or throws when [restoreError] is set.
   BackupRestored restored = const BackupRestored(notes: 2);
   Object? restoreError;
 
-  /// The bytes [restoreBackup] was last given.
-  Uint8List? restoredFrom;
-
-  @override
-  Future<BackupFile> writeBackup() async {
-    calls.add('writeBackup()');
+  BackupSummary _backUp(String call) {
+    calls.add(call);
     if (!hasAccount) {
       throw StateError('Only notes with an account can be backed up.');
     }
+    final error = backupError;
+    if (error != null) throw error;
     return backup;
   }
 
   @override
-  Future<BackupRestored> restoreBackup(Uint8List bytes) async {
-    calls.add('restoreBackup(${bytes.length})');
-    restoredFrom = bytes;
+  Future<BackupFile> writeBackup() async => BackupFile(
+    summary: _backUp('writeBackup()'),
+    bytes: Uint8List.fromList(const [1, 2, 3]),
+  );
+
+  @override
+  Future<BackupSummary> writeBackupToFile(String path) async =>
+      _backUp('writeBackupToFile($path)');
+
+  @override
+  Future<BackupSummary> writeBackupToDescriptor(int fd) async =>
+      _backUp('writeBackupToDescriptor($fd)');
+
+  @override
+  Future<BackupRestored> restoreBackup(Uint8List bytes) async =>
+      _restore('restoreBackup(${bytes.length})');
+
+  @override
+  Future<BackupRestored> restoreBackupFile(String path) async =>
+      _restore('restoreBackupFile($path)');
+
+  BackupRestored _restore(String call) {
+    calls.add(call);
     final error = restoreError;
     if (error != null) throw error;
     return restored;
@@ -1082,7 +1125,7 @@ class FakeNoteLibrary implements NoteLibrary {
   Future<void> flush() async => calls.add('flush()');
 
   @override
-  SyncStatus get syncStatus => _status;
+  SyncStatus get syncStatus => _whileOpen(() => _status);
 
   @override
   Stream<SyncStatus> watchSync() async* {
@@ -1144,6 +1187,8 @@ class FakeNoteLibrary implements NoteLibrary {
     await _lastSynced.close();
     await _storageErrors.close();
     await _transferStream.close();
+    // Last, as the real one closes its store after its streams.
+    _closed = true;
   }
 
   void _add(String id, FakeNoteCore core) {

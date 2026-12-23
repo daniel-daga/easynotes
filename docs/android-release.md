@@ -168,7 +168,7 @@ only goes up while the version does and a rebuild of the same tag — F-Droid's,
 for instance — arrives at the same number. `pubspec.yaml`'s version is what a
 local build without `--build-name` says.
 
-Before tagging, write this version's compatibility record and commit it:
+Before releasing, write this version's compatibility record and commit it:
 `just compat-fixtures`, or dispatch the **Compatibility fixtures** workflow and
 unpack its artifact into `compat/`. The release workflow refuses a tag without
 `compat/v<version>/`, and later builds read it back
@@ -176,10 +176,12 @@ unpack its artifact into `compat/`. The release workflow refuses a tag without
 
 ## The release workflow
 
-Dispatch `.github/workflows/release.yml` for a tag `vMAJOR.MINOR.PATCH` — from
-Actions, or with `gh workflow run release.yml -f release_tag=v0.1.2`. Pushing
-the tag does **not** start it: the workflow is `workflow_dispatch` only. It
-checks out the tag, runs the CI lint and tests, builds the bundle and an APK for
+Dispatch `.github/workflows/release.yml` on `main` — from Actions, or with
+`gh workflow run release.yml`. Once the CI lint and tests pass, it tags the
+dispatched commit `v` plus the workspace version. It never moves a tag: if that
+one already names another commit, the run stops. To build an existing tag, give
+it: `gh workflow run release.yml -f release_tag=v0.1.2`. Pushing a tag does
+**not** start it: the workflow is `workflow_dispatch` only. It then builds the bundle and an APK for
 arm64, armv7 and x64 with a pinned Flutter and Rust, and then refuses the result
 unless the APK:
 

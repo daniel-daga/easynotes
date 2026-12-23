@@ -23,6 +23,12 @@ Automerge.
 compiles natively and to `wasm32-unknown-unknown`. There is no second
 implementation for the browser. The Flutter UI is the only platform layer.
 
+In a tab, only `#[frb(sync)]` bridge methods run the core on the page's thread,
+and those only read or hand something over. Every other method, `async` ones
+included, runs on a Web Worker, and so does the sync engine: the page's thread
+may not wait for a lock, and one it cannot take leaves the core locked for good
+(`app/rust/src/executor.rs`).
+
 <a id="adr-0003"></a>
 ## ADR 0003 — Relay: Rust and axum, Postgres for the log
 
@@ -228,6 +234,9 @@ refused with an explicit protocol version. Migrations are tested against a
 fixture set written by every earlier release. Once a set is released it is
 never regenerated; a change gets a migration instead.
 
+What a released app does to something new in a note is tested by running that
+release's core beside this one (`tools/released-client`).
+
 <a id="adr-0030"></a>
 ## ADR 0030 — A link lets its first person in, without the owner's phone
 
@@ -393,13 +402,97 @@ before. A restore reads the whole file once before it applies anything, so a
 damaged file changes nothing, and then applies every envelope the way an
 arrival from a relay is applied: it adds, and cannot undo a deletion made
 after the backup. What it brought is put into the device's own log whole, so
-the next connection publishes it. A note someone else shared with this person
-comes back with its key: the access package in the file grants it to this
-person's box key, and the restore takes the key up itself rather than waiting
-for a relay to settle the note, so the note opens with the old relay gone and
-the device is a member on whichever relay the owner moved to.
+the next connection publishes it. The notes come first in the file and the
+attachments after them, so that a device writes and reads them a chunk at a
+time, straight from its media store into the file the person chose and back,
+without holding the file in memory or keeping the notes locked while it copies.
+A file that could not be finished is removed. The browser, and saving on iOS,
+have no file to write into and still go by way of memory.
+
+A note someone else shared with this person comes back with its key: the
+access package in the file grants it to this person's box key, and the restore
+takes the key up itself rather than waiting for a relay to settle the note, so
+the note opens with the old relay gone and the device is a member on whichever
+relay the owner moved to.
 
 A backup file is a stored format like any other (ADR 0029): from the next
 release on, each compatibility set holds the owner's backup, and every later
 build restores it with the set's phrase and compares it with what the set
 expects.
+
+<a id="adr-0042"></a>
+## ADR 0042 — Tables hang off the body, and their cells off the root
+
+**Proposed.** A
+table stands where a `U+FFFC` character stands in the note's body, on a line of
+its own and marked with the table's ID. The table is a map under `t:<id>`
+holding its rows and columns, each with a fractional order key like a checklist
+item. Every cell is a text of its own under `x:<table>:<row>:<column>`. All of it
+is new keys, so there is no migration, and older builds skip and keep it.
+
+The anchor is a character and not an embedded object because older builds work
+out where to edit from the body as a string: they do not see an embed, and every
+edit after one would land a place early. They show the bare character instead.
+If one of them deletes or rewrites it, the table is drawn at the end of the note
+rather than lost. Cells are at the root because nobody creates the cell where
+one person's new row crosses another's new column; two people who start typing
+there both keep their words.
+
+Deleting a row or column wins over somebody typing in it or moving it, as for
+an item. A table with no rows or no columns left is not drawn. Switching a note
+to a checklist keeps its tables, under the items. A table is given at most 100
+rows and 20 columns; a merge can go over that and is still shown.
+
+The anchor never leaves the app. A copy, a share and the readable export have
+each table as a Markdown table with its first row as the header, and a card and
+a search see each row as one line of its cells. The core writes both and reads
+Markdown and tab-separated tables back, in one module
+(`core/src/interchange.rs`), so the two directions cannot disagree.
+
+On the screen there is a text field for each stretch of text between two tables,
+and still one body: every field sends its change as a change to the whole text
+(`app/lib/ui/note_body.dart`). A selection therefore ends at a table.
+A table's cells are drawn as text, and only the one being edited is a field
+(`app/lib/ui/note_table.dart`).
+
+Turning a table into text and text into a table are one edit each: the anchor
+and the Markdown trade places in the same transaction that removes or makes the
+table, so nobody sees both or neither. The text is found again when the person
+agrees, because it may have moved since it was pasted; if it has been changed,
+it stays text.
+
+<a id="adr-0043"></a>
+## ADR 0043 — Suggestions complete the row being typed in
+
+**Accepted; what is offered and what is remembered are built, and no screen
+shows it yet.** A checklist offers back the lines a person adds over and over,
+and an offer is only ever a way to finish the row that has the keyboard.
+Accepting one puts its words in that row and then does what Enter does, so the
+row saves it as typing and the next row opens under it. Nothing else writes the
+item.
+
+**What is offered.** The lines this device remembers for this note, and the
+lines crossed off on it, whoever wrote those: a list reused by ticking has to
+offer "Milk" again. A line that is still open is not offered. Ranking stays the
+count, halved every 60 days, and being crossed off adds one. On a blank row a
+line needs to have been added twice or be crossed off; once there are letters,
+any line that starts with them will do. At most five are offered.
+
+**What is remembered.** A use is a line this person added, when they leave the
+row. Ticking is not a second use: it would count the same line twice, and count
+mis-taps and other people's lines. Correcting a line moves its use to the new
+words, so a typo that was fixed is forgotten. The history stays per note, on the
+device and in its present format. Lines from other notes are not offered.
+
+**Where it appears.** Only for a row that was blank when it took the keyboard or
+has been emptied since, with the caret at the end; never for a heading or a
+crossed-off row. On Android and iOS, in the browser too, suggestions take the
+place of the note's toolbar, which is already above the keyboard and just as
+high. On desktop they are a menu laid over the rows under the one being typed
+in. Neither is a row of the list or changes its height, so the list never moves.
+
+**Keys and screen readers.** The desktop menu opens on typing, or with Down on a
+blank row. Nothing in it is chosen until Down is pressed, so Enter still makes a
+new row; Escape closes it. The keyboard focus stays in the row throughout. The
+menu says how many suggestions there are when it opens and reads each one as it
+is reached. On a phone they are ordinary buttons and are not announced.

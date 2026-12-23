@@ -64,6 +64,254 @@ class FakeNoteCore implements NoteCore {
     yield* _controller.stream;
   }
 
+  final List<TableView> _tables = [];
+
+  /// The tables, each at the next placeholder there is in the body, and at the
+  /// end of the note once there is none left for it.
+  List<TableView> _placedTables() {
+    final chars = _body.runes.toList();
+    var from = 0;
+    return [
+      for (final table in _tables)
+        () {
+          final at = chars.indexOf(0xFFFC, from);
+          if (at >= 0) from = at + 1;
+          return TableView(
+            id: table.id,
+            at: at < 0 ? null : at,
+            rows: table.rows,
+            columns: table.columns,
+            cells: table.cells,
+          );
+        }(),
+    ];
+  }
+
+  /// One table at a time and from the top, which is all a test here needs.
+  @override
+  Future<String> insertTable(int at, List<List<String>> cells) async {
+    final id = 'table-${_tableCount++}';
+    _tables.add(
+      TableView(
+        id: id,
+        at: at,
+        rows: [for (var i = 0; i < cells.length; i++) 'row-$i'],
+        columns: [for (var i = 0; i < cells.first.length; i++) 'column-$i'],
+        cells: cells,
+      ),
+    );
+    final chars = _body.runes.toList();
+    chars.insertAll(at, [
+      if (at > 0 && chars[at - 1] != 0x0A) 0x0A,
+      0xFFFC,
+      if (at < chars.length && chars[at] != 0x0A) 0x0A,
+    ]);
+    _body = String.fromCharCodes(chars);
+    _emit();
+    return id;
+  }
+
+  int _tableCount = 0;
+  int _lineCount = 0;
+
+  /// Held back until it completes, for a test of what happens meanwhile.
+  Future<void>? tableEditsWaitFor;
+
+  /// The table called [id] with [change] made to it, as a peer's edit or this
+  /// person's.
+  void changeTable(String id, TableView Function(TableView table) change) {
+    final at = _tables.indexWhere((table) => table.id == id);
+    if (at < 0) throw const UnknownTableException();
+    final next = change(_tables[at]);
+    if (next.rows.isEmpty || next.columns.isEmpty) {
+      _tables.removeAt(at);
+      _dropAnchor(at);
+    } else {
+      _tables[at] = next;
+    }
+    _emit();
+  }
+
+  /// Take the placeholder of the [index]th table out, with its line.
+  void _dropAnchor(int index, {String? text}) {
+    var seen = 0;
+    final chars = _body.runes.toList();
+    for (var i = 0; i < chars.length; i++) {
+      if (chars[i] != 0xFFFC || seen++ < index) continue;
+      final end = text == null && i + 1 < chars.length ? i + 2 : i + 1;
+      chars.replaceRange(i, end, text?.runes ?? const []);
+      break;
+    }
+    _body = String.fromCharCodes(chars);
+  }
+
+  static TableView _with(
+    TableView table, {
+    List<String>? rows,
+    List<String>? columns,
+    required List<List<String>> cells,
+  }) => TableView(
+    id: table.id,
+    at: table.at,
+    rows: rows ?? table.rows,
+    columns: columns ?? table.columns,
+    cells: cells,
+  );
+
+  @override
+  Future<bool> isTable(String text) async =>
+      text.contains('\t') && text.trim().contains('\n');
+
+  /// Only tab-separated text, and only a place in it that has not moved.
+  @override
+  Future<String?> textToTable(String text, int near) async {
+    edits.add('textToTable($near)');
+    final at = _body.indexOf(text);
+    if (at < 0) return null;
+    _body = _body.replaceRange(at, at + text.length, '');
+    return insertTable(_body.substring(0, at).runes.length, [
+      for (final line in text.trimRight().split('\n')) line.split('\t'),
+    ]);
+  }
+
+  @override
+  Future<void> tableToText(String tableId) async {
+    edits.add('tableToText($tableId)');
+    final at = _tables.indexWhere((table) => table.id == tableId);
+    if (at < 0) throw const UnknownTableException();
+    final table = _tables.removeAt(at);
+    _dropAnchor(
+      at,
+      text: [for (final r in table.cells) r.join('|')].join('\n'),
+    );
+    _emit();
+  }
+
+  @override
+  Future<void> removeTable(String tableId) async {
+    edits.add('removeTable($tableId)');
+    changeTable(tableId, (table) => _with(table, rows: [], cells: []));
+  }
+
+  @override
+  Future<String> insertTableLine(
+    String tableId,
+    TableAxis axis,
+    int index,
+  ) async {
+    await tableEditsWaitFor;
+    edits.add('insertTableLine($tableId, ${axis.name}, $index)');
+    final id = 'new-${axis.name}-${_lineCount++}';
+    changeTable(
+      tableId,
+      (table) => switch (axis) {
+        TableAxis.row => _with(
+          table,
+          rows: [...table.rows]..insert(index, id),
+          cells: [...table.cells]
+            ..insert(index, List.filled(table.columns.length, '')),
+        ),
+        TableAxis.column => _with(
+          table,
+          columns: [...table.columns]..insert(index, id),
+          cells: [
+            for (final row in table.cells) [...row]..insert(index, ''),
+          ],
+        ),
+      },
+    );
+    return id;
+  }
+
+  @override
+  Future<void> moveTableLine(
+    String tableId,
+    TableAxis axis,
+    String lineId,
+    int toIndex,
+  ) async {
+    edits.add('moveTableLine($tableId, ${axis.name}, $lineId, $toIndex)');
+    List<T> moved<T>(List<T> list, int from) => [...list]
+      ..removeAt(from)
+      ..insert(toIndex, list[from]);
+    changeTable(tableId, (table) {
+      final from = table.lines(axis).indexOf(lineId);
+      if (from < 0) throw const UnknownTableException();
+      return switch (axis) {
+        TableAxis.row => _with(
+          table,
+          rows: moved(table.rows, from),
+          cells: moved(table.cells, from),
+        ),
+        TableAxis.column => _with(
+          table,
+          columns: moved(table.columns, from),
+          cells: [for (final row in table.cells) moved(row, from)],
+        ),
+      };
+    });
+  }
+
+  @override
+  Future<void> removeTableLine(
+    String tableId,
+    TableAxis axis,
+    String lineId,
+  ) async {
+    edits.add('removeTableLine($tableId, ${axis.name}, $lineId)');
+    changeTable(tableId, (table) {
+      final at = table.lines(axis).indexOf(lineId);
+      if (at < 0) throw const UnknownTableException();
+      return switch (axis) {
+        TableAxis.row => _with(
+          table,
+          rows: [...table.rows]..removeAt(at),
+          cells: [...table.cells]..removeAt(at),
+        ),
+        TableAxis.column => _with(
+          table,
+          columns: [...table.columns]..removeAt(at),
+          cells: [
+            for (final row in table.cells) [...row]..removeAt(at),
+          ],
+        ),
+      };
+    });
+  }
+
+  @override
+  Future<int> editCell(
+    String tableId,
+    String rowId,
+    String columnId,
+    String from,
+    String to,
+  ) async {
+    await tableEditsWaitFor;
+    edits.add('editCell($rowId, $columnId, $from -> $to)');
+    changeTable(tableId, (table) {
+      final (r, c) = (
+        table.rows.indexOf(rowId),
+        table.columns.indexOf(columnId),
+      );
+      if (r < 0 || c < 0) throw const UnknownTableException();
+      final cells = [
+        for (final row in table.cells) [...row],
+      ];
+      cells[r][c] = _replay(from, to, cells[r][c]);
+      return _with(table, cells: cells);
+    });
+    return _rev;
+  }
+
+  /// What [bodyText] says when it is not simply the body: a note with tables,
+  /// which this fake does not have. Writing one out is the real core's job, and
+  /// is tested there.
+  String? bodyTextWithTables;
+
+  @override
+  Future<String> bodyText() async => bodyTextWithTables ?? _body;
+
   @override
   Future<void> setTitle(String title) async {
     edits.add('setTitle($title)');
@@ -124,7 +372,7 @@ class FakeNoteCore implements NoteCore {
         final kept = _body.replaceFirst(RegExp(r'\n+$'), '');
         _body = [
           if (kept.isNotEmpty) kept,
-          if (_items.isNotEmpty) contentForSharing(current),
+          if (_items.isNotEmpty) itemsAsMarkdown(current.items),
         ].join('\n');
         _items.clear();
     }
@@ -175,9 +423,9 @@ class FakeNoteCore implements NoteCore {
 
   // -- what this person adds over and over ----------------------------------
   //
-  // A miniature of the core's history: the count, the newest spelling, and
-  // nothing done to a line the list already says. Ranking beyond "most added
-  // first" is the core's, tested there.
+  // A miniature of the core's history: the count, what a correction
+  // replaces, and what is open or crossed off on the list. Ranking beyond "most
+  // added first" is the core's, tested there.
 
   final Map<String, int> _history = {};
 
@@ -185,13 +433,21 @@ class FakeNoteCore implements NoteCore {
   /// remembered from one that was not.
   Map<String, int> get history => Map.unmodifiable(_history);
   final Map<String, int> _historyOrder = {};
+
+  /// Every line a row was left with, and what it is said to replace.
+  final List<(String, String?)> remembered = [];
   final Set<String> _collapsed = {};
   int _historyTicks = 0;
 
   @override
-  Future<void> rememberItem(String text) async {
+  Future<void> rememberItem(String text, {String? replacing}) async {
+    remembered.add((text, replacing));
     final line = text.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (line.isEmpty) return;
+    final uses = _history[replacing];
+    if (replacing != null && uses != null) {
+      uses > 1 ? _history[replacing] = uses - 1 : _history.remove(replacing);
+    }
     _history[line] = (_history[line] ?? 0) + 1;
     _historyOrder[line] = _historyTicks++;
   }
@@ -199,20 +455,35 @@ class FakeNoteCore implements NoteCore {
   @override
   Future<List<String>> suggestions(String prefix, {int limit = 5}) async {
     final wanted = prefix.trim().toLowerCase();
-    final onTheList = {for (final item in _items) item.text.toLowerCase()};
+    final open = {
+      for (final item in _items)
+        if (!item.checked && !item.heading) item.text.toLowerCase(),
+    };
+    final crossed = {
+      for (final item in _items)
+        if (item.checked && !item.heading) item.text.toLowerCase(): item.text,
+    };
+    int score(String line) =>
+        (_history[line] ?? 0) +
+        (crossed.containsKey(line.toLowerCase()) ? 1 : 0);
+    final known = {for (final line in _history.keys) line.toLowerCase()};
     final ranked =
-        _history.keys
-            .where(
-              (line) =>
-                  line.toLowerCase().startsWith(wanted) &&
-                  line.toLowerCase() != wanted &&
-                  !onTheList.contains(line.toLowerCase()),
-            )
-            .toList()
+        [
+            ..._history.keys,
+            for (final MapEntry(:key, :value) in crossed.entries)
+              if (!known.contains(key)) value,
+          ].where((line) {
+            final folded = line.toLowerCase();
+            if (open.contains(folded)) return false;
+            if (wanted.isEmpty) {
+              return crossed.containsKey(folded) || score(line) > 1;
+            }
+            return folded.startsWith(wanted) && folded != wanted;
+          }).toList()
           ..sort((a, b) {
-            final byCount = (_history[b] ?? 0).compareTo(_history[a] ?? 0);
-            return byCount != 0
-                ? byCount
+            final byScore = score(b).compareTo(score(a));
+            return byScore != 0
+                ? byScore
                 : (_historyOrder[b] ?? 0).compareTo(_historyOrder[a] ?? 0);
           });
     return ranked.take(limit).toList();
@@ -511,6 +782,7 @@ class FakeNoteCore implements NoteCore {
             heading: i.heading,
           ),
       ],
+      tables: _placedTables(),
       attachments: List.unmodifiable(_attachments),
     );
     _controller.add(_view);
@@ -525,6 +797,7 @@ class FakeNoteCore implements NoteCore {
     colour: v.colour,
     colourSet: v.colourSet,
     items: v.items,
+    tables: v.tables,
     attachments: v.attachments,
   );
 

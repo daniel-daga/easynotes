@@ -199,6 +199,29 @@ void main() {
     expect(_unzip(export).keys, contains('$_root/Notes/Fine.md'));
   });
 
+  test('a table is Markdown in the file and words in its name', () async {
+    const table = '| Milk | 2 |\n| --- | --- |\n| Bread | 1 |';
+    final library = FakeNoteLibrary(
+      notes: {
+        'n-text': FakeNoteCore(kind: NoteKind.text, body: '\uFFFC\nafter')
+          ..bodyTextWithTables = '$table\n\nafter',
+        'n-list': FakeNoteCore(title: 'List', items: ['Eggs'])
+          ..bodyTextWithTables = table,
+      },
+    );
+    addTearDown(library.dispose);
+
+    final files = _unzip(await buildReadableExport(library, now: _day));
+
+    final text = _text(files, '$_root/Notes/Milk 2.md');
+    expect(text, endsWith('---\n\n$table\n\nafter\n'));
+    expect(text, isNot(contains('\uFFFC')));
+    expect(
+      _text(files, '$_root/Notes/List.md'),
+      endsWith('# List\n\n[ ] Eggs\n\n$table\n'),
+    );
+  });
+
   test('progress counts notes, and a cancelled export returns '
       'nothing', () async {
     final library = FakeNoteLibrary(

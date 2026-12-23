@@ -2,10 +2,10 @@
 resolver = "2"
 members = ["core", "relay", "tools/wasm-size", "tools/web-bench", "tools/web-media", "app/rust"]
 # Vendored with a patch, not ours to lint, test or format: see third_party/README.md.
-exclude = ["third_party"]
+exclude = ["third_party", "tools/released-client"]
 
 [workspace.package]
-version = "0.1.16"
+version = "0.1.19"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 rust-version = "1.82"

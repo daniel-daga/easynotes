@@ -75,6 +75,11 @@ released tag, regenerate the set with `COMPAT_REPLACE=1 just compat-fixtures`
 as CI's Postgres, 16) and commit it with the change. After the tag, never
 regenerate a released set; add a migration instead.
 
+The other direction has its own test. When something new goes into a note,
+people who have not updated still type in it, so `just test-released-client`
+puts a released core and this one on the same note. It is a package outside the
+workspace (`tools/released-client`), because it fetches the release from GitHub.
+
 ## Code and formatting
 
 - `cargo fmt` and `cargo clippy --workspace --all-targets -- -D warnings` for

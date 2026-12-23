@@ -170,6 +170,8 @@ Future<void> _startUp() async {
       ),
     );
   }
+  // Before the selected one opens, because it may be one of them.
+  await dropEmptyLocals(profiles, openLibrary);
   runApp(
     EasyNotesApp(
       session: RelaySession(
@@ -475,6 +477,42 @@ class _EasyNotesAppState extends State<EasyNotesApp> {
         _setUpAccount(library, profile, joining: joining),
   );
 
+  /// Run [change], a switch asked for on a screen over the note list, and
+  /// leave every such screen if it replaced the library they were opened on.
+  ///
+  /// Those screens cannot be relied on to leave by themselves. A switch that
+  /// failed after closing the old library opens another in its place, backing
+  /// out of a new server's account does too, and Back works while a switch is
+  /// under way: each left a screen over a library that was closed.
+  Future<void> _changeCollection(Future<void> Function() change) async {
+    final library = _session.library;
+    final profile = _session.profile.id;
+    bool leave() {
+      if (!mounted || identical(library, _session.library)) return false;
+      _leaveToHome();
+      return true;
+    }
+
+    try {
+      await change();
+    } on Object catch (error) {
+      // The screen that would have said why is gone with the others.
+      if (leave() && error is! SyncSetupCancelled) {
+        final why = error is StateError ? error.message : '$error';
+        _say(
+          _session.profile.id == profile
+              ? 'Could not switch sync server: $why'
+              : 'Switched, but sync could not start: $why',
+        );
+      }
+      rethrow;
+    }
+    leave();
+  }
+
+  void _leaveToHome() =>
+      _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+
   /// Sync on the server this build comes with: the same setup, starting at
   /// the handshake because the address and key are already known.
   Future<void> _turnOnDefaultSync() => _setUpSync(preset: widget.defaultRelay);
@@ -511,7 +549,10 @@ class _EasyNotesAppState extends State<EasyNotesApp> {
           },
           onMoveLocalToRelay: (url, {access}) =>
               _connectNewServer(url, access: access, moveNotes: true),
-          onVerifyRelay: _session.library.verifyRelay,
+          // Asked of whichever library is open then: backing out of the
+          // account step can have replaced this one.
+          onVerifyRelay: (url, {access}) =>
+              _session.library.verifyRelay(url, access: access),
           profile: _session.profile,
           profiles: _session.profiles.profiles,
           hasLocalNotes: _session.library.notes.isNotEmpty,
@@ -636,6 +677,9 @@ class _EasyNotesAppState extends State<EasyNotesApp> {
     if (target == current) return true;
     // A device with no server yet has nothing to lose, and asks nothing.
     if (current != null && !await _confirmRelaySwitch()) return false;
+    // A note or a settings page open over the list belongs to the collection
+    // this leaves. Closed first, while it can still save what it holds.
+    if (!_showOnboarding) _leaveToHome();
     try {
       // Joining needs the server *and* the account that belongs to it
       // (ADR 0031). A new server is set up in one step here, before the
@@ -750,10 +794,12 @@ class _EasyNotesAppState extends State<EasyNotesApp> {
       library: library,
       profile: _session.profile,
       profiles: _session.profiles,
-      onSwitchRelay: (url, {access}) async {
-        if (url == null) return _session.switchTo(null);
-        await _connectNewServer(url, access: access, moveNotes: false);
-      },
+      onSwitchRelay: (url, {access}) => _changeCollection(
+        () => url == null
+            ? _session.switchTo(null)
+            : _connectNewServer(url, access: access, moveNotes: false),
+      ),
+      onOpenLocal: (local) => _changeCollection(() => _session.select(local)),
       onMoveLocalToRelay: (url, {access}) =>
           _connectNewServer(url, access: access, moveNotes: true),
       onMoveToRelay: (url, {access}) =>

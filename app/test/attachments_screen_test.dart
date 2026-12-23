@@ -35,6 +35,15 @@ class FakeFiles implements AttachmentFiles {
   Future<PickedFile?> pickBackup() async => backup;
 
   @override
+  bool get savesInPlace => false;
+
+  @override
+  Future<SaveTarget?> chooseTarget(String name, String mime) async => null;
+
+  @override
+  Future<void> discard(SaveTarget target) async {}
+
+  @override
   Future<bool> save(String name, String mime, Uint8List bytes) async {
     saved[name] = bytes;
     return true;

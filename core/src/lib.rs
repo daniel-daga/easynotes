@@ -15,6 +15,7 @@ pub mod crypto;
 pub mod error;
 pub mod ids;
 pub mod index;
+pub mod interchange;
 pub mod invite;
 pub mod note;
 pub mod order;

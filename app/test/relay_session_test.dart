@@ -12,6 +12,7 @@ import 'dart:typed_data';
 import 'support/fake_note_library.dart';
 import 'package:easynotes/core/note_library.dart';
 import 'package:easynotes/core/relay_profiles.dart';
+import 'package:easynotes/core/attachment_files.dart' show PickedFile;
 import 'package:easynotes/core/relay_session.dart';
 import 'package:easynotes/core/sync_status.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -582,6 +583,93 @@ void main() {
     );
   });
 
+  group('two local collections', () {
+    /// Settings as a deleted account used to leave them.
+    Future<void> store(String selected) async {
+      FlutterSecureStorage.setMockInitialValues({
+        'easynotes.onboarding': 'complete',
+        'easynotes.relay-profiles': jsonEncode({
+          'version': 1,
+          'selected': selected,
+          'profiles': [
+            {'id': 'one', 'url': null},
+            {'id': 'two', 'url': null},
+            {'id': 'relay', 'url': 'https://relay.example'},
+          ],
+        }),
+      });
+      profiles = _Profiles();
+      await profiles.load();
+    }
+
+    Future<void> drop({
+      Set<String> withNotes = const {},
+      Set<String> withAccount = const {},
+      Set<String> broken = const {},
+    }) => dropEmptyLocals(profiles, (
+      profile, {
+      connect = true,
+      allowEphemeral = true,
+    }) async {
+      expect(connect, isFalse);
+      expect(allowEphemeral, isFalse);
+      if (broken.contains(profile.id)) throw StateError('cannot be opened');
+      final library = _Library(profile.id);
+      opened.add(library);
+      if (withNotes.contains(profile.id)) await library.createNote();
+      if (withAccount.contains(profile.id)) await library.createAccount();
+      return library;
+    });
+
+    Future<(List<String>, String)> stored() async {
+      final again = RelayProfiles();
+      await again.load();
+      return ([for (final p in again.profiles) p.id], again.selected.id);
+    }
+
+    test('an empty one is dropped, and the one with notes opens', () async {
+      await store('one');
+      await drop(withNotes: {'two'});
+      final (ids, selected) = await stored();
+      expect(ids, ['two', 'relay']);
+      expect(selected, 'two');
+      expect(opened.every((library) => library.disposed), isTrue);
+    });
+
+    test('both empty: the one in use stays', () async {
+      await store('two');
+      await drop();
+      final (ids, selected) = await stored();
+      expect(ids, ['two', 'relay']);
+      expect(selected, 'two');
+    });
+
+    test('a server in use stays selected', () async {
+      await store('relay');
+      await drop();
+      final (ids, selected) = await stored();
+      expect(ids, ['one', 'relay']);
+      expect(selected, 'relay');
+    });
+
+    test('nothing with notes or an account, and nothing unreadable, is ever '
+        'dropped', () async {
+      await store('one');
+      await drop(withNotes: {'one'}, withAccount: {'two'});
+      expect((await stored()).$1, ['one', 'two', 'relay']);
+      await drop(withNotes: {'one'}, broken: {'two'});
+      expect((await stored()).$1, ['one', 'two', 'relay']);
+    });
+
+    test('one local collection is not even opened', () async {
+      profiles = _Profiles();
+      FlutterSecureStorage.setMockInitialValues({});
+      await profiles.load();
+      await drop();
+      expect(opened, isEmpty);
+    });
+  });
+
   test('a library with no account refuses to connect', () async {
     final local = FakeNoteLibrary();
     await expectLater(local.connect('https://relay.example'), throwsStateError);
@@ -995,11 +1083,13 @@ void main() {
       library.setUpSharing();
       library.calls.clear();
 
-      final report = await s.restoreBackup(Uint8List.fromList([1, 2]));
+      final report = await s.restoreBackup(
+        const PickedFile(name: 'x', path: '/backups/x'),
+      );
 
       expect(report.notes, 2);
       expect(library.calls, [
-        'restoreBackup(2)',
+        'restoreBackupFile(/backups/x)',
         'connect(https://relay.example)',
       ]);
     });
@@ -1013,17 +1103,20 @@ void main() {
       library.calls.clear();
 
       await expectLater(
-        s.restoreBackup(Uint8List.fromList([1])),
+        s.restoreBackup(PickedFile(name: 'x', bytes: Uint8List(1))),
         throwsA(isA<StateError>()),
       );
-      expect(library.calls.last, 'connect(https://relay.example)');
+      expect(library.calls, [
+        'restoreBackup(1)',
+        'connect(https://relay.example)',
+      ]);
     });
 
     test('without an account nothing is restored', () async {
       final s = session(_Library('local'));
       final library = s.library as _Library;
       await expectLater(
-        s.restoreBackup(Uint8List.fromList([1])),
+        s.restoreBackup(PickedFile(name: 'x', bytes: Uint8List(1))),
         throwsA(isA<StateError>()),
       );
       expect(library.calls, isNot(contains('restoreBackup(1)')));

@@ -13,9 +13,19 @@
 //! would be refused from a relay is accepted from a file, and nothing is
 //! removed. What it brings that this device did not have is then put into
 //! this device's own log whole, so the next connection publishes it.
+//!
+//! Both are made of parts, because a caller with a disk holds the core behind
+//! a lock that the screens need too. What needs the core
+//! ([`NoteCore::write_backup_notes`], [`NoteCore::apply_backup`]) is separate
+//! from copying attachments, which can take minutes and needs only the file
+//! and the media store. In the file the attachments therefore come after every
+//! note. The format does not mind: each names the note it belongs to, and
+//! files from before have them between the notes.
 
 use super::*;
+use crate::attachment::MediaRef;
 use crate::backup::{BackupReader, BackupWriter, MediaSink, MediaSource, Record};
+use crate::ids::MediaObjectId;
 use std::io::{Read, Seek, SeekFrom, Write};
 
 /// What [`NoteCore::write_backup`] wrote.
@@ -68,17 +78,52 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
     /// backed up: the file is sealed under the account root, and a local-only
     /// profile has none.
     ///
-    /// Writes nothing to the log. The whole of each note is sealed under a
-    /// counter this device then never uses again, so the envelope in the file
-    /// cannot collide with one it sends later.
+    /// Holds one attachment variant in memory at a time. The parts it is made
+    /// of let a caller do better: [`NoteCore::backup_writer`],
+    /// [`NoteCore::write_backup_notes`], then the variants.
     pub fn write_backup<W: Write>(
         &mut self,
         out: W,
         media: &mut MediaSource<'_>,
     ) -> Result<(W, BackupReport)> {
+        let mut file = self.backup_writer(out)?;
+        let (mut report, variants) = self.write_backup_notes(&mut file)?;
+        for (note, variant) in variants {
+            match media(note, &variant)? {
+                Some(sealed) => {
+                    file.write(&Record::Media {
+                        note,
+                        media: variant,
+                    })?;
+                    file.media_bytes(&sealed)?;
+                    report.media += 1;
+                }
+                None => report.missing_media += 1,
+            }
+        }
+        let (out, _) = file.finish()?;
+        Ok((out, report))
+    }
+
+    /// Start a backup file of this collection, sealed under its account root.
+    pub fn backup_writer<W: Write>(&self, out: W) -> Result<BackupWriter<W>> {
         let root = self.keyring.account_root()?.ok_or(CoreError::NoAccount)?;
-        let mut file = BackupWriter::new(out, &root)?;
+        BackupWriter::new(out, &root)
+    }
+
+    /// Write everything but the attachments to a backup file, and return the
+    /// attachment variants the notes in it name, for the caller to add those
+    /// it holds, count both kinds in the report, and finish the file.
+    ///
+    /// Writes nothing to the log. The whole of each note is sealed under a
+    /// counter this device then never uses again, so the envelope in the file
+    /// cannot collide with one it sends later.
+    pub fn write_backup_notes<W: Write>(
+        &mut self,
+        file: &mut BackupWriter<W>,
+    ) -> Result<(BackupReport, Vec<(NoteId, MediaRef)>)> {
         let mut report = BackupReport::default();
+        let mut variants = Vec::new();
 
         // The account first: a restore needs its records and keys before any
         // note means anything.
@@ -113,25 +158,13 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
                 None => report.too_large.push(id),
             }
             for attachment in self.open_note(id)?.attachments {
-                let variants = std::iter::once(attachment.media.original.clone())
-                    .chain(attachment.media.thumbnail.map(|t| t.media));
-                for variant in variants {
-                    match media(id, &variant)? {
-                        Some(sealed) => {
-                            file.write(&Record::Media {
-                                note: id,
-                                media: variant,
-                                sealed,
-                            })?;
-                            report.media += 1;
-                        }
-                        None => report.missing_media += 1,
-                    }
+                variants.push((id, attachment.media.original));
+                if let Some(thumbnail) = attachment.media.thumbnail {
+                    variants.push((id, thumbnail.media));
                 }
             }
         }
-        let (out, _) = file.finish()?;
-        Ok((out, report))
+        Ok((report, variants))
     }
 
     /// Restore a backup into this collection
@@ -146,20 +179,56 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
     /// Adds and never removes: a note deleted here after the backup stays
     /// deleted. What the file brought is put into this device's log whole,
     /// so the next connection publishes it. Call it disconnected.
+    ///
+    /// Holds one attachment variant in memory at a time; see
+    /// [`NoteCore::apply_backup`] for the parts it is made of.
     pub fn restore_backup<R: Read + Seek>(
         &mut self,
         mut input: R,
         media: &mut MediaSink<'_>,
     ) -> Result<RestoreReport> {
-        let root = self.keyring.account_root()?.ok_or(CoreError::NoAccount)?;
         let start = input.stream_position().map_err(storage)?;
-        {
-            let mut check = BackupReader::open(&mut input, &root)?;
-            while check.read_record()?.is_some() {}
-        }
+        let mut check = self.backup_reader(&mut input)?;
+        while check.read_record()?.is_some() {}
         input.seek(SeekFrom::Start(start)).map_err(storage)?;
-        let mut file = BackupReader::open(&mut input, &root)?;
+        let (report, wanted) = self.apply_backup(&mut self.backup_reader(&mut input)?)?;
+        if !wanted.is_empty() {
+            input.seek(SeekFrom::Start(start)).map_err(storage)?;
+            let mut file = self.backup_reader(&mut input)?;
+            while let Some(record) = file.read_record()? {
+                let Record::Media {
+                    note,
+                    media: variant,
+                } = record
+                else {
+                    continue;
+                };
+                if wanted.contains(&(note, variant.object)) {
+                    let sealed = file.read_media(variant.sealed_len() as usize)?;
+                    media(note, &variant, &sealed)?;
+                }
+            }
+        }
+        Ok(report)
+    }
 
+    /// Open a backup file with this collection's account root; another
+    /// account's is refused.
+    pub fn backup_reader<R: Read>(&self, input: R) -> Result<BackupReader<R>> {
+        let root = self.keyring.account_root()?.ok_or(CoreError::NoAccount)?;
+        BackupReader::open(input, &root)
+    }
+
+    /// Apply everything in a backup file but the attachments, and return which
+    /// attachment variants in it belong here: all but those of a deleted note.
+    ///
+    /// The caller has read `file` to its end once before, so that a damaged
+    /// one changes nothing, and reads it once more for the variants.
+    pub fn apply_backup<R: Read>(
+        &mut self,
+        file: &mut BackupReader<R>,
+    ) -> Result<(RestoreReport, HashSet<(NoteId, MediaObjectId)>)> {
+        let mut wanted = HashSet::new();
         let mut report = RestoreReport::default();
         let mut account_changed = false;
         let mut changed: Vec<NoteId> = Vec::new();
@@ -220,16 +289,10 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
                         ))
                     }
                 },
-                Record::Media {
-                    note,
-                    media: variant,
-                    sealed,
-                } => {
-                    if account::is_deleted(self.account.doc.entries(), note) {
-                        continue;
+                Record::Media { note, media } => {
+                    if !account::is_deleted(self.account.doc.entries(), note) {
+                        wanted.insert((note, media.object));
                     }
-                    media(note, &variant, &sealed)?;
-                    report.media += 1;
                 }
                 Record::End(_) => {}
             }
@@ -267,8 +330,9 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
         }
         report.notes = changed.len() as u32;
         report.unchanged = seen_notes.iter().filter(|id| !changed.contains(id)).count() as u32;
+        report.media = wanted.len() as u32;
         self.refresh_library();
-        Ok(report)
+        Ok((report, wanted))
     }
 
     /// Whether `raw` is an envelope this device has not applied to note `id`.

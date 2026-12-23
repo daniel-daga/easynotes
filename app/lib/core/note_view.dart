@@ -57,6 +57,75 @@ class ItemView {
       'ItemView($id, "$text", checked: $checked, heading: $heading)';
 }
 
+/// Which way a line of a table runs: a row across it, a column down it.
+enum TableAxis { row, column }
+
+/// A table in a note ([ADR 0042](../../../docs/decisions.md#adr-0042)).
+@immutable
+class TableView {
+  const TableView({
+    required this.id,
+    required this.at,
+    required this.rows,
+    required this.columns,
+    required this.cells,
+  });
+
+  final String id;
+
+  /// Where the table's placeholder character is in [NoteView.body], or null for
+  /// a table that has no place there and is drawn at the end of the note.
+  ///
+  /// In Unicode scalar values, as the core counts, and not in the UTF-16 units
+  /// a Dart string is indexed by.
+  final int? at;
+
+  /// The stable IDs of the rows and of the columns, in display order.
+  final List<String> rows;
+  final List<String> columns;
+
+  /// A row at a time, in the order of [rows] and [columns].
+  final List<List<String>> cells;
+
+  /// The most a table can have of each. The core's limits, for not offering what
+  /// it would refuse.
+  static const maxRows = 100;
+  static const maxColumns = 20;
+
+  /// The IDs of the rows, or of the columns.
+  List<String> lines(TableAxis axis) => switch (axis) {
+    TableAxis.row => rows,
+    TableAxis.column => columns,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is TableView && other.at == at && sameContent(other);
+
+  /// Whether [other] is this table saying the same things, wherever in the note
+  /// it stands.
+  bool sameContent(TableView other) {
+    if (other.id != id ||
+        !listEquals(other.rows, rows) ||
+        !listEquals(other.columns, columns) ||
+        other.cells.length != cells.length) {
+      return false;
+    }
+    for (var i = 0; i < cells.length; i++) {
+      if (!listEquals(other.cells[i], cells[i])) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, at, Object.hashAll(rows), Object.hashAll(columns));
+
+  @override
+  String toString() =>
+      'TableView($id, ${rows.length}x${columns.length}, at: $at)';
+}
+
 /// Whether a note is prose or a list of things to tick off.
 ///
 /// Shared, unlike a colour: it lives in the note's own document, so switching a
@@ -92,6 +161,7 @@ class NoteView {
     this.body = '',
     this.colour,
     this.colourSet = false,
+    this.tables = const [],
     this.attachments = const [],
   });
 
@@ -103,6 +173,7 @@ class NoteView {
       body = '',
       colour = null,
       colourSet = false,
+      tables = const [],
       attachments = const [];
 
   /// The revision this view was published at, strictly increasing for the life
@@ -124,6 +195,9 @@ class NoteView {
   /// The note's text. Present whatever [kind] says, as [items] are: a merge can
   /// leave content on the side a conversion emptied, and the rule is that a
   /// screen draws it rather than hiding it.
+  ///
+  /// It has a placeholder character wherever one of [tables] stands. What goes
+  /// out of the app is `NoteCore.bodyText`, which has the table there instead.
   final String body;
 
   /// The colour everyone on the note sees, or null. [colourSet] says whether
@@ -136,6 +210,10 @@ class NoteView {
   /// Already in display order: the core sorts by `(order, id)` so that two
   /// devices showing the same data show it in the same sequence.
   final List<ItemView> items;
+
+  /// In display order: the ones that stand in the body, and then the ones drawn
+  /// at the end of the note. Whatever [kind] says, as the rest is.
+  final List<TableView> tables;
 
   /// Live attachments, in display order, whatever [kind] says. This device's
   /// imports that are not in the note yet are [NoteCore.pendingAttachments].
@@ -152,6 +230,7 @@ class NoteView {
       other.colour == colour &&
       other.colourSet == colourSet &&
       listEquals(other.items, items) &&
+      listEquals(other.tables, tables) &&
       listEquals(other.attachments, attachments);
 
   @override
@@ -162,6 +241,7 @@ class NoteView {
     colour,
     colourSet,
     Object.hashAll(items),
+    Object.hashAll(tables),
     Object.hashAll(attachments),
   );
 }

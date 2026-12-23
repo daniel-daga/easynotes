@@ -81,6 +81,12 @@ test-core:
 test-relay:
     cargo test -p easynotes-relay
 
+# A released app and this tree's on the same note: what somebody who has not
+# updated does to what is new in it. Fetches the release from GitHub, so it is
+# not part of the workspace.
+test-released-client:
+    cargo test --manifest-path tools/released-client/Cargo.toml
+
 # Write this build's compatibility fixtures to compat/v<version>/ (ADR 0029),
 # which every later `cargo test` reads back. Run once per release, before
 # it is tagged, and commit the result; the release workflow refuses a tag

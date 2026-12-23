@@ -1,3 +1,4 @@
-Updates since v0.1.15:
+Updates since v0.1.16:
 
-- Move to another sync server: pick a server you already use, or the one the app comes with, without typing its address or access key
+- A new Settings page now holds what used to sit in the menu
+- Sync & devices, including joining another device, has moved into Settings

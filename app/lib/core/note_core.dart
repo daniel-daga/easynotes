@@ -33,12 +33,82 @@ class UnknownItemException implements Exception {
   String toString() => 'unknown item $itemId';
 }
 
+/// An edit's refusal when the table, row or column it names is no longer in the
+/// note, as [UnknownItemException] is for an item.
+class UnknownTableException implements Exception {
+  const UnknownTableException();
+}
+
+/// A table that a note does not take. [message] is for the person.
+class TableRefusedException implements Exception {
+  const TableRefusedException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 abstract class NoteCore {
   /// The current view, then every subsequent one. Emits immediately on listen.
   Stream<NoteView> watch();
 
   /// The view right now, for the initial frame before the stream fires.
   NoteView get current;
+
+  /// The note's body as text for somewhere outside the app, with its tables
+  /// written out as Markdown. Whatever the kind: a checklist has no body to
+  /// speak of but can have tables, which are drawn under its items.
+  ///
+  /// Not [NoteView.body], which holds a placeholder character where a table
+  /// stands and must not leave the app
+  /// ([ADR 0042](../../../docs/decisions.md#adr-0042)).
+  Future<String> bodyText();
+
+  /// Put a table into the body, on a line of its own at the character [at] (in
+  /// Unicode scalar values, as [editBodySplice] counts), with a row for each of
+  /// [cells], which are all as long. Its ID.
+  Future<String> insertTable(int at, List<List<String>> cells);
+
+  /// Whether [text] is a table written as text — in Markdown, or as copied from
+  /// a spreadsheet — and nothing else, and one a note takes.
+  Future<bool> isTable(String text);
+
+  /// Make a table of [text], which is in the body around the character [near].
+  /// Its ID, or null if the text is not there any more.
+  Future<String?> textToTable(String text, int near);
+
+  /// Write a table out in the body as Markdown, where it stands, and remove it.
+  Future<void> tableToText(String tableId);
+
+  Future<void> removeTable(String tableId);
+
+  /// Add a blank row or column so that it lands at [index]. Its ID.
+  ///
+  /// This and what follows throw [UnknownTableException] for a table, row or
+  /// column that somebody removed, and [TableRefusedException] for one too many.
+  Future<String> insertTableLine(String tableId, TableAxis axis, int index);
+
+  /// Move a row or column so that it lands at [toIndex] among the others.
+  Future<void> moveTableLine(
+    String tableId,
+    TableAxis axis,
+    String lineId,
+    int toIndex,
+  );
+
+  /// Remove a row or column with what is in it. The last one takes the table
+  /// with it.
+  Future<void> removeTableLine(String tableId, TableAxis axis, String lineId);
+
+  /// Change a cell's text as its field did, like [editItemText].
+  Future<int> editCell(
+    String tableId,
+    String rowId,
+    String columnId,
+    String from,
+    String to,
+  );
 
   Future<void> setTitle(String title);
 
@@ -131,14 +201,18 @@ abstract class NoteCore {
   /// tell a finished line from a half-typed one. It is this device's own
   /// memory — no envelope, nothing for a collaborator or the relay to see —
   /// and it is per note, so one list's history is not a profile of a person.
-  Future<void> rememberItem(String text);
+  ///
+  /// [replacing] is what the row said when it was last left. Its use moves to
+  /// [text], so a corrected typo is not remembered beside the correction.
+  Future<void> rememberItem(String text, {String? replacing});
 
   /// The lines to offer back for this note, best first, at most [limit].
   ///
-  /// [prefix] is what has been typed so far: empty for a strip of suggestions
-  /// beside a blank row, otherwise the half-typed line being completed.
-  /// Anything the note already says is left out. Empty when this person has
-  /// turned suggestions off, which the library setting holds.
+  /// [prefix] is what has been typed so far: empty for a blank row, otherwise
+  /// the half-typed line being completed. A blank row is offered only what was
+  /// added more than once or is crossed off. Items still open are left out, and
+  /// crossed-off ones are offered whoever wrote them. Empty when this person
+  /// has turned suggestions off, which the library setting holds.
   Future<List<String>> suggestions(String prefix, {int limit = 5});
 
   /// Forget what this person has added to this note.

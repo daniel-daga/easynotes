@@ -31,16 +31,24 @@
 //! people typing into one line at once must both keep their words. What that
 //! costs on a real collision is that the two insertions sit next to each other —
 //! `"cheesewhiskey"` — rather than one replacing the other.
+//!
+//! A table's cell is a text object at the root that nobody creates in advance
+//! (see [`super::table`]), so two devices can each make one under the same key.
+//! Unlike the body, both are kept: Automerge still holds the one that lost, so a
+//! cell is every text object under its key, one after the other, and an edit
+//! goes to whichever of them it falls in.
 
 use super::attachment_fields as field;
+use super::table::{self, Axis, NewTable, RawTable, TableLine};
 use super::{
     attachment_key, attachment_view, left_key, live_objects, name_key, parse_attachment_key,
-    parse_left_key, parse_name_key, sort_attachments, sort_items, Colour, Edit, ItemView, NoteDoc,
-    NoteKind, NoteView,
+    parse_left_key, parse_name_key, sort_attachments, sort_items, splice, Colour, Edit, ItemView,
+    NoteDoc, NoteKind, NoteView,
 };
 use crate::attachment::Media;
 use crate::error::{CoreError, Result};
-use crate::ids::ItemId;
+use crate::ids::{ItemId, LineId, TableId};
+use automerge::marks::{ExpandMark, Mark};
 use automerge::transaction::Transactable;
 use automerge::transaction::Transaction;
 use automerge::{Automerge, AutomergeError, ObjId, ObjType, ReadDoc, ScalarValue, Value, ROOT};
@@ -121,6 +129,218 @@ impl AutomergeNote {
             _ => tx.put_object(obj, TEXT, ObjType::Text)?,
         };
         tx.update_text(&text_obj, text)
+    }
+
+    fn table_obj(doc: &impl ReadDoc, id: TableId) -> Option<ObjId> {
+        match doc.get(ROOT, table::table_key(id)) {
+            Ok(Some((Value::Object(ObjType::Map), obj))) => Some(obj),
+            _ => None,
+        }
+    }
+
+    fn line_ids(doc: &impl ReadDoc, obj: &ObjId, axis: Axis) -> Vec<LineId> {
+        doc.keys(obj)
+            .filter_map(|key| table::parse_line_key(&key))
+            .filter_map(|(a, id)| (a == axis).then_some(id))
+            .collect()
+    }
+
+    fn add_line(
+        tx: &mut Transaction,
+        obj: &ObjId,
+        axis: Axis,
+        id: LineId,
+        order: &str,
+    ) -> std::result::Result<(), AutomergeError> {
+        let line = tx.put_object(obj, table::line_key(axis, id), ObjType::Map)?;
+        tx.put(&line, table::field::ORDER, order)
+    }
+
+    /// The text objects a cell is made of: none, one, or one for each device
+    /// that started it at the same moment. In the order of the operations that
+    /// made them, which is the same on every device.
+    fn cell_objs(doc: &impl ReadDoc, key: &str) -> Vec<ObjId> {
+        doc.get_all(ROOT, key)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|(value, obj)| matches!(value, Value::Object(ObjType::Text)).then_some(obj))
+            .collect()
+    }
+
+    fn cell_text(doc: &impl ReadDoc, key: &str) -> String {
+        Self::cell_objs(doc, key)
+            .iter()
+            .map(|obj| doc.text(obj).unwrap_or_default())
+            .collect()
+    }
+
+    fn set_cell(
+        tx: &mut Transaction,
+        key: &str,
+        text: &str,
+    ) -> std::result::Result<(), AutomergeError> {
+        let mut objs = Self::cell_objs(tx, key);
+        if objs.is_empty() {
+            if text.is_empty() {
+                return Ok(());
+            }
+            objs.push(tx.put_object(ROOT, key, ObjType::Text)?);
+        }
+        let old = Self::cell_text(tx, key);
+        let Some((at, deleted, inserted)) = splice(&old, text) else {
+            return Ok(());
+        };
+        let end = old[..at + deleted].chars().count();
+        let at = old[..at].chars().count();
+        let mut inserted = Some(inserted);
+        let mut start = 0;
+        for obj in &objs {
+            let stop = start + tx.text(obj)?.chars().count();
+            let from = at.clamp(start, stop);
+            let to = end.clamp(start, stop);
+            let text = if at <= stop { inserted.take() } else { None };
+            tx.splice_text(
+                obj,
+                from - start,
+                (to - from) as isize,
+                text.unwrap_or_default(),
+            )?;
+            start = stop;
+        }
+        Ok(())
+    }
+
+    /// Every anchor in the body.
+    fn anchors(doc: &impl ReadDoc) -> Vec<(TableId, usize)> {
+        let Some(body) = Self::body_obj(doc) else {
+            return Vec::new();
+        };
+        let text: Vec<char> = doc.text(&body).unwrap_or_default().chars().collect();
+        let mut found = Vec::new();
+        for mark in doc.marks(&body).unwrap_or_default() {
+            let ScalarValue::Str(id) = mark.value() else {
+                continue;
+            };
+            if mark.name() != table::ANCHOR_ATTR {
+                continue;
+            }
+            let run: String = text[mark.start..mark.end].iter().collect();
+            found.extend(
+                table::anchors([(run.as_str(), Some(id.as_str()))])
+                    .into_iter()
+                    .map(|(table, at)| (table, mark.start + at)),
+            );
+        }
+        found.sort_by_key(|(_, at)| *at);
+        found
+    }
+
+    fn add_table(tx: &mut Transaction, new: &NewTable) -> std::result::Result<(), AutomergeError> {
+        let body = match Self::body_obj(tx) {
+            Some(obj) => obj,
+            None => tx.put_object(ROOT, BODY, ObjType::Text)?,
+        };
+        let line = format!(
+            "{}{}{}",
+            if new.break_before { "\n" } else { "" },
+            table::ANCHOR,
+            if new.break_after { "\n" } else { "" },
+        );
+        tx.splice_text(&body, new.at, new.replaces as isize, &line)?;
+        let at = new.at + usize::from(new.break_before);
+        tx.mark(
+            &body,
+            Mark::new(table::ANCHOR_ATTR.into(), new.id.encode(), at, at + 1),
+            ExpandMark::None,
+        )?;
+
+        let obj = tx.put_object(ROOT, table::table_key(new.id), ObjType::Map)?;
+        tx.put(&obj, table::field::ORDER, new.order.as_str())?;
+        for (axis, lines) in [(Axis::Row, &new.rows), (Axis::Column, &new.columns)] {
+            for line in lines {
+                Self::add_line(tx, &obj, axis, line.id, &line.order)?;
+            }
+        }
+        for (row, cells) in new.rows.iter().zip(&new.cells) {
+            for (column, text) in new.columns.iter().zip(cells) {
+                Self::set_cell(tx, &table::cell_key(new.id, row.id, column.id), text)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn remove_table(
+        tx: &mut Transaction,
+        id: TableId,
+        text: Option<&str>,
+    ) -> std::result::Result<(), AutomergeError> {
+        if let Some(text) = text {
+            let body = match Self::body_obj(tx) {
+                Some(obj) => obj,
+                None => tx.put_object(ROOT, BODY, ObjType::Text)?,
+            };
+            match Self::anchors(tx).into_iter().find(|(t, _)| *t == id) {
+                Some((_, at)) => tx.splice_text(&body, at, 1, text)?,
+                None => {
+                    let before = tx.text(&body)?;
+                    let text = table::on_a_new_line(&before, text);
+                    tx.splice_text(&body, before.chars().count(), 0, &text)?;
+                }
+            }
+        }
+        while let (Some(body), Some((_, at))) = (
+            Self::body_obj(tx),
+            Self::anchors(tx).into_iter().find(|(t, _)| *t == id),
+        ) {
+            let (start, len) = table::anchor_cut(&tx.text(&body)?, at);
+            tx.splice_text(&body, start, len as isize, "")?;
+        }
+        let Some(obj) = Self::table_obj(tx, id) else {
+            return Ok(());
+        };
+        tx.put(&obj, table::field::REMOVED, true)?;
+        for axis in [Axis::Row, Axis::Column] {
+            for line in Self::line_ids(tx, &obj, axis) {
+                Self::remove_line(tx, id, axis, line)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn remove_line(
+        tx: &mut Transaction,
+        id: TableId,
+        axis: Axis,
+        line: LineId,
+    ) -> std::result::Result<(), AutomergeError> {
+        let Some(obj) = Self::table_obj(tx, id) else {
+            return Ok(());
+        };
+        for other in Self::line_ids(tx, &obj, axis.other()) {
+            Self::set_cell(tx, &table::crossing_key(id, axis, line, other), "")?;
+        }
+        tx.delete(&obj, table::line_key(axis, line))
+    }
+
+    fn raw_table(doc: &Automerge, obj: &ObjId) -> RawTable {
+        let lines = doc
+            .keys(obj)
+            .filter_map(|key| {
+                let (axis, id) = table::parse_line_key(&key)?;
+                match doc.get(obj, &key) {
+                    Ok(Some((Value::Object(ObjType::Map), line))) => {
+                        let order = Self::str_at(doc, &line, table::field::ORDER);
+                        Some((axis, TableLine { id, order }))
+                    }
+                    _ => None,
+                }
+            })
+            .collect();
+        RawTable {
+            order: Self::str_at(doc, obj, table::field::ORDER),
+            removed: Self::bool_at(doc, obj, table::field::REMOVED),
+            lines,
+        }
     }
 
     fn bool_at(doc: &Automerge, obj: &ObjId, prop: &str) -> bool {
@@ -273,6 +493,43 @@ impl NoteDoc for AutomergeNote {
                             }
                         }
                     }
+                    Edit::AddTable(new) => Self::add_table(tx, new)?,
+                    Edit::RemoveTable { id, text } => Self::remove_table(tx, *id, text.as_deref())?,
+                    Edit::AddTableLine {
+                        table,
+                        axis,
+                        id,
+                        order,
+                    } => {
+                        if let Some(obj) = Self::table_obj(tx, *table) {
+                            Self::add_line(tx, &obj, *axis, *id, order)?;
+                        }
+                    }
+                    Edit::MoveTableLine {
+                        table,
+                        axis,
+                        id,
+                        order,
+                    } => {
+                        if let Some(obj) = Self::table_obj(tx, *table) {
+                            if let Some((Value::Object(_), line)) =
+                                tx.get(&obj, table::line_key(*axis, *id))?
+                            {
+                                tx.put(&line, table::field::ORDER, order.as_str())?;
+                            }
+                        }
+                    }
+                    Edit::RemoveTableLine { table, axis, id } => {
+                        Self::remove_line(tx, *table, *axis, *id)?;
+                    }
+                    Edit::SetCell {
+                        table,
+                        row,
+                        column,
+                        text,
+                    } => {
+                        Self::set_cell(tx, &table::cell_key(*table, *row, *column), text)?;
+                    }
                     Edit::SetMemberName { member, record } => {
                         tx.put(ROOT, name_key(*member), record.as_str())?;
                     }
@@ -319,6 +576,7 @@ impl NoteDoc for AutomergeNote {
         let mut dropped_items = Vec::new();
         let mut attachments = Vec::new();
         let mut retired_attachments = Vec::new();
+        let mut raw_tables = Vec::new();
         for key in self.doc.keys(ROOT) {
             if key == TITLE || key == KIND || key == BODY || key == COLOUR {
                 continue;
@@ -335,6 +593,12 @@ impl NoteDoc for AutomergeNote {
                         Some(view) => attachments.push(view),
                         None => retired_attachments.push(id),
                     }
+                }
+                continue;
+            }
+            if let Some(id) = table::parse_table_key(&key) {
+                if let Some(obj) = Self::table_obj(&self.doc, id) {
+                    raw_tables.push((id, Self::raw_table(&self.doc, &obj)));
                 }
                 continue;
             }
@@ -362,6 +626,15 @@ impl NoteDoc for AutomergeNote {
                 heading: Self::bool_at(&self.doc, &obj, HEADING),
             });
         }
+        let mut tables = Vec::new();
+        if !raw_tables.is_empty() {
+            table::hide_stray_anchors(&mut items, &mut dropped_items);
+            let anchors = Self::anchors(&self.doc);
+            tables.extend(raw_tables.into_iter().filter_map(|(id, raw)| {
+                table::table_view(id, raw, &anchors, |key| Self::cell_text(&self.doc, key))
+            }));
+            table::sort_tables(&mut tables);
+        }
         sort_items(&mut items);
         sort_attachments(&mut attachments);
         retired_attachments.sort();
@@ -380,6 +653,7 @@ impl NoteDoc for AutomergeNote {
             attachments,
             retired_attachments,
             dropped_items,
+            tables,
         }
     }
 
