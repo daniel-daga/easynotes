@@ -67,7 +67,9 @@ void main() {
     );
   });
 
-  testWidgets('the licence page is given the bundled font', (tester) async {
+  testWidgets('the licence page is given the bundled font and PDFium', (
+    tester,
+  ) async {
     registerBundledLicenses();
     final licenses = await tester.runAsync(
       () => LicenseRegistry.licenses.toList(),
@@ -77,6 +79,12 @@ void main() {
     expect(
       roboto.single.paragraphs.map((p) => p.text).join(' '),
       contains('Apache License'),
+    );
+    final pdfium = licenses.where((l) => l.packages.contains('PDFium'));
+    expect(pdfium, hasLength(1));
+    expect(
+      pdfium.single.paragraphs.map((p) => p.text).join(' '),
+      contains('The PDFium Authors'),
     );
   });
 }

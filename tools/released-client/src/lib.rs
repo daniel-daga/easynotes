@@ -178,6 +178,20 @@ macro_rules! device {
                         .base
                 }
 
+                /// The attachments it can draw, and how many it cannot.
+                pub fn attachments(&self) -> (Vec<String>, usize) {
+                    let view = self.core.view(self.id).unwrap();
+                    let drawn = view.attachments.into_iter().map(|a| a.media.name);
+                    (drawn.collect(), view.retired_attachments.len())
+                }
+
+                /// The objects it tells the relay to keep.
+                pub fn keeps(&mut self) -> Vec<String> {
+                    let request = self.core.compaction(self.id, 1).unwrap();
+                    let listed = request.expect("a base").media.expect("a list");
+                    listed.into_iter().map(|object| object.encode()).collect()
+                }
+
                 pub fn body(&self) -> String {
                     self.core.view(self.id).unwrap().body
                 }
@@ -204,4 +218,5 @@ macro_rules! device {
 device!(new, current);
 device!(old, before_tables);
 
+mod pdfs;
 mod tables;

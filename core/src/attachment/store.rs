@@ -150,13 +150,13 @@ impl MediaStore {
             .read_exact(&mut chunk)
             .map_err(|_| refused("the file ended early"))?;
 
-        let (format, width, height) = inspect_original(&chunk, len)?;
+        let (format, width, height) = inspect_original(&chunk, len, hints.documents)?;
 
         let thumbnail = match thumbnail {
-            Some(t) if format.kind() == AttachmentKind::Image => {
+            Some(t) if format.kind() != AttachmentKind::Audio => {
                 Some(self.write_thumbnail(note, id, &key, &t.bytes)?)
             }
-            Some(_) => return Err(refused("only an image has a thumbnail")),
+            Some(_) => return Err(refused("a sound file has no thumbnail")),
             None => None,
         };
 
@@ -204,6 +204,7 @@ impl MediaStore {
             width,
             height,
             duration_ms: hints.duration_ms,
+            pages: hints.pages,
             key: Some(key),
             original,
             thumbnail,

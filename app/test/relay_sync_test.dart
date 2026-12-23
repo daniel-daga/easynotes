@@ -31,6 +31,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
+import 'support/pdf.dart';
+
 /// Long enough that a loaded machine is slow rather than red.
 const patience = Duration(seconds: 20);
 
@@ -264,6 +266,12 @@ void main() {
           ),
           throwsA(anything),
         );
+        // Nor can a screen add a PDF yet, though one that is there is drawn.
+        await expectLater(
+          core.importAttachment('lease.pdf', pdf()),
+          throwsA(anything),
+        );
+        expect(await core.pendingAttachments(), isEmpty);
         await core.removeAttachment(added.id);
         await _until(
           core.watch(),
@@ -334,6 +342,32 @@ void main() {
       },
       skip: skip,
     );
+    test('a PDF reaches the other person, pages and preview', () async {
+      final (aLibrary, a) = await open();
+      final (bLibrary, b) = await share(aLibrary, aLibrary.notes.single.id);
+      final lease = pdf(pages: 3);
+      final firstPage = _png(362, 512, 4000);
+      final added = await a.importDocument(
+        'lease.pdf',
+        lease,
+        thumbnail: firstPage,
+        pages: 3,
+      );
+      await _until(
+        b.watch(),
+        (view) => view.attachments.any((x) => x.id == added.id),
+        'B never saw the PDF',
+      );
+      final shown = b.current.attachments.single;
+      expect(shown.kind, AttachmentKind.document);
+      expect(shown.mime, 'application/pdf');
+      expect(shown.pages, 3);
+      expect(await fetched(b, added.id, thumbnail: true), firstPage);
+      expect(await fetched(b, added.id), lease);
+      final card = bLibrary.notes.single;
+      expect([card.documents, card.images, card.cover], [1, 0, null]);
+    }, skip: skip);
+
     test(
       'an import made offline waits for the relay rather than being published',
       () async {
@@ -739,10 +773,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 50));
       }
       expect(await bGroceries.readAttachment(added.id), photo);
-      expect(
-        await bGroceries.readAttachment(added.id, thumbnail: true),
-        thumb,
-      );
+      expect(await bGroceries.readAttachment(added.id, thumbnail: true), thumb);
       expect(
         await a.movePreview(),
         const RelayMovePreview(notes: 1),

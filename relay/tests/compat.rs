@@ -34,7 +34,7 @@ mod support;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use easynotes_core::account::RecoveryPhrase;
-use easynotes_core::attachment::store::{ImportHints, MediaStore};
+use easynotes_core::attachment::store::{ImportHints, MediaStore, ThumbnailInput};
 use easynotes_core::attachment::Variant;
 use easynotes_core::crdt::{Axis, Colour, DefaultNoteDoc, NoteView};
 use easynotes_core::crypto::{DeviceIdentity, MasterKey};
@@ -366,9 +366,19 @@ fn import(rows: &BTreeMap<String, String>) -> Vec<(String, Vec<u8>)> {
 /// because every release adds a copy of it to the repository twice; chunked
 /// uploads are `media.rs`'s to test, not this file's.
 fn png(len: usize) -> Vec<u8> {
+    png_of(640, 480, len)
+}
+
+fn png_of(width: u32, height: u32, len: usize) -> Vec<u8> {
     let mut bytes = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
-    bytes.extend_from_slice(&640u32.to_be_bytes());
-    bytes.extend_from_slice(&480u32.to_be_bytes());
+    bytes.extend_from_slice(&width.to_be_bytes());
+    bytes.extend_from_slice(&height.to_be_bytes());
+    bytes.extend((0..len - bytes.len()).map(|i| (i * 31 % 251) as u8));
+    bytes
+}
+
+fn pdf(len: usize) -> Vec<u8> {
+    let mut bytes = b"%PDF-1.7\n".to_vec();
     bytes.extend((0..len - bytes.len()).map(|i| (i * 31 % 251) as u8));
     bytes
 }
@@ -541,20 +551,39 @@ async fn write_compat_fixtures() {
             ImportHints::default(),
         )
         .unwrap();
+    let lease = pdf(30_000);
+    let staged_lease = ada_media
+        .import(
+            letter,
+            "lease.pdf",
+            lease.as_slice(),
+            lease.len() as u64,
+            Some(ThumbnailInput {
+                bytes: png_of(362, 512, 400),
+            }),
+            ImportHints {
+                pages: Some(2),
+                documents: true,
+                ..ImportHints::default()
+            },
+        )
+        .unwrap();
     let token = authenticate(&http, None, &DeviceIdentity::generate())
         .await
         .unwrap();
-    upload_media(&http, &token, &ada_media, letter, &staged.media)
-        .await
-        .unwrap();
-    let envelope = ada
-        .core
-        .lock()
-        .unwrap()
-        .add_attachment(letter, staged.id, staged.media.clone())
-        .unwrap();
-    ada.publish(letter, envelope);
-    ada_media.settle(staged.id).unwrap();
+    for staged in [&staged, &staged_lease] {
+        upload_media(&http, &token, &ada_media, letter, &staged.media)
+            .await
+            .unwrap();
+        let envelope = ada
+            .core
+            .lock()
+            .unwrap()
+            .add_attachment(letter, staged.id, staged.media.clone())
+            .unwrap();
+        ada.publish(letter, envelope);
+        ada_media.settle(staged.id).unwrap();
+    }
     ada.wait_until_synced().await;
 
     // The checklist shared with the guest, who adds to it.
@@ -609,7 +638,7 @@ async fn write_compat_fixtures() {
         let mut core = tab.core.lock().unwrap();
         core.notes().unwrap().len() == 2
             && core.view(groceries).is_ok_and(|v| v.items.len() == 11)
-            && core.view(letter).is_ok_and(|v| v.attachments.len() == 1)
+            && core.view(letter).is_ok_and(|v| v.attachments.len() == 2)
     })
     .await;
     tab.wait_until_synced().await;
@@ -644,6 +673,7 @@ async fn write_compat_fixtures() {
     };
     assert_eq!(notes.len(), 2);
     assert_eq!(notes[1].attachments[0].sha256, sha256(&photo));
+    assert_eq!(notes[1].attachments[1].sha256, sha256(&lease));
     let places: Vec<bool> = notes[1].tables.iter().map(|t| t.at.is_some()).collect();
     assert_eq!(places, [true, false], "a table in the text and one without");
     assert_eq!(

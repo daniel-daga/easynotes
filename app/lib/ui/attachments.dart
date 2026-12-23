@@ -1,4 +1,4 @@
-/// A note's photos and sound files, as the editor draws them.
+/// A note's photos, sound files and PDFs, as the editor draws them.
 ///
 /// Display only. Where the bytes come from, whether an upload is waiting and
 /// what removing one means are the screen's and the core's; these widgets are
@@ -489,8 +489,86 @@ class AttachmentAudioRow extends StatelessWidget {
   }
 }
 
-/// The overflow menu an attachment carries, in the viewer and on a sound
-/// file's row.
+/// One PDF below the note's content: its first page small, what it is called
+/// and how long it is. Tapping it opens it.
+class AttachmentDocumentRow extends StatelessWidget {
+  const AttachmentDocumentRow({
+    super.key,
+    required this.document,
+    required this.read,
+    required this.transfers,
+    required this.onOpen,
+    required this.onAction,
+    required this.onRetry,
+    this.canMoveEarlier = false,
+    this.canMoveLater = false,
+  });
+
+  final AttachmentView document;
+  final AttachmentReader read;
+  final List<AttachmentTransfer> transfers;
+  final VoidCallback onOpen;
+  final ValueChanged<AttachmentAction> onAction;
+  final VoidCallback onRetry;
+  final bool canMoveEarlier;
+  final bool canMoveLater;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final status = attachmentStatus(document, transfers);
+    final facts = [
+      if (document.pages case final pages?)
+        pages == 1 ? '1 page' : '$pages pages',
+      formatSize(document.size),
+    ].join(' · ');
+    return ListTile(
+      key: ValueKey('attachment:${document.id}'),
+      onTap: onOpen,
+      leading: SizedBox(
+        width: 40,
+        height: 56,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: ColoredBox(
+            color: theme.colorScheme.surfaceContainerHighest,
+            child: document.hasThumbnail
+                ? AttachmentImage(
+                    id: document.id,
+                    read: read,
+                    thumbnail: true,
+                    fit: BoxFit.cover,
+                    revision: Object.hashAll(transfers),
+                  )
+                : Icon(
+                    Icons.picture_as_pdf_outlined,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+          ),
+        ),
+      ),
+      title: Text(document.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(status == null ? facts : '$facts · ${status.text}'),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (status?.retry ?? false)
+            TextButton(onPressed: onRetry, child: const Text('Retry')),
+          AttachmentMenu(
+            pending: document.pending,
+            onAction: onAction,
+            describe: false,
+            canMoveEarlier: canMoveEarlier,
+            canMoveLater: canMoveLater,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The overflow menu an attachment carries, in the viewers and on the row of
+/// a sound file or a PDF.
 class AttachmentMenu extends StatelessWidget {
   const AttachmentMenu({
     super.key,

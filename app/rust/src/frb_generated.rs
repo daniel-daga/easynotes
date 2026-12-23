@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1136144253;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1850561911;
 
 // Section: executor
 
@@ -6059,6 +6059,72 @@ fn wire__crate__api__notes__Note_import_attachment_file_impl(
         },
     )
 }
+fn wire__crate__api__notes__Note_import_document_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Note_import_document",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Note>,
+            >>::sse_decode(&mut deserializer);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            let api_bytes = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_thumbnail = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
+            let api_pages = <Option<u32>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::notes::Note::import_document(
+                            &*api_that_guard,
+                            api_name,
+                            api_bytes,
+                            api_thumbnail,
+                            api_pages,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__notes__Note_insert_item_after_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -7885,6 +7951,7 @@ impl SseDecode for crate::api::notes::AttachmentKindView {
         return match inner {
             0 => crate::api::notes::AttachmentKindView::Image,
             1 => crate::api::notes::AttachmentKindView::Audio,
+            2 => crate::api::notes::AttachmentKindView::Document,
             _ => unreachable!("Invalid variant for AttachmentKindView: {}", inner),
         };
     }
@@ -7901,6 +7968,7 @@ impl SseDecode for crate::api::notes::AttachmentView {
         let mut var_width = <Option<u32>>::sse_decode(deserializer);
         let mut var_height = <Option<u32>>::sse_decode(deserializer);
         let mut var_durationMs = <Option<u64>>::sse_decode(deserializer);
+        let mut var_pages = <Option<u32>>::sse_decode(deserializer);
         let mut var_description = <String>::sse_decode(deserializer);
         let mut var_thumbnailWidth = <Option<u32>>::sse_decode(deserializer);
         let mut var_thumbnailHeight = <Option<u32>>::sse_decode(deserializer);
@@ -7914,6 +7982,7 @@ impl SseDecode for crate::api::notes::AttachmentView {
             width: var_width,
             height: var_height,
             duration_ms: var_durationMs,
+            pages: var_pages,
             description: var_description,
             thumbnail_width: var_thumbnailWidth,
             thumbnail_height: var_thumbnailHeight,
@@ -8393,6 +8462,7 @@ impl SseDecode for crate::api::notes::NoteSummaryView {
         let mut var_preview = <Vec<String>>::sse_decode(deserializer);
         let mut var_images = <u32>::sse_decode(deserializer);
         let mut var_audio = <u32>::sse_decode(deserializer);
+        let mut var_documents = <u32>::sse_decode(deserializer);
         let mut var_cover = <Option<String>>::sse_decode(deserializer);
         let mut var_coverWidth = <Option<u32>>::sse_decode(deserializer);
         let mut var_coverHeight = <Option<u32>>::sse_decode(deserializer);
@@ -8411,6 +8481,7 @@ impl SseDecode for crate::api::notes::NoteSummaryView {
             preview: var_preview,
             images: var_images,
             audio: var_audio,
+            documents: var_documents,
             cover: var_cover,
             cover_width: var_coverWidth,
             cover_height: var_coverHeight,
@@ -9151,52 +9222,55 @@ fn pde_ffi_dispatcher_primary_impl(
             data_len,
         ),
         115 => {
+            wire__crate__api__notes__Note_import_document_impl(port, ptr, rust_vec_len, data_len)
+        }
+        116 => {
             wire__crate__api__notes__Note_insert_item_after_impl(port, ptr, rust_vec_len, data_len)
         }
-        116 => wire__crate__api__notes__Note_insert_table_impl(port, ptr, rust_vec_len, data_len),
-        117 => {
+        117 => wire__crate__api__notes__Note_insert_table_impl(port, ptr, rust_vec_len, data_len),
+        118 => {
             wire__crate__api__notes__Note_insert_table_line_impl(port, ptr, rust_vec_len, data_len)
         }
-        118 => wire__crate__api__notes__Note_is_table_impl(port, ptr, rust_vec_len, data_len),
-        119 => {
+        119 => wire__crate__api__notes__Note_is_table_impl(port, ptr, rust_vec_len, data_len),
+        120 => {
             wire__crate__api__notes__Note_move_attachment_impl(port, ptr, rust_vec_len, data_len)
         }
-        120 => wire__crate__api__notes__Note_move_item_impl(port, ptr, rust_vec_len, data_len),
-        121 => {
+        121 => wire__crate__api__notes__Note_move_item_impl(port, ptr, rust_vec_len, data_len),
+        122 => {
             wire__crate__api__notes__Note_move_table_line_impl(port, ptr, rust_vec_len, data_len)
         }
-        122 => wire__crate__api__notes__Note_pending_attachments_impl(
+        123 => wire__crate__api__notes__Note_pending_attachments_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        123 => {
+        124 => {
             wire__crate__api__notes__Note_read_attachment_impl(port, ptr, rust_vec_len, data_len)
         }
-        124 => wire__crate__api__notes__Note_remember_item_impl(port, ptr, rust_vec_len, data_len),
-        125 => {
+        125 => wire__crate__api__notes__Note_remember_item_impl(port, ptr, rust_vec_len, data_len),
+        126 => {
             wire__crate__api__notes__Note_remove_attachment_impl(port, ptr, rust_vec_len, data_len)
         }
-        126 => wire__crate__api__notes__Note_remove_item_impl(port, ptr, rust_vec_len, data_len),
-        127 => wire__crate__api__notes__Note_remove_table_impl(port, ptr, rust_vec_len, data_len),
-        128 => {
+        127 => wire__crate__api__notes__Note_remove_item_impl(port, ptr, rust_vec_len, data_len),
+        128 => wire__crate__api__notes__Note_remove_table_impl(port, ptr, rust_vec_len, data_len),
+        129 => {
             wire__crate__api__notes__Note_remove_table_line_impl(port, ptr, rust_vec_len, data_len)
         }
-        130 => wire__crate__api__notes__Note_set_checked_impl(port, ptr, rust_vec_len, data_len),
-        131 => wire__crate__api__notes__Note_set_collapsed_impl(port, ptr, rust_vec_len, data_len),
-        132 => wire__crate__api__notes__Note_set_heading_impl(port, ptr, rust_vec_len, data_len),
-        133 => wire__crate__api__notes__Note_set_item_text_impl(port, ptr, rust_vec_len, data_len),
-        134 => wire__crate__api__notes__Note_set_kind_impl(port, ptr, rust_vec_len, data_len),
-        135 => wire__crate__api__notes__Note_set_title_impl(port, ptr, rust_vec_len, data_len),
-        136 => wire__crate__api__notes__Note_split_item_impl(port, ptr, rust_vec_len, data_len),
-        137 => wire__crate__api__notes__Note_stop_watching_impl(port, ptr, rust_vec_len, data_len),
-        138 => wire__crate__api__notes__Note_suggestions_impl(port, ptr, rust_vec_len, data_len),
-        140 => wire__crate__api__notes__Note_table_to_text_impl(port, ptr, rust_vec_len, data_len),
-        141 => wire__crate__api__notes__Note_text_to_table_impl(port, ptr, rust_vec_len, data_len),
-        143 => wire__crate__api__notes__Note_watch_impl(port, ptr, rust_vec_len, data_len),
-        144 => wire__crate__api__notes__Note_watch_sync_impl(port, ptr, rust_vec_len, data_len),
-        145 => wire__crate__api__notes__init_app_impl(port, ptr, rust_vec_len, data_len),
+        131 => wire__crate__api__notes__Note_set_checked_impl(port, ptr, rust_vec_len, data_len),
+        132 => wire__crate__api__notes__Note_set_collapsed_impl(port, ptr, rust_vec_len, data_len),
+        133 => wire__crate__api__notes__Note_set_heading_impl(port, ptr, rust_vec_len, data_len),
+        134 => wire__crate__api__notes__Note_set_item_text_impl(port, ptr, rust_vec_len, data_len),
+        135 => wire__crate__api__notes__Note_set_kind_impl(port, ptr, rust_vec_len, data_len),
+        136 => wire__crate__api__notes__Note_set_title_impl(port, ptr, rust_vec_len, data_len),
+        137 => wire__crate__api__notes__Note_split_item_impl(port, ptr, rust_vec_len, data_len),
+        138 => wire__crate__api__notes__Note_stop_watching_impl(port, ptr, rust_vec_len, data_len),
+        139 => wire__crate__api__notes__Note_suggestions_impl(port, ptr, rust_vec_len, data_len),
+        141 => wire__crate__api__notes__Note_table_to_text_impl(port, ptr, rust_vec_len, data_len),
+        142 => wire__crate__api__notes__Note_text_to_table_impl(port, ptr, rust_vec_len, data_len),
+        144 => wire__crate__api__notes__Note_watch_impl(port, ptr, rust_vec_len, data_len),
+        145 => wire__crate__api__notes__Note_watch_sync_impl(port, ptr, rust_vec_len, data_len),
+        146 => wire__crate__api__notes__init_app_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -9241,10 +9315,10 @@ fn pde_ffi_dispatcher_sync_impl(
         88 => wire__crate__api__notes__Library_ticked_shown_impl(ptr, rust_vec_len, data_len),
         90 => wire__crate__api__notes__Library_unwritten_batches_impl(ptr, rust_vec_len, data_len),
         112 => wire__crate__api__notes__Note_id_impl(ptr, rust_vec_len, data_len),
-        129 => wire__crate__api__notes__Note_send_held_edits_impl(ptr, rust_vec_len, data_len),
-        139 => wire__crate__api__notes__Note_sync_status_impl(ptr, rust_vec_len, data_len),
-        142 => wire__crate__api__notes__Note_view_impl(ptr, rust_vec_len, data_len),
-        146 => wire__crate__api__notes__master_key_beside_the_database_impl(
+        130 => wire__crate__api__notes__Note_send_held_edits_impl(ptr, rust_vec_len, data_len),
+        140 => wire__crate__api__notes__Note_sync_status_impl(ptr, rust_vec_len, data_len),
+        143 => wire__crate__api__notes__Note_view_impl(ptr, rust_vec_len, data_len),
+        147 => wire__crate__api__notes__master_key_beside_the_database_impl(
             ptr,
             rust_vec_len,
             data_len,
@@ -9312,6 +9386,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::notes::AttachmentKindView {
         match self {
             Self::Image => 0.into_dart(),
             Self::Audio => 1.into_dart(),
+            Self::Document => 2.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -9339,6 +9414,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::notes::AttachmentView {
             self.width.into_into_dart().into_dart(),
             self.height.into_into_dart().into_dart(),
             self.duration_ms.into_into_dart().into_dart(),
+            self.pages.into_into_dart().into_dart(),
             self.description.into_into_dart().into_dart(),
             self.thumbnail_width.into_into_dart().into_dart(),
             self.thumbnail_height.into_into_dart().into_dart(),
@@ -9669,6 +9745,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::notes::NoteSummaryView {
             self.preview.into_into_dart().into_dart(),
             self.images.into_into_dart().into_dart(),
             self.audio.into_into_dart().into_dart(),
+            self.documents.into_into_dart().into_dart(),
             self.cover.into_into_dart().into_dart(),
             self.cover_width.into_into_dart().into_dart(),
             self.cover_height.into_into_dart().into_dart(),
@@ -10335,6 +10412,7 @@ impl SseEncode for crate::api::notes::AttachmentKindView {
             match self {
                 crate::api::notes::AttachmentKindView::Image => 0,
                 crate::api::notes::AttachmentKindView::Audio => 1,
+                crate::api::notes::AttachmentKindView::Document => 2,
                 _ => {
                     unimplemented!("");
                 }
@@ -10355,6 +10433,7 @@ impl SseEncode for crate::api::notes::AttachmentView {
         <Option<u32>>::sse_encode(self.width, serializer);
         <Option<u32>>::sse_encode(self.height, serializer);
         <Option<u64>>::sse_encode(self.duration_ms, serializer);
+        <Option<u32>>::sse_encode(self.pages, serializer);
         <String>::sse_encode(self.description, serializer);
         <Option<u32>>::sse_encode(self.thumbnail_width, serializer);
         <Option<u32>>::sse_encode(self.thumbnail_height, serializer);
@@ -10751,6 +10830,7 @@ impl SseEncode for crate::api::notes::NoteSummaryView {
         <Vec<String>>::sse_encode(self.preview, serializer);
         <u32>::sse_encode(self.images, serializer);
         <u32>::sse_encode(self.audio, serializer);
+        <u32>::sse_encode(self.documents, serializer);
         <Option<String>>::sse_encode(self.cover, serializer);
         <Option<u32>>::sse_encode(self.cover_width, serializer);
         <Option<u32>>::sse_encode(self.cover_height, serializer);

@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:easynotes/core/attachment_files.dart';
 import 'support/fake_note_library.dart';
+import 'support/pdf.dart';
 import 'package:easynotes/core/note_view.dart';
 import 'package:easynotes/ui/attachments.dart';
 import 'package:easynotes/ui/note_list_screen.dart';
@@ -265,7 +266,7 @@ void main() {
   });
 
   testWidgets(
-    'a card counts pictures and sound files, and search filters by them',
+    'a card counts pictures, sound files and PDFs, and search filters by them',
     (tester) async {
       await fresh();
       final core = library.core(id);
@@ -275,12 +276,16 @@ void main() {
       await core.importAttachment('how.mp3', mp3(100));
       final other = await library.createNote();
       await library.core(other).setTitle('Shopping');
+      final flat = await library.createNote();
+      await library.core(flat).setTitle('Flat');
+      await library.core(flat).importDocument('lease.pdf', pdf());
 
       await tester.pumpWidget(
         MaterialApp(home: NoteListScreen(library: library)),
       );
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('media-count')), findsOneWidget);
+      expect(find.byKey(const Key('media-count')), findsNWidgets(2));
+      expect(find.bySemanticsLabel(RegExp('1 PDF')), findsOneWidget);
       expect(
         find.bySemanticsLabel(RegExp('2 images, 1 sound file')),
         findsOneWidget,
@@ -292,8 +297,27 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Recipe'), findsOneWidget);
       expect(find.text('Shopping'), findsNothing);
+      expect(find.text('Flat'), findsNothing);
     },
   );
+
+  testWidgets('search filters by PDFs', (tester) async {
+    await fresh();
+    await library.core(id).setTitle('Flat');
+    await library.core(id).importDocument('lease.pdf', pdf());
+    final other = await library.createNote();
+    await library.core(other).setTitle('Shopping');
+    await tester.pumpWidget(
+      MaterialApp(home: NoteListScreen(library: library)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('search-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('filter-type-documents')));
+    await tester.pumpAndSettle();
+    expect(find.text('Flat'), findsOneWidget);
+    expect(find.text('Shopping'), findsNothing);
+  });
 
   testWidgets(
     'Move earlier and Move later reorder pictures, and the viewer follows',
@@ -375,14 +399,23 @@ void main() {
       );
       expect(
         tester.getBottomLeft(header).dy,
-        lessThan(tester.getTopLeft(find.descendant(
-          of: card,
-          matching: find.text('Recipe'),
-        )).dy),
+        lessThan(
+          tester
+              .getTopLeft(
+                find.descendant(of: card, matching: find.text('Recipe')),
+              )
+              .dy,
+        ),
       );
-      expect(find.descendant(of: card,
-        matching: find.byIcon(Icons.audiotrack_outlined)), findsOneWidget);
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.byIcon(Icons.audiotrack_outlined),
+        ),
+        findsOneWidget,
+      );
     }
+
     expectHeader();
     await tester.tap(find.byKey(const Key('layout-toggle')));
     await tester.pumpAndSettle();
@@ -399,4 +432,3 @@ void main() {
     expect(find.byKey(ValueKey('cover:$id:${cover.id}')), findsNothing);
   });
 }
-

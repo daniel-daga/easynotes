@@ -2264,9 +2264,16 @@ class _NoteListScreenState extends State<NoteListScreen> {
     // Whatever the note's kind: a checklist can hold a photo as well as a
     // text note can.
     onMedia: (kind) => _selectFilter(
-      kind == AttachmentKind.image ? 'Search in Images' : 'Search in Audio',
-      (note, _) =>
-          kind == AttachmentKind.image ? note.images > 0 : note.audio > 0,
+      switch (kind) {
+        AttachmentKind.image => 'Search in Images',
+        AttachmentKind.audio => 'Search in Audio',
+        AttachmentKind.document => 'Search in PDFs',
+      },
+      (note, _) => switch (kind) {
+        AttachmentKind.image => note.images > 0,
+        AttachmentKind.audio => note.audio > 0,
+        AttachmentKind.document => note.documents > 0,
+      },
     ),
     onLabel: (id) => _selectFilter(
       'Search in ${widget.library.tags.where((tag) => tag.id == id).first.name}',
@@ -2556,6 +2563,13 @@ class _SearchFilterBrowserState extends State<_SearchFilterBrowser> {
               label: 'Audio',
               count: widget.notes.where((note) => note.audio > 0).length,
               onSelected: () => widget.onMedia(AttachmentKind.audio),
+            ),
+            _FacetChip(
+              key: const Key('filter-type-documents'),
+              icon: Icons.picture_as_pdf_outlined,
+              label: 'PDFs',
+              count: widget.notes.where((note) => note.documents > 0).length,
+              onSelected: () => widget.onMedia(AttachmentKind.document),
             ),
           ],
         ),
@@ -4309,11 +4323,15 @@ class _NoteCardFace extends StatelessWidget {
                   style: theme.textTheme.bodySmall,
                 ),
               ],
-              if (note.images > 0 || note.audio > 0 || hasReminder) ...[
+              if (note.images > 0 ||
+                  note.audio > 0 ||
+                  note.documents > 0 ||
+                  hasReminder) ...[
                 const SizedBox(height: 8),
                 _NoteIndicators(
                   images: note.images,
                   audio: note.audio,
+                  documents: note.documents,
                   hasReminder: hasReminder,
                 ),
               ],
@@ -4432,11 +4450,13 @@ class _NoteIndicators extends StatelessWidget {
   const _NoteIndicators({
     required this.images,
     required this.audio,
+    required this.documents,
     required this.hasReminder,
   });
 
   final int images;
   final int audio;
+  final int documents;
   final bool hasReminder;
 
   @override
@@ -4453,6 +4473,7 @@ class _NoteIndicators extends StatelessWidget {
     final said = [
       if (images > 0) images == 1 ? '1 image' : '$images images',
       if (audio > 0) audio == 1 ? '1 sound file' : '$audio sound files',
+      if (documents > 0) documents == 1 ? '1 PDF' : '$documents PDFs',
       if (hasReminder) 'Has reminder',
     ].join(', ');
     return Semantics(
@@ -4464,6 +4485,7 @@ class _NoteIndicators extends StatelessWidget {
         children: [
           if (images > 0) count(Icons.image_outlined, images),
           if (audio > 0) count(Icons.audiotrack_outlined, audio),
+          if (documents > 0) count(Icons.picture_as_pdf_outlined, documents),
           if (hasReminder)
             Icon(
               Icons.notifications_outlined,

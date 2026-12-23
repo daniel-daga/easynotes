@@ -152,11 +152,13 @@ pub struct SplitItemView {
     pub rev: u32,
 }
 
-/// Whether an attachment is drawn or played.
+/// Whether an attachment is drawn, played or opened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttachmentKindView {
     Image,
     Audio,
+    /// A PDF.
+    Document,
 }
 
 /// One attachment, as Dart sees it: enough to lay out a gallery or a player
@@ -175,6 +177,8 @@ pub struct AttachmentView {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub duration_ms: Option<u64>,
+    /// A PDF's page count, if the app that added it knew it.
+    pub pages: Option<u32>,
     pub description: String,
     pub thumbnail_width: Option<u32>,
     pub thumbnail_height: Option<u32>,
@@ -190,6 +194,7 @@ impl AttachmentView {
             kind: match media.kind() {
                 AttachmentKind::Image => AttachmentKindView::Image,
                 AttachmentKind::Audio => AttachmentKindView::Audio,
+                AttachmentKind::Document => AttachmentKindView::Document,
             },
             name: media.name.clone(),
             mime: media.format.mime().to_string(),
@@ -197,6 +202,7 @@ impl AttachmentView {
             width: media.width,
             height: media.height,
             duration_ms: media.duration_ms,
+            pages: media.pages,
             description,
             thumbnail_width: media.thumbnail.as_ref().map(|t| t.width),
             thumbnail_height: media.thumbnail.as_ref().map(|t| t.height),
@@ -353,10 +359,11 @@ pub struct NoteSummaryView {
     /// A card shows these under the title, and most shopping lists do not have
     /// one. Crossed-off items are left out.
     pub preview: Vec<String>,
-    /// How many live pictures and sound files the note holds, for a card to
+    /// How many live pictures, sound files and PDFs the note holds, for a card to
     /// say so and a search to filter by, without opening it.
     pub images: u32,
     pub audio: u32,
+    pub documents: u32,
     /// The picture a card shows above its title, by attachment ID, and its
     /// thumbnail's size so the card can lay out before the bytes are here.
     /// Its bytes come from [`Library::read_cover`].
@@ -401,6 +408,7 @@ impl From<easynotes_core::note::NoteSummary> for NoteSummaryView {
             preview: s.preview,
             images: s.images as u32,
             audio: s.audio as u32,
+            documents: s.documents as u32,
             cover: s.cover.as_ref().map(|(id, _)| id.encode()),
             cover_width: s
                 .cover
@@ -5624,6 +5632,41 @@ impl Note {
         thumbnail: Option<Vec<u8>>,
         duration_ms: Option<u64>,
     ) -> Result<AttachmentView, String> {
+        let hints = ImportHints {
+            duration_ms,
+            ..ImportHints::default()
+        };
+        self.import_bytes(name, bytes, thumbnail, hints).await
+    }
+
+    /// Attach a PDF, handed over whole, with a picture of its first page and
+    /// how many it has.
+    ///
+    /// No screen calls this yet, and [`Note::import_attachment`] refuses a PDF:
+    /// the release that first draws them must not add any, so that there are
+    /// devices to read them when one does (ADR 0027).
+    pub async fn import_document(
+        &self,
+        name: String,
+        bytes: Vec<u8>,
+        thumbnail: Option<Vec<u8>>,
+        pages: Option<u32>,
+    ) -> Result<AttachmentView, String> {
+        let hints = ImportHints {
+            pages,
+            documents: true,
+            ..ImportHints::default()
+        };
+        self.import_bytes(name, bytes, thumbnail, hints).await
+    }
+
+    async fn import_bytes(
+        &self,
+        name: String,
+        bytes: Vec<u8>,
+        thumbnail: Option<Vec<u8>>,
+        hints: ImportHints,
+    ) -> Result<AttachmentView, String> {
         let (store, queue) = self.shared.transfers().await?;
         self.check_room(&store, bytes.len() as u64).await?;
         let staged = store
@@ -5632,7 +5675,7 @@ impl Note {
                 &name,
                 &bytes,
                 thumbnail.map(|bytes| ThumbnailInput { bytes }),
-                ImportHints { duration_ms },
+                hints,
             )
             .await
             .map_err(|e| e.to_string())?;
@@ -5672,7 +5715,10 @@ impl Note {
                     &name,
                     std::path::Path::new(&path),
                     thumbnail.map(|bytes| ThumbnailInput { bytes }),
-                    ImportHints { duration_ms },
+                    ImportHints {
+                        duration_ms,
+                        ..ImportHints::default()
+                    },
                 )
                 .await
                 .map_err(|e| e.to_string())?;

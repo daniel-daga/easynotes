@@ -1,4 +1,4 @@
-/// Photos and sound files on a note, as the UI sees them
+/// Photos, sound files and PDFs on a note, as the UI sees them
 /// ([ADR 0027](../../../docs/decisions.md#adr-0027)).
 ///
 /// Plain values, like [NoteView]. An attachment's bytes never live here: a
@@ -8,8 +8,8 @@ library;
 
 import 'package:flutter/foundation.dart';
 
-/// Whether an attachment is drawn or played.
-enum AttachmentKind { image, audio }
+/// Whether an attachment is drawn, played or opened; a document is a PDF.
+enum AttachmentKind { image, audio, document }
 
 @immutable
 class AttachmentView {
@@ -22,6 +22,7 @@ class AttachmentView {
     this.width,
     this.height,
     this.durationMs,
+    this.pages,
     this.description = '',
     this.thumbnailWidth,
     this.thumbnailHeight,
@@ -42,6 +43,9 @@ class AttachmentView {
   final int? width;
   final int? height;
   final int? durationMs;
+
+  /// A PDF's page count, if the app that added it knew it.
+  final int? pages;
 
   /// Shared words for someone who cannot see or hear it.
   final String description;
@@ -65,6 +69,7 @@ class AttachmentView {
       other.width == width &&
       other.height == height &&
       other.durationMs == durationMs &&
+      other.pages == pages &&
       other.description == description &&
       other.thumbnailWidth == thumbnailWidth &&
       other.thumbnailHeight == thumbnailHeight &&
@@ -80,6 +85,7 @@ class AttachmentView {
     width,
     height,
     durationMs,
+    pages,
     description,
     thumbnailWidth,
     thumbnailHeight,

@@ -1,4 +1,4 @@
-//! Photos and sound files on a note.
+//! Photos, sound files and PDFs on a note.
 //!
 //! An attachment is two things that travel separately
 //! ([ADR 0027](../../docs/decisions.md#adr-0027)):
@@ -50,6 +50,9 @@ pub const MAX_CHUNK_SIZE: u32 = 4 << 20;
 
 pub const MAX_IMAGE_BYTES: u64 = 20 << 20;
 pub const MAX_AUDIO_BYTES: u64 = 50 << 20;
+/// No more than a sound file, which is what a relay already takes in one
+/// object: a larger one would be refused by every relay not yet updated.
+pub const MAX_DOCUMENT_BYTES: u64 = 50 << 20;
 /// Width × height of a decoded image. What a decoder allocates is this times
 /// four, so it is a memory limit more than a size one.
 pub const MAX_IMAGE_PIXELS: u64 = 40_000_000;
@@ -67,15 +70,16 @@ pub const MAX_MEDIA_BYTES_PER_NOTE: u64 = 200 << 20;
 pub const MAX_NAME_CHARS: usize = 255;
 pub const MAX_DESCRIPTION_CHARS: usize = 1000;
 
-/// What a screen does with the file: draw it or play it.
+/// What a screen does with the file: draw it, play it or open it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AttachmentKind {
     Image,
     Audio,
+    Document,
 }
 
-/// The formats a first release accepts, decided from the bytes and never from
+/// The formats a note can hold, decided from the bytes and never from
 /// the name ([`MediaFormat::sniff`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -89,6 +93,10 @@ pub enum MediaFormat {
     /// MPEG-4 audio: M4A, and AAC in an MP4 container.
     M4a,
     Wav,
+    /// Drawn since the release after 0.1.19 ([`storage::ImportHints::documents`]
+    /// says who may add one). A build before that skips the descriptor, as it
+    /// skips any it cannot decode, and leaves it in the note.
+    Pdf,
 }
 
 impl MediaFormat {
@@ -96,6 +104,7 @@ impl MediaFormat {
         match self {
             MediaFormat::Jpeg | MediaFormat::Png | MediaFormat::Webp => AttachmentKind::Image,
             MediaFormat::Mp3 | MediaFormat::M4a | MediaFormat::Wav => AttachmentKind::Audio,
+            MediaFormat::Pdf => AttachmentKind::Document,
         }
     }
 
@@ -107,6 +116,7 @@ impl MediaFormat {
             MediaFormat::Mp3 => "audio/mpeg",
             MediaFormat::M4a => "audio/mp4",
             MediaFormat::Wav => "audio/wav",
+            MediaFormat::Pdf => "application/pdf",
         }
     }
 
@@ -115,6 +125,16 @@ impl MediaFormat {
         match self.kind() {
             AttachmentKind::Image => MAX_IMAGE_BYTES,
             AttachmentKind::Audio => MAX_AUDIO_BYTES,
+            AttachmentKind::Document => MAX_DOCUMENT_BYTES,
+        }
+    }
+
+    /// What a person is told about a file over [`max_bytes`](Self::max_bytes).
+    pub(crate) fn too_large(self) -> &'static str {
+        match self.kind() {
+            AttachmentKind::Image => "images can be up to 20 MB",
+            AttachmentKind::Audio => "sound files can be up to 50 MB",
+            AttachmentKind::Document => "PDFs can be up to 50 MB",
         }
     }
 
@@ -138,6 +158,9 @@ impl MediaFormat {
                 b"WAVE" => return Some(MediaFormat::Wav),
                 _ => return None,
             }
+        }
+        if head.starts_with(b"%PDF-") {
+            return Some(MediaFormat::Pdf);
         }
         if head.starts_with(b"ID3")
             || (head.len() >= 2 && head[0] == 0xFF && head[1] & 0xE0 == 0xE0)
@@ -288,6 +311,11 @@ pub struct Media {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub duration_ms: Option<u64>,
+    /// How many pages a PDF has, as the app that added it counted them. Left
+    /// out when unknown, so that every other descriptor is written as it was
+    /// before there were PDFs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pages: Option<u32>,
     /// `None` once the attachment is removed: a tombstone keeps where its bytes
     /// were, for the relay's clean-up, and forgets how to read them, so a
     /// person who joins the note afterwards is not handed a key to something
@@ -340,15 +368,15 @@ impl Media {
             return bad("the file is empty");
         }
         if self.original.len > self.format.max_bytes() {
-            return bad(match self.kind() {
-                AttachmentKind::Image => "images can be up to 20 MB",
-                AttachmentKind::Audio => "sound files can be up to 50 MB",
-            });
+            return bad(self.format.too_large());
         }
         if let (Some(w), Some(h)) = (self.width, self.height) {
             if w as u64 * h as u64 > MAX_IMAGE_PIXELS {
                 return bad("images can be up to 40 megapixels");
             }
+        }
+        if self.pages == Some(0) {
+            return bad("a document has at least one page");
         }
         for media in
             std::iter::once(&self.original).chain(self.thumbnail.as_ref().map(|t| &t.media))
@@ -464,7 +492,8 @@ mod tests {
             Some(MediaFormat::M4a)
         );
         assert_eq!(MediaFormat::sniff(b"\0\0\0\x20ftypqt  \0\0"), None);
-        assert_eq!(MediaFormat::sniff(b"%PDF-1.7"), None);
+        assert_eq!(MediaFormat::sniff(b"%PDF-1.7"), Some(MediaFormat::Pdf));
+        assert_eq!(MediaFormat::sniff(b"%PDX-1.7"), None);
         assert_eq!(MediaFormat::sniff(b""), None);
     }
 

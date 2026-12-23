@@ -485,6 +485,7 @@ fn attachments_this_device_holds_go_in_sealed_and_come_back() {
         width: Some(4),
         height: Some(3),
         duration_ms: None,
+        pages: None,
         key: Some(key),
         original: original.clone(),
         thumbnail: None,

@@ -160,6 +160,7 @@ class NoteSummary {
     this.preview = const [],
     this.images = 0,
     this.audio = 0,
+    this.documents = 0,
     this.cover,
     this.coverWidth,
     this.coverHeight,
@@ -188,6 +189,7 @@ class NoteSummary {
   /// Live pictures and sound files on the note.
   final int images;
   final int audio;
+  final int documents;
 
   /// The attachment a card shows above the title, and its thumbnail's size.
   /// Its bytes are [NoteLibrary.readCover].
@@ -225,6 +227,7 @@ class NoteSummary {
       other.checked == checked &&
       other.images == images &&
       other.audio == audio &&
+      other.documents == documents &&
       other.cover == cover &&
       other.coverWidth == coverWidth &&
       other.coverHeight == coverHeight &&
@@ -245,6 +248,7 @@ class NoteSummary {
     checked,
     images,
     audio,
+    documents,
     Object.hash(cover, coverWidth, coverHeight),
     Object.hashAll(preview),
     colour,

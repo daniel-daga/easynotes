@@ -1243,6 +1243,9 @@ class FakeNoteLibrary implements NoteLibrary {
           audio: _cores[id]!.current.attachments
               .where((a) => a.kind == AttachmentKind.audio)
               .length,
+          documents: _cores[id]!.current.attachments
+              .where((a) => a.kind == AttachmentKind.document)
+              .length,
           cover: _cover(id)?.id,
           coverWidth: _cover(id)?.thumbnailWidth,
           coverHeight: _cover(id)?.thumbnailHeight,

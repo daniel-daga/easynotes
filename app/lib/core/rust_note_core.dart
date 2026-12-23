@@ -345,6 +345,21 @@ class RustNoteCore implements NoteCore {
   );
 
   @override
+  Future<AttachmentView> importDocument(
+    String name,
+    Uint8List bytes, {
+    Uint8List? thumbnail,
+    int? pages,
+  }) async => toAttachment(
+    await _note.importDocument(
+      name: name,
+      bytes: bytes,
+      thumbnail: thumbnail,
+      pages: pages,
+    ),
+  );
+
+  @override
   Future<List<AttachmentView>> pendingAttachments() async => [
     for (final a in await _note.pendingAttachments()) toAttachment(a),
   ];
@@ -465,6 +480,7 @@ class RustNoteCore implements NoteCore {
     kind: switch (a.kind) {
       rust.AttachmentKindView.image => AttachmentKind.image,
       rust.AttachmentKindView.audio => AttachmentKind.audio,
+      rust.AttachmentKindView.document => AttachmentKind.document,
     },
     name: a.name,
     mime: a.mime,
@@ -472,6 +488,7 @@ class RustNoteCore implements NoteCore {
     width: a.width,
     height: a.height,
     durationMs: a.durationMs?.toInt(),
+    pages: a.pages,
     description: a.description,
     thumbnailWidth: a.thumbnailWidth,
     thumbnailHeight: a.thumbnailHeight,

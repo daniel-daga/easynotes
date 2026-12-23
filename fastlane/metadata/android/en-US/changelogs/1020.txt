@@ -1,0 +1,8 @@
+Updates since v0.1.19:
+
+- Notes can show PDFs in the app. Adding them comes in a later update; install this one on all your devices first
+- Checklists suggest lines you have added before, in a bar above the keyboard
+- A short tour on first start, and in Settings
+- Send feedback and rate EasyNotes from Settings
+- Back asks before closing the app
+- Saving and restoring large backups needs far less memory
