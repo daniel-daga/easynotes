@@ -113,9 +113,9 @@ void main() {
           await Future<void>.delayed(const Duration(seconds: 16));
           expect(library.syncStatus.state, SyncState.paused);
 
-          final resumed = library
-              .watchSync()
-              .firstWhere((status) => status.state != SyncState.paused);
+          final resumed = library.watchSync().firstWhere(
+            (status) => status.state != SyncState.paused,
+          );
           await library.setForeground(true);
           await resumed.timeout(
             const Duration(seconds: 10),
@@ -375,43 +375,82 @@ void main() {
         ]);
       });
 
-      test('a backup file restores into a new device of the account, and '
-          'is refused by another (ADR 0041)', () async {
-        final first = await openLibraryInTempDir();
-        final words = await first.createAccount();
-        final id = await first.createNote();
-        final note = await first.openNote(id);
-        await note.setTitle('Groceries');
-        await note.addItem('milk');
-        await note.addItem('bread');
-        await note.dispose();
+      // The same backup, whichever way it travels: through a file, as on a
+      // device, and in memory, as in a browser.
+      for (final inFile in [true, false]) {
+        test('a backup ${inFile ? 'written to a file' : 'held in memory'} '
+            'restores into a new device of the account, and is refused by '
+            'another (ADR 0041)', () async {
+          final dir = await Directory.systemTemp.createTemp('easynotes-backup');
+          addTearDown(() => dir.delete(recursive: true));
+          final path = '${dir.path}/x.easynotes';
 
-        final file = await first.writeBackup();
-        expect(file.notes, 1);
-        expect(file.bytes.length, greaterThan(100));
+          final first = await openLibraryInTempDir();
+          final words = await first.createAccount();
+          final id = await first.createNote();
+          final note = await first.openNote(id);
+          await note.setTitle('Groceries');
+          await note.addItem('milk');
+          await note.addItem('bread');
+          // Several chunks long, and not a whole number of them.
+          final recording = Uint8List(3 * 1024 * 1024 + 123)
+            ..setAll(0, ascii.encode('RIFF\u0000\u0000\u0000\u0000WAVEfmt '));
+          for (var i = 16; i < recording.length; i++) {
+            recording[i] = i % 251;
+          }
+          await note.importAttachment('song.wav', recording);
+          while (note.current.attachments.isEmpty) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+          await note.dispose();
 
-        final second = await openLibraryInTempDir();
-        await second.adoptAccount(words.join(' '));
-        final restored = await second.restoreBackup(file.bytes);
-        expect(restored.notes, 1);
-        expect(second.notes.map((n) => n.id), [id]);
-        final reopened = await second.openNote(id);
-        addTearDown(reopened.dispose);
-        expect(reopened.current.title, 'Groceries');
-        expect(reopened.current.items.map((i) => i.text), ['milk', 'bread']);
+          Uint8List? bytes;
+          final BackupSummary summary;
+          if (inFile) {
+            summary = await first.writeBackupToFile(path);
+            expect(File(path).lengthSync(), greaterThan(recording.length));
+          } else {
+            final file = await first.writeBackup();
+            bytes = file.bytes;
+            summary = file.summary;
+          }
+          expect(
+            (summary.notes, summary.media, summary.missingMedia),
+            (1, 1, 0),
+          );
+          Future<BackupRestored> restore(RustNoteLibrary into) => inFile
+              ? into.restoreBackupFile(path)
+              : into.restoreBackup(bytes!);
 
-        // Again: everything is already here.
-        final again = await second.restoreBackup(file.bytes);
-        expect((again.notes, again.unchanged), (0, 1));
+          final second = await openLibraryInTempDir();
+          await second.adoptAccount(words.join(' '));
+          final restored = await restore(second);
+          expect((restored.notes, restored.media), (1, 1));
+          expect(second.notes.map((n) => n.id), [id]);
+          final reopened = await second.openNote(id);
+          addTearDown(reopened.dispose);
+          expect(reopened.current.title, 'Groceries');
+          expect(reopened.current.items.map((i) => i.text), ['milk', 'bread']);
+          expect(
+            await reopened.readAttachment(
+              reopened.current.attachments.single.id,
+            ),
+            recording,
+          );
 
-        final stranger = await openLibraryInTempDir();
-        await stranger.createAccount();
-        await expectLater(
-          stranger.restoreBackup(file.bytes),
-          throwsA(predicate((e) => '$e'.contains('another account'))),
-        );
-        expect(stranger.notes, isEmpty);
-      });
+          // Again: everything is already here.
+          final again = await restore(second);
+          expect((again.notes, again.unchanged), (0, 1));
+
+          final stranger = await openLibraryInTempDir();
+          await stranger.createAccount();
+          await expectLater(
+            restore(stranger),
+            throwsA(predicate((e) => '$e'.contains('another account'))),
+          );
+          expect(stranger.notes, isEmpty);
+        });
+      }
 
       test('several notes live side by side, newest first', () async {
         final library = await openLibraryInTempDir();

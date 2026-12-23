@@ -39,5 +39,8 @@ wasm-bindgen-futures = "0.4.78"
 # browser. Already in the tree under the bridge.
 js-sys = "0.3.105"
 
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tempfile = "3"
+
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

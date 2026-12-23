@@ -992,33 +992,49 @@ class FakeNoteLibrary implements NoteLibrary {
 
   bool wiped = false;
 
-  /// What [writeBackup] hands back.
-  BackupFile backup = BackupFile(
-    bytes: Uint8List.fromList(const [1, 2, 3]),
-    notes: 2,
-    media: 1,
-  );
+  /// What [writeBackup] and its kin say is in the backup, or throw when
+  /// [backupError] is set.
+  BackupSummary backup = const BackupSummary(notes: 2, media: 1);
+  Object? backupError;
 
   /// What [restoreBackup] reports, or throws when [restoreError] is set.
   BackupRestored restored = const BackupRestored(notes: 2);
   Object? restoreError;
 
-  /// The bytes [restoreBackup] was last given.
-  Uint8List? restoredFrom;
-
-  @override
-  Future<BackupFile> writeBackup() async {
-    calls.add('writeBackup()');
+  BackupSummary _backUp(String call) {
+    calls.add(call);
     if (!hasAccount) {
       throw StateError('Only notes with an account can be backed up.');
     }
+    final error = backupError;
+    if (error != null) throw error;
     return backup;
   }
 
   @override
-  Future<BackupRestored> restoreBackup(Uint8List bytes) async {
-    calls.add('restoreBackup(${bytes.length})');
-    restoredFrom = bytes;
+  Future<BackupFile> writeBackup() async => BackupFile(
+    summary: _backUp('writeBackup()'),
+    bytes: Uint8List.fromList(const [1, 2, 3]),
+  );
+
+  @override
+  Future<BackupSummary> writeBackupToFile(String path) async =>
+      _backUp('writeBackupToFile($path)');
+
+  @override
+  Future<BackupSummary> writeBackupToDescriptor(int fd) async =>
+      _backUp('writeBackupToDescriptor($fd)');
+
+  @override
+  Future<BackupRestored> restoreBackup(Uint8List bytes) async =>
+      _restore('restoreBackup(${bytes.length})');
+
+  @override
+  Future<BackupRestored> restoreBackupFile(String path) async =>
+      _restore('restoreBackupFile($path)');
+
+  BackupRestored _restore(String call) {
+    calls.add(call);
     final error = restoreError;
     if (error != null) throw error;
     return restored;

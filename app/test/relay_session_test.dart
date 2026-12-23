@@ -12,6 +12,7 @@ import 'dart:typed_data';
 import 'support/fake_note_library.dart';
 import 'package:easynotes/core/note_library.dart';
 import 'package:easynotes/core/relay_profiles.dart';
+import 'package:easynotes/core/attachment_files.dart' show PickedFile;
 import 'package:easynotes/core/relay_session.dart';
 import 'package:easynotes/core/sync_status.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -1082,11 +1083,13 @@ void main() {
       library.setUpSharing();
       library.calls.clear();
 
-      final report = await s.restoreBackup(Uint8List.fromList([1, 2]));
+      final report = await s.restoreBackup(
+        const PickedFile(name: 'x', path: '/backups/x'),
+      );
 
       expect(report.notes, 2);
       expect(library.calls, [
-        'restoreBackup(2)',
+        'restoreBackupFile(/backups/x)',
         'connect(https://relay.example)',
       ]);
     });
@@ -1100,17 +1103,20 @@ void main() {
       library.calls.clear();
 
       await expectLater(
-        s.restoreBackup(Uint8List.fromList([1])),
+        s.restoreBackup(PickedFile(name: 'x', bytes: Uint8List(1))),
         throwsA(isA<StateError>()),
       );
-      expect(library.calls.last, 'connect(https://relay.example)');
+      expect(library.calls, [
+        'restoreBackup(1)',
+        'connect(https://relay.example)',
+      ]);
     });
 
     test('without an account nothing is restored', () async {
       final s = session(_Library('local'));
       final library = s.library as _Library;
       await expectLater(
-        s.restoreBackup(Uint8List.fromList([1])),
+        s.restoreBackup(PickedFile(name: 'x', bytes: Uint8List(1))),
         throwsA(isA<StateError>()),
       );
       expect(library.calls, isNot(contains('restoreBackup(1)')));

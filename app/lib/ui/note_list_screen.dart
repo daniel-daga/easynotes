@@ -185,7 +185,7 @@ class NoteListScreen extends StatefulWidget {
 
   /// Restore a backup file into this collection and connect again
   /// (ADR 0041 §3). Null where nothing can be restored.
-  final Future<BackupRestored> Function(Uint8List)? onRestoreBackup;
+  final Future<BackupRestored> Function(PickedFile)? onRestoreBackup;
 
   /// Keep a new access key for the relay in use and reconnect with it. Null
   /// in tests that do not go there.
@@ -1226,7 +1226,66 @@ class _NoteListScreenState extends State<NoteListScreen> {
 
   /// Save this collection as a backup file (ADR 0041): everything a server
   /// would hold, sealed so that only the twelve words open it.
+  ///
+  /// Where there is a file to write into, the person is asked for it first and
+  /// the backup goes straight there: with every photo and recording in it, it
+  /// can be larger than the memory a phone gives an app.
   Future<void> _saveBackup() async {
+    final day = DateTime.now().toIso8601String().substring(0, 10);
+    final name = 'easynotes-backup-$day.easynotes';
+    const mime = 'application/octet-stream';
+    final summary = widget.files.savesInPlace
+        ? await _saveBackupInPlace(name, mime)
+        : await _saveBackupFromMemory(name, mime);
+    if (summary == null || !mounted) return;
+    await _showBackupSaved(name, summary);
+  }
+
+  /// Null if the person cancelled or it failed, which they were then told.
+  Future<BackupSummary?> _saveBackupInPlace(String name, String mime) async {
+    final SaveTarget? target;
+    try {
+      target = await widget.files.chooseTarget(name, mime);
+    } on Object catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Could not save the backup: $error')),
+        );
+      }
+      return null;
+    }
+    if (target == null) return null;
+    Future<BackupSummary> write() => switch (target!) {
+      PathTarget(:final path) => widget.library.writeBackupToFile(path),
+      DescriptorTarget(:final fd) => widget.library.writeBackupToDescriptor(fd),
+    };
+    try {
+      // The file is there by now, so it is written even if this screen is not.
+      return mounted
+          ? await _behindDialog('Saving the backup', write)
+          : await write();
+    } on Object catch (error) {
+      try {
+        await widget.files.discard(target);
+      } on Object catch (error) {
+        debugPrint('removing an unfinished backup failed: $error');
+      }
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            key: const Key('save-backup-error'),
+            content: Text(
+              'Could not save the backup: ${bridgeErrorText(error)}',
+            ),
+          ),
+        );
+      }
+      return null;
+    }
+  }
+
+  /// [_saveBackupInPlace] for a browser and iOS, by way of memory.
+  Future<BackupSummary?> _saveBackupFromMemory(String name, String mime) async {
     final BackupFile file;
     try {
       file = await _behindDialog('Making a backup', widget.library.writeBackup);
@@ -1238,27 +1297,23 @@ class _NoteListScreenState extends State<NoteListScreen> {
           ),
         );
       }
-      return;
+      return null;
     }
-    if (!mounted) return;
-    final day = DateTime.now().toIso8601String().substring(0, 10);
-    final name = 'easynotes-backup-$day.easynotes';
-    final bool saved;
+    if (!mounted) return null;
     try {
-      saved = await widget.files.save(
-        name,
-        'application/octet-stream',
-        file.bytes,
-      );
+      final saved = await widget.files.save(name, mime, file.bytes);
+      return saved ? file.summary : null;
     } on Object catch (error) {
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(content: Text('Could not save the backup: $error')),
         );
       }
-      return;
+      return null;
     }
-    if (!saved || !mounted) return;
+  }
+
+  Future<void> _showBackupSaved(String name, BackupSummary file) async {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1330,11 +1385,11 @@ class _NoteListScreenState extends State<NoteListScreen> {
       }
       return;
     }
-    final bytes = picked?.bytes;
-    if (bytes == null || !mounted) return;
+    if (picked == null || !mounted) return;
+    final file = picked;
     final BackupRestored report;
     try {
-      report = await _behindDialog('Restoring', () => restore(bytes));
+      report = await _behindDialog('Restoring', () => restore(file));
     } on Object catch (error) {
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
