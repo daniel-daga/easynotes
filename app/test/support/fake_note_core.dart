@@ -90,7 +90,7 @@ class FakeNoteCore implements NoteCore {
   /// One table at a time and from the top, which is all a test here needs.
   @override
   Future<String> insertTable(int at, List<List<String>> cells) async {
-    final id = 'table-${_tables.length}';
+    final id = 'table-${_tableCount++}';
     _tables.add(
       TableView(
         id: id,
@@ -109,6 +109,199 @@ class FakeNoteCore implements NoteCore {
     _body = String.fromCharCodes(chars);
     _emit();
     return id;
+  }
+
+  int _tableCount = 0;
+  int _lineCount = 0;
+
+  /// Held back until it completes, for a test of what happens meanwhile.
+  Future<void>? tableEditsWaitFor;
+
+  /// The table called [id] with [change] made to it, as a peer's edit or this
+  /// person's.
+  void changeTable(String id, TableView Function(TableView table) change) {
+    final at = _tables.indexWhere((table) => table.id == id);
+    if (at < 0) throw const UnknownTableException();
+    final next = change(_tables[at]);
+    if (next.rows.isEmpty || next.columns.isEmpty) {
+      _tables.removeAt(at);
+      _dropAnchor(at);
+    } else {
+      _tables[at] = next;
+    }
+    _emit();
+  }
+
+  /// Take the placeholder of the [index]th table out, with its line.
+  void _dropAnchor(int index, {String? text}) {
+    var seen = 0;
+    final chars = _body.runes.toList();
+    for (var i = 0; i < chars.length; i++) {
+      if (chars[i] != 0xFFFC || seen++ < index) continue;
+      final end = text == null && i + 1 < chars.length ? i + 2 : i + 1;
+      chars.replaceRange(i, end, text?.runes ?? const []);
+      break;
+    }
+    _body = String.fromCharCodes(chars);
+  }
+
+  static TableView _with(
+    TableView table, {
+    List<String>? rows,
+    List<String>? columns,
+    required List<List<String>> cells,
+  }) => TableView(
+    id: table.id,
+    at: table.at,
+    rows: rows ?? table.rows,
+    columns: columns ?? table.columns,
+    cells: cells,
+  );
+
+  @override
+  Future<bool> isTable(String text) async =>
+      text.contains('\t') && text.trim().contains('\n');
+
+  /// Only tab-separated text, and only a place in it that has not moved.
+  @override
+  Future<String?> textToTable(String text, int near) async {
+    edits.add('textToTable($near)');
+    final at = _body.indexOf(text);
+    if (at < 0) return null;
+    _body = _body.replaceRange(at, at + text.length, '');
+    return insertTable(_body.substring(0, at).runes.length, [
+      for (final line in text.trimRight().split('\n')) line.split('\t'),
+    ]);
+  }
+
+  @override
+  Future<void> tableToText(String tableId) async {
+    edits.add('tableToText($tableId)');
+    final at = _tables.indexWhere((table) => table.id == tableId);
+    if (at < 0) throw const UnknownTableException();
+    final table = _tables.removeAt(at);
+    _dropAnchor(
+      at,
+      text: [for (final r in table.cells) r.join('|')].join('\n'),
+    );
+    _emit();
+  }
+
+  @override
+  Future<void> removeTable(String tableId) async {
+    edits.add('removeTable($tableId)');
+    changeTable(tableId, (table) => _with(table, rows: [], cells: []));
+  }
+
+  @override
+  Future<String> insertTableLine(
+    String tableId,
+    TableAxis axis,
+    int index,
+  ) async {
+    await tableEditsWaitFor;
+    edits.add('insertTableLine($tableId, ${axis.name}, $index)');
+    final id = 'new-${axis.name}-${_lineCount++}';
+    changeTable(
+      tableId,
+      (table) => switch (axis) {
+        TableAxis.row => _with(
+          table,
+          rows: [...table.rows]..insert(index, id),
+          cells: [...table.cells]
+            ..insert(index, List.filled(table.columns.length, '')),
+        ),
+        TableAxis.column => _with(
+          table,
+          columns: [...table.columns]..insert(index, id),
+          cells: [
+            for (final row in table.cells) [...row]..insert(index, ''),
+          ],
+        ),
+      },
+    );
+    return id;
+  }
+
+  @override
+  Future<void> moveTableLine(
+    String tableId,
+    TableAxis axis,
+    String lineId,
+    int toIndex,
+  ) async {
+    edits.add('moveTableLine($tableId, ${axis.name}, $lineId, $toIndex)');
+    List<T> moved<T>(List<T> list, int from) => [...list]
+      ..removeAt(from)
+      ..insert(toIndex, list[from]);
+    changeTable(tableId, (table) {
+      final from = table.lines(axis).indexOf(lineId);
+      if (from < 0) throw const UnknownTableException();
+      return switch (axis) {
+        TableAxis.row => _with(
+          table,
+          rows: moved(table.rows, from),
+          cells: moved(table.cells, from),
+        ),
+        TableAxis.column => _with(
+          table,
+          columns: moved(table.columns, from),
+          cells: [for (final row in table.cells) moved(row, from)],
+        ),
+      };
+    });
+  }
+
+  @override
+  Future<void> removeTableLine(
+    String tableId,
+    TableAxis axis,
+    String lineId,
+  ) async {
+    edits.add('removeTableLine($tableId, ${axis.name}, $lineId)');
+    changeTable(tableId, (table) {
+      final at = table.lines(axis).indexOf(lineId);
+      if (at < 0) throw const UnknownTableException();
+      return switch (axis) {
+        TableAxis.row => _with(
+          table,
+          rows: [...table.rows]..removeAt(at),
+          cells: [...table.cells]..removeAt(at),
+        ),
+        TableAxis.column => _with(
+          table,
+          columns: [...table.columns]..removeAt(at),
+          cells: [
+            for (final row in table.cells) [...row]..removeAt(at),
+          ],
+        ),
+      };
+    });
+  }
+
+  @override
+  Future<int> editCell(
+    String tableId,
+    String rowId,
+    String columnId,
+    String from,
+    String to,
+  ) async {
+    await tableEditsWaitFor;
+    edits.add('editCell($rowId, $columnId, $from -> $to)');
+    changeTable(tableId, (table) {
+      final (r, c) = (
+        table.rows.indexOf(rowId),
+        table.columns.indexOf(columnId),
+      );
+      if (r < 0 || c < 0) throw const UnknownTableException();
+      final cells = [
+        for (final row in table.cells) [...row],
+      ];
+      cells[r][c] = _replay(from, to, cells[r][c]);
+      return _with(table, cells: cells);
+    });
+    return _rev;
   }
 
   /// What [bodyText] says when it is not simply the body: a note with tables,

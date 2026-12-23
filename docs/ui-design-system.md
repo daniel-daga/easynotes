@@ -111,7 +111,22 @@ appears.
 - **No row is styled as a header**, because the note does not record one.
 - **A table without a place in the text** is drawn under the rest of the note's
   text or items, never left out.
-- **Tables cannot be edited yet**, so nothing about one looks like a control.
+- **A cell is text until it is tapped**, and nothing moves when it becomes a
+  field. The cell being edited has a `primary` outline. Tab and Enter go to the
+  next cell, and after the last one to a new row; Shift+Tab goes back,
+  Shift+Enter breaks the line, and Escape leaves. The arrow keys go on to the
+  next cell, and in and out of the text above and below.
+- **Only the cell being edited shows handles**, one for its row and one for its
+  column. A tap opens the menu (insert, move, delete, and what can be done with
+  the whole table), a drag moves the row or column. The menu can do everything
+  a drag can. Shift+F10 or the menu key opens both in one. The row's handle
+  stays on the screen when the table is scrolled sideways.
+- **Deleting a row, a column or a table asks first**, unless it is blank.
+- **"Add table" is in the toolbar of a text note.** It puts a 2×2 table under
+  the line the caret is in and the caret in its first cell.
+- **A pasted table stays text until the person says otherwise.** A message
+  offers "Show as table" when all that was pasted is a Markdown or
+  tab-separated table.
 
 ## Text and hierarchy
 
