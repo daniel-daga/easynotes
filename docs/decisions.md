@@ -457,8 +457,9 @@ it stays text.
 <a id="adr-0043"></a>
 ## ADR 0043 — Suggestions complete the row being typed in
 
-**Accepted; not built.** A checklist offers back the lines a person adds over and
-over, and an offer is only ever a way to finish the row that has the keyboard.
+**Accepted; what is offered and what is remembered are built, and no screen
+shows it yet.** A checklist offers back the lines a person adds over and over,
+and an offer is only ever a way to finish the row that has the keyboard.
 Accepting one puts its words in that row and then does what Enter does, so the
 row saves it as typing and the next row opens under it. Nothing else writes the
 item.

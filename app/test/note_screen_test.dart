@@ -1619,6 +1619,51 @@ void main() {
     expect(visibleItems(tester), ['milk and eggs']);
   });
 
+  testWidgets('a line is remembered when its row is left, and a correction '
+      'says what it replaces', (tester) async {
+    final core = FakeNoteCore(items: const ['']);
+    await pumpScreen(tester, core);
+    final field = find.byKey(ValueKey('text:${core.current.items[0].id}'));
+    Future<void> leaveWith(String text) async {
+      await tester.tap(field);
+      await tester.enterText(field, text);
+      await tester.pumpAndSettle();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+    }
+
+    await leaveWith('Mikl');
+    await leaveWith('Milk');
+    expect(core.remembered, [('Mikl', null), ('Milk', 'Mikl')]);
+    expect(core.history, {'Milk': 1});
+  });
+
+  testWidgets("somebody else's edit is not remembered as this person's", (
+    tester,
+  ) async {
+    final core = FakeNoteCore(items: const ['milk']);
+    await pumpScreen(tester, core);
+    final id = core.current.items[0].id;
+    final field = find.byKey(ValueKey('text:$id'));
+
+    await core.remoteItemText(id, 'milk and eggs');
+    await tester.pumpAndSettle();
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    expect(core.remembered, isEmpty);
+
+    // What this person then types into it is theirs, and replaces the line as
+    // it stood.
+    await tester.tap(field);
+    await tester.enterText(field, 'milk and bread');
+    await tester.pumpAndSettle();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    expect(core.remembered, [('milk and bread', 'milk and eggs')]);
+  });
+
   testWidgets('typing on after a remote edit sends the merged line', (
     tester,
   ) async {

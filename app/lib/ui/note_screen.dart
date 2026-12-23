@@ -663,13 +663,18 @@ class _NoteScreenState extends State<NoteScreen> {
   // until it is reworked (#89, #90). The history keeps growing meanwhile, so
   // the rework starts with something to show.
 
-  /// A row was left with [text] in it. This is where a line is remembered, and
-  /// where a `# ` at the start turns the row into a section heading.
+  /// A row was left with [text] in it, having said [was] before. This is where
+  /// a line is remembered, and where a `# ` at the start turns the row into a
+  /// section heading.
   ///
   /// Committing is the only moment the core can be told about: an item is made
   /// blank and typed into a keystroke at a time, so nothing below this can tell
   /// a finished line from a half-typed one.
-  Future<void> _itemCommitted(ItemView item, String text) async {
+  Future<void> _itemCommitted(
+    ItemView item,
+    String text, {
+    required String was,
+  }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
     if (trimmed.startsWith('# ')) {
@@ -681,7 +686,10 @@ class _NoteScreenState extends State<NoteScreen> {
       await widget.core.setHeading(item.id, true);
       return;
     }
-    await widget.core.rememberItem(trimmed);
+    await widget.core.rememberItem(
+      trimmed,
+      replacing: was.trim().isEmpty ? null : was,
+    );
   }
 
   FocusNode _focusForItem(String id) =>
@@ -826,7 +834,7 @@ class _NoteScreenState extends State<NoteScreen> {
     onWriteStateChanged: _itemWriteStateChanged,
     onDelete: () async => _removeItem(await _resolve(item.id)),
     onSettled: widget.library?.sendHeldEdits,
-    onCommit: (text) => _itemCommitted(item, text),
+    onCommit: (text, was) => _itemCommitted(item, text, was: was),
     onBackspaceEmpty: () async {
       final id = await _resolve(item.id);
       final items = widget.core.current.items;
@@ -2207,9 +2215,10 @@ class _ItemRow extends StatefulWidget {
   /// rather than after them, for the second half of a split line.
   final bool caretAtStart;
 
-  /// The row settled with [text] in it: what is remembered of this list, and
-  /// where a leading `# ` turns the row into a section heading.
-  final Future<void> Function(String text)? onCommit;
+  /// The row settled with [text] in it, in place of [was]: what is remembered
+  /// of this list, and where a leading `# ` turns the row into a section
+  /// heading.
+  final Future<void> Function(String text, String was)? onCommit;
 
   @override
   State<_ItemRow> createState() => _ItemRowState();
@@ -2227,17 +2236,18 @@ class _ItemRowState extends State<_ItemRow> {
 
   /// The text the core was last told this row holds, or last told this row it
   /// holds: what leaving it would send.
-  late String _lastWritten = widget.item.text;
+  late String _lastWritten;
 
   /// What was last handed to [onCommit]. Typing writes as it goes, so leaving a
   /// row usually has nothing left to send — and would still be the moment the
-  /// line counts as added.
-  late String _committed = widget.item.text;
+  /// line counts as added. Somebody else's change to a line this person has not
+  /// touched since moves it along: it is not something they added here.
+  late String _committed;
 
   /// The newest revision this row has accounted for: the revision its own last
   /// write landed at, or the revision of the newest view it has taken. Every
   /// view at or below it is already reflected here.
-  late int _mine = widget.rev;
+  late int _mine;
   FocusNode get _focus => widget.focusNode;
   bool _submitting = false;
   bool _writing = false;
@@ -2259,6 +2269,12 @@ class _ItemRowState extends State<_ItemRow> {
   @override
   void initState() {
     super.initState();
+    // Now, and not when they are first read: by then the row's own typing may
+    // have come back as [widget.item], and a line just added looked like one
+    // that had always been there and was never remembered.
+    _lastWritten = widget.item.text;
+    _committed = widget.item.text;
+    _mine = widget.rev;
     _focus.addListener(_onFocusChange);
   }
 
@@ -2326,8 +2342,9 @@ class _ItemRowState extends State<_ItemRow> {
     if (!mounted || _lastWritten == _committed) return;
     // After the write, so what is remembered is what the core holds rather than
     // a line that was on its way.
+    final was = _committed;
     _committed = _lastWritten;
-    await widget.onCommit?.call(text);
+    await widget.onCommit?.call(text, was);
   }
 
   Future<void> _submit() async {
@@ -2411,8 +2428,9 @@ class _ItemRowState extends State<_ItemRow> {
     }
     // Enter is where a line counts as added, the same as leaving it.
     if (!mounted || _lastWritten == _committed) return;
+    final was = _committed;
     _committed = _lastWritten;
-    await widget.onCommit?.call(_lastWritten);
+    await widget.onCommit?.call(_lastWritten, was);
   }
 
   @override
@@ -2450,6 +2468,7 @@ class _ItemRowState extends State<_ItemRow> {
       return;
     }
     _mine = rev;
+    if (_lastWritten == _committed) _committed = text;
     // Someone else's change, or theirs merged with this row's: either way it is
     // what the core holds now, and what leaving this row would send from.
     _lastWritten = text;
