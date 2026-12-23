@@ -31,6 +31,15 @@ void main() {
     expect(find.textContaining('cannot read'), findsOneWidget);
   });
 
+  testWidgets('the protection is explained with its limits', (tester) async {
+    await pump(tester, const RelayProfile(id: 'local', url: null));
+    await tester.scrollUntilVisible(
+      find.textContaining('no external audit yet'),
+      100,
+    );
+    expect(find.textContaining('no external audit yet'), findsOneWidget);
+  });
+
   testWidgets('a build given no policy or contact says so rather than '
       'showing blanks', (tester) async {
     await pump(tester, const RelayProfile(id: 'local', url: null));

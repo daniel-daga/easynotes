@@ -125,6 +125,27 @@ class AboutScreen extends StatelessWidget {
             'from this device. Lists others shared with you stay theirs. A '
             'server\'s backups may keep encrypted copies for up to 30 days.',
           ),
+          heading('How your notes are protected'),
+          para(
+            'Notes, photos and recordings are encrypted where they are stored '
+            'on this device, and stay encrypted all the way to your other '
+            'devices and the people you share with.',
+          ),
+          para(
+            'There is no email address and no password. Twelve words, made on '
+            'your device, are the only way into your account from a new one. '
+            'Nobody can reset them for you, so keep them safe and to yourself.',
+          ),
+          para(
+            'When you remove someone from a shared note, what is written '
+            'afterwards uses a new key. They keep what they had already '
+            'received.',
+          ),
+          para(
+            'The source code is public. The encryption has had one internal '
+            'review and no external audit yet, so do not rely on EasyNotes '
+            'where a flaw would put someone at risk.',
+          ),
           heading('Privacy policy and support'),
           if (privacyPolicyUrl.isEmpty && supportContact.isEmpty)
             para(

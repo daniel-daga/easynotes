@@ -42,6 +42,7 @@ import 'attachments.dart';
 import 'collaborator_stack.dart';
 import 'sync_devices_screen.dart';
 import 'invites.dart';
+import 'exit_guard.dart';
 import 'motion.dart';
 import 'label_manager_screen.dart';
 import 'note_appearance.dart';
@@ -49,6 +50,7 @@ import 'note_expand_route.dart';
 import 'note_screen.dart';
 import 'settings_screen.dart';
 import 'storage_banner.dart';
+import 'tour.dart';
 
 /// Where a note can be: in the grid, out of the way, or thrown away.
 ///
@@ -71,6 +73,9 @@ enum _Shelf {
     _Shelf.trash => note.trashed,
   };
 }
+
+/// The stops of the tour, in order. See [_NoteListScreenState._tourStop].
+enum _Tour { create, kinds, search, menu, share }
 
 enum _ReminderFilter { hasReminder, noReminder }
 
@@ -151,6 +156,7 @@ class NoteListScreen extends StatefulWidget {
     this.initialSharedText,
     this.sharedTexts,
     this.defaultRelay,
+    this.startTour = false,
     this.files = const DeviceAttachmentFiles(),
   }) : profiles = profiles ?? RelayProfiles();
 
@@ -214,6 +220,10 @@ class NoteListScreen extends StatefulWidget {
   /// The sync server this build comes with, if any. Its key stays out of
   /// every invite and server link made here: each install already has it.
   final DefaultRelay? defaultRelay;
+
+  /// Whether this list opens on the tour: the first time it is seen, straight
+  /// after onboarding. Settings starts it again at any time.
+  final bool startTour;
 
   /// Where a file this screen makes is saved: the platform's save dialog, or
   /// a test's stand-in for it.
@@ -283,6 +293,18 @@ class _NoteListScreenState extends State<NoteListScreen> {
   final _search = TextEditingController();
   bool _searching = false;
   bool _addShortcutsExpanded = false;
+
+  /// The stop the tour is at, or null while there is no tour.
+  ///
+  /// Not remembered: a tour cut short by the app being closed is one Settings
+  /// can start again, and not worth a stored key.
+  _Tour? _tour;
+  final _scaffold = GlobalKey<ScaffoldState>();
+  final _createTarget = GlobalKey();
+  final _kindsTarget = GlobalKey();
+  final _searchTarget = GlobalKey();
+  final _menuTarget = GlobalKey();
+
   bool get _showFilters => _query.trim().isEmpty && _filter == null;
 
   bool _inSearchScope(NoteSummary note) =>
@@ -321,6 +343,13 @@ class _NoteListScreenState extends State<NoteListScreen> {
   @override
   void initState() {
     super.initState();
+    // Somebody who came to open a link or keep a text is not shown around
+    // first.
+    if (widget.startTour &&
+        widget.initialInviteLink == null &&
+        widget.initialSharedText == null) {
+      _tour = _Tour.create;
+    }
     _shareSubscription = widget.sharedTexts?.listen(_noteFromShare);
     _removalSubscription = _noteStream.listen((notes) {
       _forgetGoneCards(notes);
@@ -609,7 +638,7 @@ class _NoteListScreenState extends State<NoteListScreen> {
   }
 
   Future<void> _createAudioNote() async {
-    setState(() => _addShortcutsExpanded = false);
+    _foldShortcuts();
     final recording = await showAudioNoteRecorder(context);
     if (recording == null) return;
     if (!mounted) {
@@ -777,6 +806,7 @@ class _NoteListScreenState extends State<NoteListScreen> {
   void _showJoinForLink(String link) {
     if (!mounted || _joining) return;
     _joining = true;
+    if (_tour != null) _tourTo(null);
     unawaited(
       _join(initialLink: link).whenComplete(() {
         _joining = false;
@@ -866,6 +896,94 @@ class _NoteListScreenState extends State<NoteListScreen> {
     unawaited(_join());
   }
 
+  /// Show the way around again, over the notes rather than over Settings.
+  void _tourFromSettings() {
+    final self = ModalRoute.of(context);
+    Navigator.of(context).popUntil((route) => route == self);
+    setState(() {
+      _searching = false;
+      _selected = const {};
+      _where = const _Where.shelf(_Shelf.notes);
+    });
+    _tourTo(_Tour.create);
+  }
+
+  void _tourTo(_Tour? stop) => setState(() {
+    _tour = stop;
+    // The note types are a stop of their own, so they are open for it and
+    // folded for every other.
+    _addShortcutsExpanded = stop == _Tour.kinds;
+  });
+
+  void _tourNext() {
+    final next = _tour!.index + 1;
+    _tourTo(next < _Tour.values.length ? _Tour.values[next] : null);
+  }
+
+  /// Fold the note types away because one was picked. Picking one is also the
+  /// way on from the tour's stop about them: the tour waits under the note.
+  void _foldShortcuts() => _tour == _Tour.kinds
+      ? _tourNext()
+      : setState(() => _addShortcutsExpanded = false);
+
+  TourStop _tourStop(_Tour stop) => switch (stop) {
+    _Tour.create => TourStop(
+      target: _createTarget,
+      live: true,
+      title: 'Create a note',
+      detail: 'Tap “Create note” to see what you can make.',
+    ),
+    _Tour.kinds => TourStop(
+      target: _kindsTarget,
+      live: true,
+      title: 'Text, list or audio',
+      detail:
+          'Write something down, tick things off a list, or record your '
+          'voice. Try one now, or go on.',
+    ),
+    _Tour.search => TourStop(
+      target: _searchTarget,
+      title: 'Find it again',
+      detail:
+          'Search your notes and the archive, or filter by label, colour, '
+          'reminder or person. It works offline.',
+    ),
+    _Tour.menu => TourStop(
+      target: _menuTarget,
+      title: 'Everything else',
+      detail:
+          'Labels, the archive, the trash and Settings are in this menu. '
+          'Settings can also show you this tour again.',
+    ),
+    _Tour.share => TourStop(
+      icon: Icons.person_add_outlined,
+      title: 'Share with a link',
+      detail: widget.profile.url == null
+          ? 'Open a note and tap this icon to invite someone with one link. '
+                'Sharing needs sync, which you can turn on in Settings.'
+          : 'Open a note and tap this icon to invite someone with one link. '
+                'You both see changes as they happen.',
+    ),
+  };
+
+  /// What Back undoes on this screen, last opened first.
+  bool _back() {
+    final scaffold = _scaffold.currentState;
+    if (_tour != null) {
+      _tourTo(null);
+    } else if (scaffold?.isDrawerOpen ?? false) {
+      scaffold!.closeDrawer();
+    } else if (_selecting) {
+      // A selection first, and the search it was made in after.
+      _clearSelection();
+    } else if (_searching) {
+      _closeSearch();
+    } else {
+      return false;
+    }
+    return true;
+  }
+
   /// Where this device becomes one of a person's devices. Rebuilt on the way
   /// back, because what the list shows about sync has changed if an account
   /// was made or adopted and nothing streams that.
@@ -912,6 +1030,7 @@ class _NoteListScreenState extends State<NoteListScreen> {
         onRestoreBackup: _hasAccount && widget.onRestoreBackup != null
             ? _restoreBackup
             : null,
+        onTour: _tourFromSettings,
         onAbout: _openAbout,
       ),
     ),
@@ -1883,23 +2002,17 @@ class _NoteListScreenState extends State<NoteListScreen> {
             }
           });
         }
-        return PopScope(
-          canPop: !_searching && !_selecting,
-          onPopInvokedWithResult: (didPop, result) {
-            if (didPop) return;
-            // Back lets go of a selection first, and closes a search after.
-            if (_selecting) {
-              _clearSelection();
-            } else if (_searching) {
-              _closeSearch();
-            }
-          },
+        final screen = ExitGuard(
+          holdsBack: _searching || _selecting || _tour != null,
+          onBack: _back,
           child: Scaffold(
+            key: _scaffold,
             drawerEnableOpenDragGesture: !_searching && !_selecting,
             appBar: _selecting
                 ? _selectionBar(selected, notes)
                 : AppBar(
-                    automaticallyImplyLeading: !_searching,
+                    automaticallyImplyLeading: false,
+                    leading: _searching ? null : DrawerButton(key: _menuTarget),
                     titleSpacing: _searching ? 8 : null,
                     title: EasyEntrance(
                       key: _searching
@@ -1907,7 +2020,10 @@ class _NoteListScreenState extends State<NoteListScreen> {
                           : ValueKey('search-launcher:${_where.title}'),
                       child: _searching
                           ? _searchInput(autofocus: true)
-                          : _searchLauncher(),
+                          : KeyedSubtree(
+                              key: _searchTarget,
+                              child: _searchLauncher(),
+                            ),
                     ),
                     actions: [
                       if (!_searching) ...[
@@ -1953,6 +2069,7 @@ class _NoteListScreenState extends State<NoteListScreen> {
             floatingActionButton:
                 _where.takesNewNotes && !_searching && !_selecting
                 ? Column(
+                    key: _kindsTarget,
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
@@ -1966,11 +2083,11 @@ class _NoteListScreenState extends State<NoteListScreen> {
                         child: _addShortcutsExpanded
                             ? _NoteTypeMenu(
                                 onCreateText: () {
-                                  setState(() => _addShortcutsExpanded = false);
+                                  _foldShortcuts();
                                   _createNote();
                                 },
                                 onCreateList: () {
-                                  setState(() => _addShortcutsExpanded = false);
+                                  _foldShortcuts();
                                   _createNote(kind: NoteKind.checklist);
                                 },
                                 onCreateAudio: _createAudioNote,
@@ -1978,10 +2095,14 @@ class _NoteListScreenState extends State<NoteListScreen> {
                             : const SizedBox.shrink(),
                       ),
                       _CreateNoteButton(
+                        key: _createTarget,
                         expanded: _addShortcutsExpanded,
-                        onPressed: () => setState(
-                          () => _addShortcutsExpanded = !_addShortcutsExpanded,
-                        ),
+                        onPressed: _tour != null
+                            ? _tourNext
+                            : () => setState(
+                                () => _addShortcutsExpanded =
+                                    !_addShortcutsExpanded,
+                              ),
                       ),
                     ],
                   )
@@ -2018,6 +2139,20 @@ class _NoteListScreenState extends State<NoteListScreen> {
               ],
             ),
           ),
+        );
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            screen,
+            if (_tour case final stop?)
+              TourOverlay(
+                stop: _tourStop(stop),
+                number: stop.index + 1,
+                count: _Tour.values.length,
+                onNext: _tourNext,
+                onSkip: () => _tourTo(null),
+              ),
+          ],
         );
       },
     );
@@ -4509,7 +4644,11 @@ class _NoteTypeMenuState extends State<_NoteTypeMenu>
 /// Pressed, the plus turns into a cross while the label is clipped away, so it
 /// becomes a bare button that folds the types back up again.
 class _CreateNoteButton extends StatelessWidget {
-  const _CreateNoteButton({required this.expanded, required this.onPressed});
+  const _CreateNoteButton({
+    super.key,
+    required this.expanded,
+    required this.onPressed,
+  });
 
   final bool expanded;
   final VoidCallback onPressed;

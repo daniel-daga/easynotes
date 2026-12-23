@@ -31,6 +31,7 @@ import 'attachments.dart';
 import 'collaborator_stack.dart';
 import 'document_viewer.dart';
 import 'invites.dart';
+import 'item_suggestions.dart';
 import 'live_text.dart';
 import 'note_appearance.dart';
 import 'note_body.dart';
@@ -640,6 +641,7 @@ class _NoteScreenState extends State<NoteScreen> {
     appIsForeground.removeListener(_onForeground);
     unawaited(_releasePlayback?.call());
     if (_audioPlayer case final player?) unawaited(player.dispose());
+    _suggestions?.dispose();
     // A set: an item Enter made is under its stand-in ID and its own.
     for (final focus in _itemFocusNodes.values.toSet()) {
       focus.dispose();
@@ -696,10 +698,12 @@ class _NoteScreenState extends State<NoteScreen> {
   }
 
   // -- what this person adds over and over ---------------------------------
-  //
-  // Remembered, and not offered back for now: the strip that did so is gone
-  // until it is reworked (#89, #90). The history keeps growing meanwhile, so
-  // the rework starts with something to show.
+
+  /// What is offered for the row being added, above the keyboard. Nothing is
+  /// asked where there is no such place for it yet (#136).
+  late final ItemSuggestions? _suggestions = suggestionsAboveKeyboard
+      ? ItemSuggestions(widget.core.suggestions)
+      : null;
 
   /// A row was left with [text] in it, having said [was] before. This is where
   /// a line is remembered, and where a `# ` at the start turns the row into a
@@ -887,6 +891,9 @@ class _NoteScreenState extends State<NoteScreen> {
     },
     onSubmitted: onSubmitted,
     onSplit: onSplit,
+    // Only a row that makes a new one under it is one somebody adds to: not a
+    // crossed-off item, and not one a merge left on a text note.
+    suggestions: onSubmitted == null ? null : _suggestions,
     // A row Enter made from the middle of a line starts with the words that
     // were right of the caret, and the caret goes in front of them.
     caretAtStart: _splitRows.contains(_standInFor[item.id] ?? item.id),
@@ -1636,6 +1643,15 @@ class _NoteScreenState extends State<NoteScreen> {
     );
   }
 
+  /// [toolbar], where suggestions take its place while there are any.
+  Widget _withSuggestions(Widget toolbar) => switch (_suggestions) {
+    final suggestions? => SuggestionBar(
+      suggestions: suggestions,
+      toolbar: toolbar,
+    ),
+    null => toolbar,
+  };
+
   Widget _screen(NoteView note, NoteSummary? summary) {
     final isText = note.kind == NoteKind.text;
     final library = widget.library;
@@ -1711,29 +1727,31 @@ class _NoteScreenState extends State<NoteScreen> {
           padding: EdgeInsets.only(
             bottom: MediaQuery.viewInsetsOf(context).bottom,
           ),
-          child: library == null || summary == null
-              ? _KindToggleBar(
-                  onAttach: _addAttachment,
-                  onSend: () => _shareContent(widget.core.current),
-                  isText: isText,
-                  onKindToggle: _toggleKind,
-                  onTable: isText ? _addTable : null,
-                )
-              : _NoteToolbar(
-                  onAttach: _addAttachment,
-                  onSend: () => _shareContent(widget.core.current),
-                  note: summary,
-                  library: library,
-                  isText: isText,
-                  onKindToggle: _toggleKind,
-                  onTable: isText ? _addTable : null,
-                  onLabels: widget.onLabels,
-                  onReminders: widget.onReminders,
-                  onTrash: () async {
-                    await library.setTrashed(summary.id, !summary.trashed);
-                    if (mounted) Navigator.of(context).pop();
-                  },
-                ),
+          child: _withSuggestions(
+            library == null || summary == null
+                ? _KindToggleBar(
+                    onAttach: _addAttachment,
+                    onSend: () => _shareContent(widget.core.current),
+                    isText: isText,
+                    onKindToggle: _toggleKind,
+                    onTable: isText ? _addTable : null,
+                  )
+                : _NoteToolbar(
+                    onAttach: _addAttachment,
+                    onSend: () => _shareContent(widget.core.current),
+                    note: summary,
+                    library: library,
+                    isText: isText,
+                    onKindToggle: _toggleKind,
+                    onTable: isText ? _addTable : null,
+                    onLabels: widget.onLabels,
+                    onReminders: widget.onReminders,
+                    onTrash: () async {
+                      await library.setTrashed(summary.id, !summary.trashed);
+                      if (mounted) Navigator.of(context).pop();
+                    },
+                  ),
+          ),
         ),
       ),
     );
@@ -2223,6 +2241,7 @@ class _ItemRow extends StatefulWidget {
     this.onSplit,
     this.caretAtStart = false,
     this.onCommit,
+    this.suggestions,
   });
 
   final ItemView item;
@@ -2259,6 +2278,10 @@ class _ItemRow extends StatefulWidget {
   /// of this list, and where a leading `# ` turns the row into a section
   /// heading.
   final Future<void> Function(String text, String was)? onCommit;
+
+  /// Told what this row says while it is being added, where that is something
+  /// to offer lines for.
+  final ItemSuggestions? suggestions;
 
   @override
   State<_ItemRow> createState() => _ItemRowState();
@@ -2316,10 +2339,52 @@ class _ItemRowState extends State<_ItemRow> {
     _committed = widget.item.text;
     _mine = widget.rev;
     _focus.addListener(_onFocusChange);
+    _controller.addListener(_suggest);
+  }
+
+  /// Being added, rather than corrected: the row was blank when it took the
+  /// keyboard, or has been emptied since.
+  bool _adding = false;
+
+  /// Say what there is to finish in this row, if anything.
+  void _suggest() {
+    final suggestions = widget.suggestions;
+    if (suggestions == null || !_focus.hasFocus) return;
+    final TextEditingValue(:text, :selection) = _controller.value;
+    if (text.isEmpty) _adding = true;
+    final atEnd =
+        text.isEmpty ||
+        (selection.isCollapsed && selection.baseOffset == text.length);
+    if (_adding && atEnd) {
+      suggestions.typing(this, text, _acceptSuggestion);
+    } else {
+      suggestions.nothingFor(this);
+    }
+  }
+
+  /// Finish the row with [line], and then what Enter does: the row saves and
+  /// remembers it as typing, and the next one opens under it.
+  void _acceptSuggestion(String line) {
+    if (_submitting) return;
+    // Not as something typed: that would clear the suggestions before the next
+    // row has its own, and a quick second tap would land on the toolbar.
+    _controller.removeListener(_suggest);
+    _controller.value = TextEditingValue(
+      text: line,
+      selection: TextSelection.collapsed(offset: line.length),
+    );
+    _controller.addListener(_suggest);
+    unawaited(_submit());
   }
 
   void _onFocusChange() {
     if (mounted) setState(() {});
+    if (_focus.hasFocus) {
+      _adding = _controller.text.isEmpty;
+      _suggest();
+    } else {
+      widget.suggestions?.left(this);
+    }
     if (!_focus.hasFocus && !_submitting) {
       unawaited(_commit());
       // Leaving a row is the end of typing on it, so what was held for a pause
@@ -2486,6 +2551,12 @@ class _ItemRowState extends State<_ItemRow> {
       }
     }
     _consider(widget.item.text, widget.rev);
+    if (widget.suggestions == null) {
+      // Crossed off with the keyboard still in it: nothing to add to now.
+      old.suggestions?.left(this);
+    } else if (old.rev != widget.rev) {
+      widget.suggestions?.noteChanged(this);
+    }
   }
 
   /// The view's text arrived at [rev]. Take it unless it is this row's own
@@ -2529,6 +2600,7 @@ class _ItemRowState extends State<_ItemRow> {
   @override
   void dispose() {
     _focus.removeListener(_onFocusChange);
+    widget.suggestions?.left(this);
     _controller.dispose();
     super.dispose();
   }

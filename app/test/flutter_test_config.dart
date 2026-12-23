@@ -12,6 +12,8 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   setUp(noShareSheet);
   // The screenshot flag has no window to take it in a test.
   setUp(noSecureScreen);
+  // Nor is there a mail app or a store to open.
+  setUp(noExternalLinks);
   await testMain();
 }
 
@@ -29,4 +31,12 @@ void noSecureScreen() => TestDefaultBinaryMessengerBinding
     .setMockMethodCallHandler(
       const MethodChannel('eu.fraisl.easynotes/secure_screen'),
       (call) async => null,
+    );
+
+void noExternalLinks() => TestDefaultBinaryMessengerBinding
+    .instance
+    .defaultBinaryMessenger
+    .setMockMethodCallHandler(
+      const MethodChannel('eu.fraisl.easynotes/external_links'),
+      (call) async => false,
     );

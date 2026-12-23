@@ -148,6 +148,15 @@ same file for the GitHub release notes and refuses a tag that has none, so a
 release is described once. Play's listing is entered in the Play Console; copy
 it from here so the two stores say the same thing.
 
+The phone screenshots there are drawn from the app's own screens over made-up
+notes, each under a line saying what it shows: `just store-screenshots`. Run it
+again when one of those screens changes, and upload the result in the Play
+Console with the text.
+
+Settings offers "Rate EasyNotes" only on a copy Google Play installed, and
+opens the listing rather than Play's in-app review sheet. The sheet needs
+Google's proprietary review library, which F-Droid would not build.
+
 Google Play also needs an account-deletion URL.
 [`docs/public/account-deletion.md`](public/account-deletion.md) is written to be
 that page: publish it beside the privacy policy.

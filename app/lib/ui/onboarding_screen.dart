@@ -10,6 +10,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import 'exit_guard.dart';
 import 'setup_widgets.dart';
 
 class OnboardingScreen extends StatefulWidget {
@@ -97,23 +98,30 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Column(
-        children: [
-          Expanded(
-            child: PageView(
-              controller: _pages,
-              // Moving on is a choice made with a button, not a swipe: the
-              // send-off has nothing to swipe back from, and the checklist
-              // should not be skippable by accident.
-              physics: const NeverScrollableScrollPhysics(),
-              onPageChanged: (page) => setState(() => _page = page),
-              children: [_introPage(), _setupPage(), _donePage()],
+  Widget build(BuildContext context) => ExitGuard(
+    onBack: () {
+      if (_page == _intro) return false;
+      _show(_page - 1);
+      return true;
+    },
+    child: Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: PageView(
+                controller: _pages,
+                // Moving on is a choice made with a button, not a swipe: the
+                // send-off has nothing to swipe back from, and the checklist
+                // should not be skippable by accident.
+                physics: const NeverScrollableScrollPhysics(),
+                onPageChanged: (page) => setState(() => _page = page),
+                children: [_introPage(), _setupPage(), _donePage()],
+              ),
             ),
-          ),
-          _PageDots(count: 3, current: _page),
-        ],
+            _PageDots(count: 3, current: _page),
+          ],
+        ),
       ),
     ),
   );

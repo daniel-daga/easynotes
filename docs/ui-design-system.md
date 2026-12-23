@@ -91,15 +91,17 @@ appears.
   aisle it came from.
 - **Sections are made from the row under the items**, next to "Checklist item",
   or by typing `# ` at the start of a new line. Both routes produce the same row.
-- **Suggestions are not offered for now.** The strip that offered them was
-  removed until it is reworked ([#89], [#90]): it skipped crossed-off items, sat
-  away from the row it was for and moved the list as it came and went. What
-  this person adds is still remembered on the device, so the rework has
-  something to show. The design is
-  [ADR 0043](decisions.md#adr-0043).
+- **Suggestions finish the row being typed in** ([ADR 0043]). On a phone they
+  take the note's toolbar's place, right above the keyboard: up to five chips
+  that scroll sideways, best first, and a close button that gives the toolbar
+  back until another row takes the keyboard. The bar is as high as the toolbar
+  at every text size, so the list never moves.
+- **They come only for a row being added**: one that was blank when it took the
+  keyboard or has been emptied since. Correcting a line, a heading or a
+  crossed-off row offers nothing. Desktop does not show them yet ([#136]).
 
-[#89]: https://github.com/daniel-daga/easynotes/issues/89
-[#90]: https://github.com/daniel-daga/easynotes/issues/90
+[ADR 0043]: decisions.md#adr-0043
+[#136]: https://github.com/daniel-daga/easynotes/issues/136
 
 ## Tables in a note
 
@@ -178,6 +180,24 @@ until it has a second real use or a clear independent role.
 - Search includes Notes and Archive, with archived notes marked. Search
   opened from Trash includes only Trash. Labels do not implicitly restrict
   search; select a label explicitly in the filter browser.
+
+### The tour
+
+- The first note list after onboarding opens on a short tour, which anyone can
+  skip and Settings → Take the tour starts again. Each stop dims the real
+  screen but for one control; it does not draw a picture of it. Somebody who
+  arrived with an invite link or shared text is not shown it.
+- A stop that says to try a control lets the tap through. On every other stop a
+  tap on the control is “Next.”
+- Keep it to what the first five minutes need. A control that needs explaining
+  later gets a tooltip or a line of supporting text, not a stop.
+
+### Leaving the app
+
+- On Android, Back undoes what was opened last: the tour, the drawer, a
+  selection, a search, an onboarding page. With nothing left to undo it asks
+  “Exit EasyNotes?” The note list and onboarding are the only screens it can be
+  asked on, through `app/lib/ui/exit_guard.dart`.
 
 ### General
 
