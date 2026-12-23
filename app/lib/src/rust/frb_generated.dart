@@ -66,7 +66,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1164729613;
+  int get rustContentHash => -1750907251;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -490,6 +490,8 @@ abstract class RustLibApi extends BaseApi {
     required String text,
   });
 
+  Future<String> crateApiNotesNoteBodyText({required Note that});
+
   Future<List<String>> crateApiNotesNoteCollapsed({required Note that});
 
   Future<void> crateApiNotesNoteDescribeAttachment({
@@ -548,6 +550,13 @@ abstract class RustLibApi extends BaseApi {
     required Note that,
     required String after,
     required String text,
+  });
+
+  Future<String> crateApiNotesNoteInsertTable({
+    required Note that,
+    required int at,
+    required int columns,
+    required List<String> cells,
   });
 
   Future<void> crateApiNotesNoteMoveAttachment({
@@ -4174,7 +4183,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
-  Future<List<String>> crateApiNotesNoteCollapsed({required Note that}) {
+  Future<String> crateApiNotesNoteBodyText({required Note that}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -4187,6 +4196,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             generalizedFrbRustBinding,
             serializer,
             funcId: 100,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNotesNoteBodyTextConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNotesNoteBodyTextConstMeta =>
+      const TaskConstMeta(debugName: "Note_body_text", argNames: ["that"]);
+
+  @override
+  Future<List<String>> crateApiNotesNoteCollapsed({required Note that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNote(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 101,
             port: port_,
           );
         },
@@ -4223,7 +4263,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 101,
+            funcId: 102,
             port: port_,
           );
         },
@@ -4261,7 +4301,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 102,
+            funcId: 103,
             port: port_,
           );
         },
@@ -4301,7 +4341,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 103,
+            funcId: 104,
             port: port_,
           );
         },
@@ -4344,7 +4384,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 104,
+            funcId: 105,
             port: port_,
           );
         },
@@ -4386,7 +4426,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 105,
+            funcId: 106,
             port: port_,
           );
         },
@@ -4420,7 +4460,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 106,
+            funcId: 107,
             port: port_,
           );
         },
@@ -4451,7 +4491,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 107,
+            funcId: 108,
           )!;
         },
         codec: SseCodec(
@@ -4491,7 +4531,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 108,
+            funcId: 109,
             port: port_,
           );
         },
@@ -4535,7 +4575,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 109,
+            funcId: 110,
             port: port_,
           );
         },
@@ -4575,7 +4615,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 110,
+            funcId: 111,
             port: port_,
           );
         },
@@ -4597,6 +4637,48 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiNotesNoteInsertTable({
+    required Note that,
+    required int at,
+    required int columns,
+    required List<String> cells,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNote(
+            that,
+            serializer,
+          );
+          sse_encode_u_32(at, serializer);
+          sse_encode_u_32(columns, serializer);
+          sse_encode_list_String(cells, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 112,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiNotesNoteInsertTableConstMeta,
+        argValues: [that, at, columns, cells],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNotesNoteInsertTableConstMeta =>
+      const TaskConstMeta(
+        debugName: "Note_insert_table",
+        argNames: ["that", "at", "columns", "cells"],
+      );
+
+  @override
   Future<void> crateApiNotesNoteMoveAttachment({
     required Note that,
     required String attachment,
@@ -4615,7 +4697,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 111,
+            funcId: 113,
             port: port_,
           );
         },
@@ -4655,7 +4737,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 112,
+            funcId: 114,
             port: port_,
           );
         },
@@ -4690,7 +4772,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 113,
+            funcId: 115,
             port: port_,
           );
         },
@@ -4730,7 +4812,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 114,
+            funcId: 116,
             port: port_,
           );
         },
@@ -4770,7 +4852,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 115,
+            funcId: 117,
             port: port_,
           );
         },
@@ -4808,7 +4890,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 116,
+            funcId: 118,
             port: port_,
           );
         },
@@ -4846,7 +4928,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 117,
+            funcId: 119,
             port: port_,
           );
         },
@@ -4880,7 +4962,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 118,
+            funcId: 120,
           )!;
         },
         codec: SseCodec(
@@ -4919,7 +5001,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 119,
+            funcId: 121,
             port: port_,
           );
         },
@@ -4959,7 +5041,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 120,
+            funcId: 122,
             port: port_,
           );
         },
@@ -4999,7 +5081,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 121,
+            funcId: 123,
             port: port_,
           );
         },
@@ -5039,7 +5121,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 122,
+            funcId: 124,
             port: port_,
           );
         },
@@ -5077,7 +5159,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 123,
+            funcId: 125,
             port: port_,
           );
         },
@@ -5114,7 +5196,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 124,
+            funcId: 126,
             port: port_,
           );
         },
@@ -5157,7 +5239,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 125,
+            funcId: 127,
             port: port_,
           );
         },
@@ -5190,7 +5272,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 126,
+            funcId: 128,
             port: port_,
           );
         },
@@ -5229,7 +5311,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 127,
+            funcId: 129,
             port: port_,
           );
         },
@@ -5263,7 +5345,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 128,
+            funcId: 130,
           )!;
         },
         codec: SseCodec(
@@ -5293,7 +5375,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 129,
+            funcId: 131,
           )!;
         },
         codec: SseCodec(
@@ -5326,7 +5408,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 130,
+              funcId: 132,
               port: port_,
             );
           },
@@ -5362,7 +5444,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 131,
+              funcId: 133,
               port: port_,
             );
           },
@@ -5393,7 +5475,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 132,
+            funcId: 134,
             port: port_,
           );
         },
@@ -5421,7 +5503,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 133,
+            funcId: 135,
           )!;
         },
         codec: SseCodec(
@@ -5870,6 +5952,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<TableView> dco_decode_list_table_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_table_view).toList();
+  }
+
+  @protected
   List<TagView> dco_decode_list_tag_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_tag_view).toList();
@@ -5930,8 +6018,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   NoteView dco_decode_note_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return NoteView(
       rev: dco_decode_u_32(arr[0]),
       kind: dco_decode_note_kind_view(arr[1]),
@@ -5940,7 +6028,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       colour: dco_decode_opt_box_autoadd_note_colour(arr[4]),
       colourSet: dco_decode_bool(arr[5]),
       items: dco_decode_list_item_view(arr[6]),
-      attachments: dco_decode_list_attachment_view(arr[7]),
+      tables: dco_decode_list_table_view(arr[7]),
+      attachments: dco_decode_list_attachment_view(arr[8]),
     );
   }
 
@@ -6198,6 +6287,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       typingBatches: dco_decode_u_64(arr[3]),
       lastSeq: dco_decode_i_64(arr[4]),
       lastError: dco_decode_opt_String(arr[5]),
+    );
+  }
+
+  @protected
+  TableView dco_decode_table_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return TableView(
+      id: dco_decode_String(arr[0]),
+      at: dco_decode_opt_box_autoadd_u_32(arr[1]),
+      rows: dco_decode_list_String(arr[2]),
+      columns: dco_decode_list_String(arr[3]),
+      cells: dco_decode_list_String(arr[4]),
     );
   }
 
@@ -6823,6 +6927,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<TableView> sse_decode_list_table_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <TableView>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_table_view(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<TagView> sse_decode_list_tag_view(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -6920,6 +7036,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_colour = sse_decode_opt_box_autoadd_note_colour(deserializer);
     var var_colourSet = sse_decode_bool(deserializer);
     var var_items = sse_decode_list_item_view(deserializer);
+    var var_tables = sse_decode_list_table_view(deserializer);
     var var_attachments = sse_decode_list_attachment_view(deserializer);
     return NoteView(
       rev: var_rev,
@@ -6929,6 +7046,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       colour: var_colour,
       colourSet: var_colourSet,
       items: var_items,
+      tables: var_tables,
       attachments: var_attachments,
     );
   }
@@ -7209,6 +7327,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       typingBatches: var_typingBatches,
       lastSeq: var_lastSeq,
       lastError: var_lastError,
+    );
+  }
+
+  @protected
+  TableView sse_decode_table_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_at = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_rows = sse_decode_list_String(deserializer);
+    var var_columns = sse_decode_list_String(deserializer);
+    var var_cells = sse_decode_list_String(deserializer);
+    return TableView(
+      id: var_id,
+      at: var_at,
+      rows: var_rows,
+      columns: var_columns,
+      cells: var_cells,
     );
   }
 
@@ -7843,6 +7978,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_table_view(
+    List<TableView> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_table_view(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_tag_view(List<TagView> self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
@@ -7916,6 +8063,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_note_colour(self.colour, serializer);
     sse_encode_bool(self.colourSet, serializer);
     sse_encode_list_item_view(self.items, serializer);
+    sse_encode_list_table_view(self.tables, serializer);
     sse_encode_list_attachment_view(self.attachments, serializer);
   }
 
@@ -8157,6 +8305,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_64(self.typingBatches, serializer);
     sse_encode_i_64(self.lastSeq, serializer);
     sse_encode_opt_String(self.lastError, serializer);
+  }
+
+  @protected
+  void sse_encode_table_view(TableView self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.at, serializer);
+    sse_encode_list_String(self.rows, serializer);
+    sse_encode_list_String(self.columns, serializer);
+    sse_encode_list_String(self.cells, serializer);
   }
 
   @protected
@@ -9035,6 +9193,11 @@ class NoteImpl extends RustOpaque implements Note {
   Future<String> addItem({required String text}) =>
       RustLib.instance.api.crateApiNotesNoteAddItem(that: this, text: text);
 
+  /// The note's body as text for somewhere else, with its tables written out
+  /// as Markdown, whatever kind of note it is. See `NoteCore::body_text`.
+  Future<String> bodyText() =>
+      RustLib.instance.api.crateApiNotesNoteBodyText(that: this);
+
   /// The headings this device has folded away on this note.
   Future<List<String>> collapsed() =>
       RustLib.instance.api.crateApiNotesNoteCollapsed(that: this);
@@ -9147,6 +9310,22 @@ class NoteImpl extends RustOpaque implements Note {
     that: this,
     after: after,
     text: text,
+  );
+
+  /// Put a table into the body, on a line of its own at the character `at`,
+  /// of `cells` in rows of `columns` each. The new table's ID.
+  ///
+  /// No screen calls this yet: the release that first draws tables must not
+  /// make any, so that there are devices to read them when one does (ADR 0042).
+  Future<String> insertTable({
+    required int at,
+    required int columns,
+    required List<String> cells,
+  }) => RustLib.instance.api.crateApiNotesNoteInsertTable(
+    that: this,
+    at: at,
+    columns: columns,
+    cells: cells,
   );
 
   /// Move an attachment so it lands at `to_index` among the note's.

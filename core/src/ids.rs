@@ -112,3 +112,11 @@ id_type!(AttachmentId, "AttachmentId");
 // store, and later the relay's. Random, never a hash of what it holds, so the
 // relay learns nothing from it but its size.
 id_type!(MediaObjectId, "MediaObjectId");
+
+// A table in a note, named by the body's anchor and by every one of its cells
+// ([ADR 0042](../../docs/decisions.md#adr-0042)).
+id_type!(TableId, "TableId");
+
+// One row or column of a table. The same type for both: which it is, is where it
+// is written.
+id_type!(LineId, "LineId");

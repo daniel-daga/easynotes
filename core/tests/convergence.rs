@@ -189,6 +189,25 @@ fn concurrent_moves_of_the_same_item_do_not_duplicate_it<D: NoteDoc>() {
     );
 }
 
+/// Two people each add an item to the same list at the same moment, so both
+/// items hold the same order key. There is no key between them, and asking for
+/// one used to panic.
+fn inserting_between_two_concurrent_adds_works<D: NoteDoc>() {
+    let (mut a, mut b, id) = pair::<D>();
+    let ea = a.add_item(id, "one").unwrap().1;
+    let eb = b.add_item(id, "two").unwrap().1;
+    a.apply_remote(id, &eb).unwrap();
+    b.apply_remote(id, &ea).unwrap();
+    let keys = a.view(id).unwrap().order_keys();
+    assert_eq!(keys[0], keys[1], "the case this test is about");
+
+    let first = a.view(id).unwrap().items[0].id;
+    let (_, envelope) = a.insert_item_after(id, first, "three").unwrap();
+    b.apply_remote(id, &envelope).unwrap();
+    assert_eq!(texts(&a.view(id).unwrap())[2], "three");
+    assert_eq!(a.view(id).unwrap(), b.view(id).unwrap());
+}
+
 fn a_concurrent_rename_and_check_both_survive<D: NoteDoc>() {
     let (mut a, mut b, id) = pair::<D>();
     let (item, e) = a.add_item(id, "eggs").unwrap();
@@ -866,6 +885,10 @@ macro_rules! backend_suite {
             #[test]
             fn concurrent_moves_of_the_same_item_do_not_duplicate_it() {
                 super::concurrent_moves_of_the_same_item_do_not_duplicate_it::<$backend>()
+            }
+            #[test]
+            fn inserting_between_two_concurrent_adds_works() {
+                super::inserting_between_two_concurrent_adds_works::<$backend>()
             }
             #[test]
             fn a_concurrent_rename_and_check_both_survive() {

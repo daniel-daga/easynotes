@@ -87,7 +87,15 @@ pub fn key_between(prev: &str, next: &str) -> String {
 
 /// The key for the slot at `index` in a list whose current keys are `keys`
 /// (which must already be sorted). `index == keys.len()` means "append".
+///
+/// Two devices that append at the same moment write the same key, and there is
+/// no key between one and itself. A slot inside such a run is therefore the slot
+/// right after it: the nearest place that one write can name.
 pub fn key_for_index(keys: &[String], index: usize) -> String {
+    let index = match index.checked_sub(1).and_then(|before| keys.get(before)) {
+        Some(before) => keys.partition_point(|key| key <= before),
+        None => index,
+    };
     match (index == 0, index >= keys.len()) {
         (true, true) => first_key(),
         (true, false) => key_before(&keys[0]),
@@ -165,6 +173,19 @@ mod tests {
                 "list stopped being sorted after inserting at {at}"
             );
         }
+    }
+
+    #[test]
+    fn a_slot_inside_a_run_of_equal_keys_is_the_one_after_it() {
+        let keys: Vec<String> = ["K", "V", "V", "V", "k"].map(String::from).into();
+        for index in [2, 3, 4] {
+            let k = key_for_index(&keys, index);
+            assert!("V" < k.as_str() && k.as_str() < "k", "{k} at {index}");
+        }
+        let k = key_for_index(&keys[..4], 2);
+        assert!("V" < k.as_str(), "{k} should append");
+        let k = key_for_index(&keys, 1);
+        assert!("K" < k.as_str() && k.as_str() < "V", "{k} before the run");
     }
 
     #[test]

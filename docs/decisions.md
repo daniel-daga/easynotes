@@ -403,3 +403,37 @@ A backup file is a stored format like any other (ADR 0029): from the next
 release on, each compatibility set holds the owner's backup, and every later
 build restores it with the set's phrase and compares it with what the set
 expects.
+
+<a id="adr-0042"></a>
+## ADR 0042 — Tables hang off the body, and their cells off the root
+
+**Proposed; tables are stored, drawn and read by share, copy, export, cards and
+search; no screen makes or edits one yet.** A
+table stands where a `U+FFFC` character stands in the note's body, on a line of
+its own and marked with the table's ID. The table is a map under `t:<id>`
+holding its rows and columns, each with a fractional order key like a checklist
+item. Every cell is a text of its own under `x:<table>:<row>:<column>`. All of it
+is new keys, so there is no migration, and older builds skip and keep it.
+
+The anchor is a character and not an embedded object because older builds work
+out where to edit from the body as a string: they do not see an embed, and every
+edit after one would land a place early. They show the bare character instead.
+If one of them deletes or rewrites it, the table is drawn at the end of the note
+rather than lost. Cells are at the root because nobody creates the cell where
+one person's new row crosses another's new column; two people who start typing
+there both keep their words.
+
+Deleting a row or column wins over somebody typing in it or moving it, as for
+an item. A table with no rows or no columns left is not drawn. Switching a note
+to a checklist keeps its tables, under the items. A table is given at most 100
+rows and 20 columns; a merge can go over that and is still shown.
+
+The anchor never leaves the app. A copy, a share and the readable export have
+each table as a Markdown table with its first row as the header, and a card and
+a search see each row as one line of its cells. The core writes both and reads
+Markdown and tab-separated tables back, in one module
+(`core/src/interchange.rs`), so the two directions cannot disagree.
+
+On the screen there is a text field for each stretch of text between two tables,
+and still one body: every field sends its change as a change to the whole text
+(`app/lib/ui/note_body.dart`). A selection therefore ends at a table.

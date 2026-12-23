@@ -40,6 +40,23 @@ abstract class NoteCore {
   /// The view right now, for the initial frame before the stream fires.
   NoteView get current;
 
+  /// The note's body as text for somewhere outside the app, with its tables
+  /// written out as Markdown. Whatever the kind: a checklist has no body to
+  /// speak of but can have tables, which are drawn under its items.
+  ///
+  /// Not [NoteView.body], which holds a placeholder character where a table
+  /// stands and must not leave the app
+  /// ([ADR 0042](../../../docs/decisions.md#adr-0042)).
+  Future<String> bodyText();
+
+  /// Put a table into the body, on a line of its own at the character [at] (in
+  /// Unicode scalar values, as [editBodySplice] counts), with a row for each of
+  /// [cells], which are all as long. Its ID.
+  ///
+  /// No screen calls this yet: the release that first draws tables must not
+  /// make any, so that there are devices to read them when one does.
+  Future<String> insertTable(int at, List<List<String>> cells);
+
   Future<void> setTitle(String title);
 
   /// Say that this person changed the body from [from] — what the screen was

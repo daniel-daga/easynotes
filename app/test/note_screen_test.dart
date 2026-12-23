@@ -174,6 +174,52 @@ void main() {
     expect(find.text('Share as checklist'), findsOneWidget);
   });
 
+  testWidgets('a copy has the tables written out, under a list too', (
+    tester,
+  ) async {
+    const table = '| milk | 2 |\n| --- | --- |';
+    for (final (core, expected) in [
+      (
+        FakeNoteCore(kind: NoteKind.text, body: 'a\n\uFFFC')
+          ..bodyTextWithTables = 'a\n\n$table',
+        'a\n\n$table',
+      ),
+      (
+        FakeNoteCore(items: const ['eggs'])..bodyTextWithTables = table,
+        '[ ] eggs\n\n$table',
+      ),
+    ]) {
+      final library = FakeNoteLibrary(notes: {'note': core});
+      await tester.pumpWidget(
+        MaterialApp(
+          home: NoteScreen(
+            key: UniqueKey(),
+            core: core,
+            storage: library,
+            noteId: 'note',
+            invites: library,
+            library: library,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('note-more-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Send a copy'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<SelectableText>(
+              find.byKey(const Key('share-content-preview')),
+            )
+            .data,
+        expected,
+      );
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+    }
+  });
+
   Future<FakeNoteLibrary> pumpInLibrary(WidgetTester tester) async {
     final core = FakeNoteCore(title: 'Groceries', items: const ['milk']);
     final library = FakeNoteLibrary(notes: {'note': core});

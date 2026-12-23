@@ -13,6 +13,7 @@
 //! no such thing; see `automerge_doc` for what it does instead.
 
 use super::attachment_fields as field;
+use super::table::{self, Axis, NewTable, RawTable, TableLine};
 use super::{
     attachment_key, attachment_view, left_key, live_objects, name_key, parse_attachment_key,
     parse_left_key, parse_name_key, sort_attachments, sort_items, splice, Colour, Edit, ItemView,
@@ -20,12 +21,14 @@ use super::{
 };
 use crate::attachment::Media;
 use crate::error::{CoreError, Result};
-use crate::ids::ItemId;
+use crate::ids::{ItemId, LineId, TableId};
 use std::sync::{Arc, Mutex};
+use yrs::types::text::YChange;
+use yrs::types::Attrs;
 use yrs::updates::decoder::Decode;
 use yrs::{
     Any, Doc, GetString, Map, MapPrelim, MapRef, Out, ReadTxn, StateVector, Text, TextPrelim,
-    TextRef, Transact, TransactionMut, Update,
+    TextRef, Transact, TransactionMut, Update, WriteTxn,
 };
 
 const ROOT: &str = "note";
@@ -110,12 +113,39 @@ impl YrsNote {
     /// that, so a conversion that leaves the body alone costs no ops for it.
     fn set_body(&self, txn: &mut TransactionMut, text: &str) {
         let old = self.body.get_string(txn);
-        if let Some((at, deleted, inserted)) = splice(&old, text) {
+        // Between the anchors rather than across them. One splice covering a
+        // change on either side of a table would take its anchor out and put a
+        // bare character back, and the table would lose its place.
+        let (from, to): (Vec<&str>, Vec<&str>) = (
+            old.split(table::ANCHOR).collect(),
+            text.split(table::ANCHOR).collect(),
+        );
+        if from.len() != to.len() {
+            return Self::splice_text(txn, &self.body, 0, &old, text);
+        }
+        // From the end, so that what is still to do has not moved.
+        let mut end = old.len();
+        for (from, to) in from.into_iter().zip(to).rev() {
+            let start = end - from.len();
+            Self::splice_text(txn, &self.body, start, from, to);
+            end = start.saturating_sub(table::ANCHOR.len_utf8());
+        }
+    }
+
+    fn set_text(txn: &mut TransactionMut, target: &TextRef, text: &str) {
+        let old = target.get_string(txn);
+        Self::splice_text(txn, target, 0, &old, text);
+    }
+
+    /// Turn `old`, which `target` holds from byte `start` on, into `new`.
+    fn splice_text(txn: &mut TransactionMut, target: &TextRef, start: usize, old: &str, new: &str) {
+        if let Some((at, deleted, inserted)) = splice(old, new) {
+            let at = (start + at) as u32;
             if deleted > 0 {
-                self.body.remove_range(txn, at as u32, deleted as u32);
+                target.remove_range(txn, at, deleted as u32);
             }
             if !inserted.is_empty() {
-                self.body.insert(txn, at as u32, inserted);
+                target.insert(txn, at, inserted);
             }
         }
     }
@@ -135,14 +165,138 @@ impl YrsNote {
             obj.insert(txn, TEXT, TextPrelim::new(text));
             return;
         };
-        let old = t.get_string(txn);
-        if let Some((at, deleted, inserted)) = splice(&old, text) {
-            if deleted > 0 {
-                t.remove_range(txn, at as u32, deleted as u32);
+        Self::set_text(txn, &t, text);
+    }
+
+    fn table(&self, txn: &impl ReadTxn, id: TableId) -> Option<MapRef> {
+        match self.root.get(txn, &table::table_key(id)) {
+            Some(Out::YMap(m)) => Some(m),
+            _ => None,
+        }
+    }
+
+    fn line_ids(txn: &impl ReadTxn, obj: &MapRef, axis: Axis) -> Vec<LineId> {
+        obj.keys(txn)
+            .filter_map(table::parse_line_key)
+            .filter_map(|(a, id)| (a == axis).then_some(id))
+            .collect()
+    }
+
+    fn add_line(txn: &mut TransactionMut, obj: &MapRef, axis: Axis, id: LineId, order: &str) {
+        let line = obj.insert(txn, table::line_key(axis, id), MapPrelim::default());
+        line.insert(txn, table::field::ORDER, order);
+    }
+
+    /// Set a cell, which is a root-level text like the body: naming it is
+    /// what makes two devices that both start one end up with the same one.
+    fn set_cell(txn: &mut TransactionMut, key: &str, text: &str) {
+        // Not made only to be left blank.
+        if text.is_empty() && txn.get_text(key).is_none() {
+            return;
+        }
+        let cell = txn.get_or_insert_text(key);
+        Self::set_text(txn, &cell, text);
+    }
+
+    /// Every anchor in the body.
+    fn anchors(&self, txn: &impl ReadTxn) -> Vec<(TableId, usize)> {
+        let runs = self.body.diff(txn, YChange::identity);
+        table::anchors(runs.iter().filter_map(|run| {
+            let Out::Any(Any::String(text)) = &run.insert else {
+                return None;
+            };
+            let mark =
+                run.attributes
+                    .as_ref()
+                    .and_then(|attrs| match attrs.get(table::ANCHOR_ATTR) {
+                        Some(Any::String(id)) => Some(id.as_ref()),
+                        _ => None,
+                    });
+            Some((text.as_ref(), mark))
+        }))
+    }
+
+    fn add_table(&self, txn: &mut TransactionMut, new: &NewTable) {
+        let body = self.body.get_string(txn);
+        let mut at: u32 = body.chars().take(new.at).map(|c| c.len_utf8() as u32).sum();
+        // The breaks first and the anchor between them, so that they do not
+        // take its attribute on.
+        if new.break_after {
+            self.body.insert(txn, at, "\n");
+        }
+        if new.break_before {
+            self.body.insert(txn, at, "\n");
+            at += 1;
+        }
+        self.body.insert_with_attributes(
+            txn,
+            at,
+            &table::ANCHOR.to_string(),
+            Attrs::from([(table::ANCHOR_ATTR.into(), Any::from(new.id.encode()))]),
+        );
+
+        let obj = self
+            .root
+            .insert(txn, table::table_key(new.id), MapPrelim::default());
+        obj.insert(txn, table::field::ORDER, new.order.as_str());
+        for (axis, lines) in [(Axis::Row, &new.rows), (Axis::Column, &new.columns)] {
+            for line in lines {
+                Self::add_line(txn, &obj, axis, line.id, &line.order);
             }
-            if !inserted.is_empty() {
-                t.insert(txn, at as u32, inserted);
+        }
+        for (row, cells) in new.rows.iter().zip(&new.cells) {
+            for (column, text) in new.columns.iter().zip(cells) {
+                Self::set_cell(txn, &table::cell_key(new.id, row.id, column.id), text);
             }
+        }
+    }
+
+    fn remove_table(&self, txn: &mut TransactionMut, id: TableId) {
+        while let Some((_, at)) = self.anchors(txn).into_iter().find(|(t, _)| *t == id) {
+            let body = self.body.get_string(txn);
+            let (start, len) = table::anchor_cut(&body, at);
+            let bytes = |chars: usize| -> u32 {
+                body.chars().take(chars).map(|c| c.len_utf8() as u32).sum()
+            };
+            let from = bytes(start);
+            self.body.remove_range(txn, from, bytes(start + len) - from);
+        }
+        let Some(obj) = self.table(txn, id) else {
+            return;
+        };
+        obj.insert(txn, table::field::REMOVED, true);
+        for row in Self::line_ids(txn, &obj, Axis::Row) {
+            self.remove_line(txn, id, Axis::Row, row);
+        }
+        for column in Self::line_ids(txn, &obj, Axis::Column) {
+            self.remove_line(txn, id, Axis::Column, column);
+        }
+    }
+
+    fn remove_line(&self, txn: &mut TransactionMut, id: TableId, axis: Axis, line: LineId) {
+        let Some(obj) = self.table(txn, id) else {
+            return;
+        };
+        for other in Self::line_ids(txn, &obj, axis.other()) {
+            Self::set_cell(txn, &table::crossing_key(id, axis, line, other), "");
+        }
+        obj.remove(txn, &table::line_key(axis, line));
+    }
+
+    fn raw_table(txn: &impl ReadTxn, obj: &MapRef) -> RawTable {
+        let lines = obj
+            .iter(txn)
+            .filter_map(|(key, value)| {
+                let (axis, id) = table::parse_line_key(key)?;
+                let Out::YMap(line) = value else { return None };
+                let order = any_str(line.get(txn, table::field::ORDER));
+                Some((axis, TableLine { id, order }))
+            })
+            .collect();
+        RawTable {
+            order: any_str(obj.get(txn, table::field::ORDER)),
+            removed: any_bool(obj.get(txn, table::field::REMOVED)),
+            lines,
         }
     }
 
@@ -298,6 +452,41 @@ impl NoteDoc for YrsNote {
                         }
                     }
                 }
+                Edit::AddTable(new) => self.add_table(&mut txn, new),
+                Edit::RemoveTable { id } => self.remove_table(&mut txn, *id),
+                Edit::AddTableLine {
+                    table,
+                    axis,
+                    id,
+                    order,
+                } => {
+                    if let Some(obj) = self.table(&txn, *table) {
+                        Self::add_line(&mut txn, &obj, *axis, *id, order);
+                    }
+                }
+                Edit::MoveTableLine {
+                    table,
+                    axis,
+                    id,
+                    order,
+                } => {
+                    if let Some(obj) = self.table(&txn, *table) {
+                        if let Some(Out::YMap(line)) = obj.get(&txn, &table::line_key(*axis, *id)) {
+                            line.insert(&mut txn, table::field::ORDER, order.as_str());
+                        }
+                    }
+                }
+                Edit::RemoveTableLine { table, axis, id } => {
+                    self.remove_line(&mut txn, *table, *axis, *id);
+                }
+                Edit::SetCell {
+                    table,
+                    row,
+                    column,
+                    text,
+                } => {
+                    Self::set_cell(&mut txn, &table::cell_key(*table, *row, *column), text);
+                }
                 Edit::SetMemberName { member, record } => {
                     self.root
                         .insert(&mut txn, name_key(*member), record.as_str());
@@ -343,6 +532,7 @@ impl NoteDoc for YrsNote {
         let mut dropped_items = Vec::new();
         let mut attachments = Vec::new();
         let mut retired_attachments = Vec::new();
+        let mut raw_tables = Vec::new();
         {
             let items_map = &self.root;
             for (key, value) in items_map.iter(&txn) {
@@ -361,6 +551,12 @@ impl NoteDoc for YrsNote {
                             Some(view) => attachments.push(view),
                             None => retired_attachments.push(id),
                         }
+                    }
+                    continue;
+                }
+                if let Some(id) = table::parse_table_key(key) {
+                    if let Out::YMap(obj) = value {
+                        raw_tables.push((id, Self::raw_table(&txn, &obj)));
                     }
                     continue;
                 }
@@ -387,6 +583,19 @@ impl NoteDoc for YrsNote {
                 });
             }
         }
+        let mut tables = Vec::new();
+        if !raw_tables.is_empty() {
+            table::hide_stray_anchors(&mut items, &mut dropped_items);
+            let anchors = self.anchors(&txn);
+            tables.extend(raw_tables.into_iter().filter_map(|(id, raw)| {
+                table::table_view(id, raw, &anchors, |key| {
+                    txn.get_text(key)
+                        .map(|cell| cell.get_string(&txn))
+                        .unwrap_or_default()
+                })
+            }));
+            table::sort_tables(&mut tables);
+        }
         sort_items(&mut items);
         sort_attachments(&mut attachments);
         retired_attachments.sort();
@@ -403,6 +612,7 @@ impl NoteDoc for YrsNote {
             attachments,
             retired_attachments,
             dropped_items,
+            tables,
         }
     }
 

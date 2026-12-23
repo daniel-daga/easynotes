@@ -22,6 +22,7 @@ import 'package:easynotes/core/rust_note_core.dart';
 import 'package:easynotes/core/rust_note_library.dart';
 import 'package:easynotes/core/sync_status.dart';
 import 'package:easynotes/main.dart';
+import 'package:easynotes/ui/note_body.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:easynotes/src/rust/api/notes.dart'
     show Library, NoteKindView, StorageArea, StorageBatch, StorageRow;
@@ -222,6 +223,50 @@ void main() {
         ]);
       });
 
+      test('a table comes across with its cells and its place', () async {
+        final library = await openLibraryInTempDir();
+        final id = await library.createNote(kind: NoteKind.text);
+        final core = await library.openNote(id);
+        addTearDown(core.dispose);
+        await core.editBody('', '🎉 before\nafter');
+
+        final table = await core.insertTable(9, [
+          ['milk', '2'],
+          ['', 'a|b'],
+        ]);
+
+        final view = core.current;
+        expect(view.body, '🎉 before\n\uFFFC\nafter');
+        final shown = view.tables.single;
+        expect(shown.id, table);
+        expect(shown.at, 9);
+        expect(shown.rows.toSet(), hasLength(2));
+        expect(shown.columns.toSet(), hasLength(2));
+        expect(shown.cells, [
+          ['milk', '2'],
+          ['', 'a|b'],
+        ]);
+        expect(splitBody(view.body, view.tables), [
+          (table: null, gap: '', text: '🎉 before'),
+          (table: table, gap: '\n\uFFFC\n', text: 'after'),
+        ]);
+        expect(
+          await core.bodyText(),
+          '🎉 before\n\n| milk | 2 |\n| --- | --- |\n|  | a\\|b |\n\nafter',
+        );
+        expect(library.notes.single.preview, [
+          '🎉 before',
+          'milk · 2',
+          'a|b',
+          'after',
+        ]);
+
+        // Its anchor goes with the body, and it stays.
+        await core.setKind(NoteKind.checklist);
+        expect(core.current.body, '');
+        expect(core.current.tables.single.at, isNull);
+      });
+
       test(
         'a text note keeps its body and switches to a list and back',
         () async {
@@ -235,6 +280,7 @@ void main() {
           // The same text again is not an edit, and must not fail as one.
           await core.editBody('milk\nbread', 'milk\nbread');
           expect(core.current.body, 'milk\nbread');
+          expect(await core.bodyText(), 'milk\nbread');
           expect(library.notes.single.kind, NoteKind.text);
           expect(library.notes.single.preview, ['milk', 'bread']);
 
