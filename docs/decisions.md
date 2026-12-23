@@ -410,8 +410,7 @@ expects.
 <a id="adr-0042"></a>
 ## ADR 0042 — Tables hang off the body, and their cells off the root
 
-**Proposed; tables are stored, drawn and read by share, copy, export, cards and
-search; no screen makes or edits one yet.** A
+**Proposed.** A
 table stands where a `U+FFFC` character stands in the note's body, on a line of
 its own and marked with the table's ID. The table is a map under `t:<id>`
 holding its rows and columns, each with a fractional order key like a checklist
@@ -440,3 +439,11 @@ Markdown and tab-separated tables back, in one module
 On the screen there is a text field for each stretch of text between two tables,
 and still one body: every field sends its change as a change to the whole text
 (`app/lib/ui/note_body.dart`). A selection therefore ends at a table.
+A table's cells are drawn as text, and only the one being edited is a field
+(`app/lib/ui/note_table.dart`).
+
+Turning a table into text and text into a table are one edit each: the anchor
+and the Markdown trade places in the same transaction that removes or makes the
+table, so nobody sees both or neither. The text is found again when the person
+agrees, because it may have moved since it was pasted; if it has been changed,
+it stays text.

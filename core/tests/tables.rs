@@ -495,6 +495,53 @@ fn a_fold_of_table_edits_does_what_they_did<D: NoteDoc>() {
     assert_eq!(a.view(id).unwrap(), b.view(id).unwrap());
 }
 
+fn a_table_becomes_text_and_text_a_table<D: NoteDoc>() {
+    let cells = grid(&[&["a|b", ""], &["grün\n🎉", "2"]]);
+    let markdown = "| a\\|b |  |\n| --- | --- |\n| grün<br>🎉 | 2 |";
+    let (mut a, mut b, id) = text_pair::<D>("🎉 before\nafter");
+    let (table, _) = a.insert_table(id, 9, cells.clone()).unwrap();
+    sync(&mut a, &mut b, id);
+    // At the same moment somebody types around it.
+    b.set_body(id, format!("🎉🎉 before\n{ANCHOR}\nafter!"))
+        .unwrap();
+    a.table_to_text(id, table).unwrap();
+    let view = sync(&mut a, &mut b, id);
+    assert_eq!(view.body, format!("🎉🎉 before\n{markdown}\nafter!"));
+    assert!(view.tables.is_empty());
+
+    b.set_body(id, format!("{}\nand", view.body)).unwrap();
+    let (again, _) = a.text_to_table(id, markdown, 0).unwrap().unwrap();
+    assert_ne!(again, table);
+    let view = sync(&mut a, &mut b, id);
+    assert_eq!(view.body, format!("🎉🎉 before\n{ANCHOR}\nafter!\nand"));
+    assert_eq!(the_table(&view).cells, cells);
+    assert_anchored(&view);
+
+    // One without a place goes to the end.
+    a.set_body(id, "words").unwrap();
+    a.table_to_text(id, again).unwrap();
+    let view = sync(&mut a, &mut b, id);
+    assert_eq!(view.body, format!("words\n{markdown}"));
+    assert!(view.tables.is_empty());
+}
+
+fn the_nearest_of_two_texts_becomes_a_table<D: NoteDoc>() {
+    let text = "a\tb\n1\t2";
+    let (mut a, _, id) = text_pair::<D>(&format!("ä{text} x\n{text}\n"));
+    assert!(a.text_to_table(id, "no table", 0).unwrap().is_none());
+    assert!(a.text_to_table(id, "c\td\n1\t2", 0).unwrap().is_none());
+    a.text_to_table(id, text, 9).unwrap().unwrap();
+    let view = a.view(id).unwrap();
+    assert_eq!(view.body, format!("ä{text} x\n{ANCHOR}\n"));
+    // In the middle of a line it still gets one of its own.
+    a.text_to_table(id, text, 9).unwrap().unwrap();
+    let view = a.view(id).unwrap();
+    assert_eq!(view.body, format!("ä\n{ANCHOR}\n x\n{ANCHOR}\n"));
+    assert_eq!(view.tables.len(), 2);
+    assert_anchored(&view);
+    assert!(a.text_to_table(id, text, 0).unwrap().is_none());
+}
+
 fn a_note_leaves_as_markdown<D: NoteDoc>() {
     let table = "| milk | 2 |\n| --- | --- |\n| a\\|b |  |";
     for (body, at, expected) in [
@@ -586,6 +633,7 @@ fn do_something<D: NoteDoc>(core: &mut Core<D>, id: NoteId, dice: &mut Dice) {
         0..=2 => drop(core.insert_table_line(id, table.id, axis, to).unwrap()),
         3..=5 => drop(core.move_table_line(id, table.id, axis, line, to).unwrap()),
         6..=7 => drop(core.remove_table_line(id, table.id, axis, line).unwrap()),
+        8 if dice.roll(2) == 0 => drop(core.table_to_text(id, table.id).unwrap()),
         8 => drop(core.remove_table(id, table.id).unwrap()),
         9 => drop(core.set_kind(id, NoteKind::Checklist).unwrap()),
         10..=12 => {
@@ -693,6 +741,8 @@ suite!(
     an_older_build_cannot_lose_a_table,
     a_table_survives_a_snapshot_and_a_relaunch,
     a_fold_of_table_edits_does_what_they_did,
+    a_table_becomes_text_and_text_a_table,
+    the_nearest_of_two_texts_becomes_a_table,
     a_note_leaves_as_markdown,
     a_card_and_a_search_read_the_cells,
     whatever_three_devices_do_converges,

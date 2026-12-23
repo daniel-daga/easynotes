@@ -33,6 +33,22 @@ class UnknownItemException implements Exception {
   String toString() => 'unknown item $itemId';
 }
 
+/// An edit's refusal when the table, row or column it names is no longer in the
+/// note, as [UnknownItemException] is for an item.
+class UnknownTableException implements Exception {
+  const UnknownTableException();
+}
+
+/// A table that a note does not take. [message] is for the person.
+class TableRefusedException implements Exception {
+  const TableRefusedException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 abstract class NoteCore {
   /// The current view, then every subsequent one. Emits immediately on listen.
   Stream<NoteView> watch();
@@ -52,10 +68,47 @@ abstract class NoteCore {
   /// Put a table into the body, on a line of its own at the character [at] (in
   /// Unicode scalar values, as [editBodySplice] counts), with a row for each of
   /// [cells], which are all as long. Its ID.
-  ///
-  /// No screen calls this yet: the release that first draws tables must not
-  /// make any, so that there are devices to read them when one does.
   Future<String> insertTable(int at, List<List<String>> cells);
+
+  /// Whether [text] is a table written as text — in Markdown, or as copied from
+  /// a spreadsheet — and nothing else, and one a note takes.
+  Future<bool> isTable(String text);
+
+  /// Make a table of [text], which is in the body around the character [near].
+  /// Its ID, or null if the text is not there any more.
+  Future<String?> textToTable(String text, int near);
+
+  /// Write a table out in the body as Markdown, where it stands, and remove it.
+  Future<void> tableToText(String tableId);
+
+  Future<void> removeTable(String tableId);
+
+  /// Add a blank row or column so that it lands at [index]. Its ID.
+  ///
+  /// This and what follows throw [UnknownTableException] for a table, row or
+  /// column that somebody removed, and [TableRefusedException] for one too many.
+  Future<String> insertTableLine(String tableId, TableAxis axis, int index);
+
+  /// Move a row or column so that it lands at [toIndex] among the others.
+  Future<void> moveTableLine(
+    String tableId,
+    TableAxis axis,
+    String lineId,
+    int toIndex,
+  );
+
+  /// Remove a row or column with what is in it. The last one takes the table
+  /// with it.
+  Future<void> removeTableLine(String tableId, TableAxis axis, String lineId);
+
+  /// Change a cell's text as its field did, like [editItemText].
+  Future<int> editCell(
+    String tableId,
+    String rowId,
+    String columnId,
+    String from,
+    String to,
+  );
 
   Future<void> setTitle(String title);
 
