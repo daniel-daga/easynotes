@@ -215,6 +215,12 @@ class _CollaboratorsScreenState extends State<CollaboratorsScreen> {
   /// What the relay last said about each of [_open], by invite ID.
   final Map<String, InviteStatus> _status = {};
 
+  /// Invites that were open the last time this screen looked and are not now,
+  /// with nobody announced for them. The note list polls too, so it can let
+  /// somebody in between two of this screen's ticks, and the core forgets the
+  /// invite as it does. [_refresh] asks once more who came of each.
+  final Set<String> _vanished = {};
+
   /// The guest token each link carries, by invite ID and mint time, so an
   /// immediate re-send reuses it and a day-old one is minted again.
   final Map<String, ({String token, DateTime minted})> _guestAccess = {};
@@ -250,7 +256,14 @@ class _CollaboratorsScreenState extends State<CollaboratorsScreen> {
   void _load() {
     try {
       _people = widget.invites.people(widget.noteId);
-      _open = widget.invites.invitesFor(widget.noteId);
+      final open = widget.invites.invitesFor(widget.noteId);
+      _vanished.addAll([
+        for (final was in _open)
+          if (_status[was.id]?.joined == null &&
+              open.every((i) => i.id != was.id))
+            was.id,
+      ]);
+      _open = open;
       _status.removeWhere((id, _) => _open.every((i) => i.id != id));
       _guestAccess.removeWhere((id, _) => _open.every((i) => i.id != id));
     } catch (e) {
@@ -264,6 +277,9 @@ class _CollaboratorsScreenState extends State<CollaboratorsScreen> {
     _refresh();
   }
 
+  void _sayJoined(InviteStatus status) =>
+      _notice = '${status.joined} joined. They can open this note now.';
+
   /// Ask the relay about every open link, one after the other. Whoever has
   /// opened one is let in as a side effect, and drops off the invite table
   /// onto the people table.
@@ -271,15 +287,23 @@ class _CollaboratorsScreenState extends State<CollaboratorsScreen> {
     if (_refreshing || !appIsForeground.value) return;
     _refreshing = true;
     try {
+      for (final id in List.of(_vanished)) {
+        _vanished.remove(id);
+        try {
+          final status = await widget.invites.checkInvite(id);
+          if (!mounted) return;
+          if (status.joined != null) setState(() => _sayJoined(status));
+        } catch (_) {
+          // Withdrawn or expired, so there is nobody to announce.
+        }
+      }
       for (final invite in List.of(_open)) {
         try {
           final status = await widget.invites.checkInvite(invite.id);
           if (!mounted) return;
           setState(() {
             _status[invite.id] = status;
-            if (status.joined != null) {
-              _notice = '${status.joined} joined. They can open this note now.';
-            }
+            if (status.joined != null) _sayJoined(status);
             _load();
           });
         } catch (e) {
