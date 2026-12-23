@@ -231,14 +231,15 @@ abstract class NoteCore {
 
   /// Attach a file handed over whole: a tab's picked file, or a photo in
   /// memory. [thumbnail] is a preview of at most 512 pixels a side that the
-  /// app made; [durationMs] is a sound file's length, if the platform knows
-  /// it. The file is saved on this device when this returns, and is one of
-  /// [pendingAttachments] until it is in the note.
+  /// app made; [durationMs] is a sound file's length and [pages] a PDF's page
+  /// count, if the platform knows them. The file is saved on this device when
+  /// this returns, and is one of [pendingAttachments] until it is in the note.
   Future<AttachmentView> importAttachment(
     String name,
     Uint8List bytes, {
     Uint8List? thumbnail,
     int? durationMs,
+    int? pages,
   });
 
   /// The same for a file on this device's disk, read a chunk at a time. Not
@@ -248,17 +249,6 @@ abstract class NoteCore {
     String name, {
     Uint8List? thumbnail,
     int? durationMs,
-  });
-
-  /// Attach a PDF, with a picture of its first page and its page count.
-  ///
-  /// No screen calls this yet, and [importAttachment] refuses a PDF: the
-  /// release that first draws them must not add any
-  /// ([ADR 0027](../../../docs/decisions.md#adr-0027)).
-  Future<AttachmentView> importDocument(
-    String name,
-    Uint8List bytes, {
-    Uint8List? thumbnail,
     int? pages,
   });
 

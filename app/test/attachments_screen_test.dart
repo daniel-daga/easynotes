@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:easynotes/core/attachment_files.dart';
+import 'package:easynotes/core/document_preview.dart';
 import 'support/fake_note_library.dart';
 import 'support/pdf.dart';
 import 'package:easynotes/core/note_view.dart';
@@ -20,6 +21,9 @@ import 'package:flutter_test/flutter_test.dart';
 class FakeFiles implements AttachmentFiles {
   List<PickedFile> images = const [];
   List<PickedFile> audio = const [];
+  List<PickedFile> documents = const [];
+  DocumentPreview shown = const DocumentPreview();
+  final previewed = <String>[];
   final saved = <String, Uint8List>{};
   final thumbnailed = <int>[];
 
@@ -28,6 +32,15 @@ class FakeFiles implements AttachmentFiles {
 
   @override
   Future<List<PickedFile>> pickAudio() async => audio;
+
+  @override
+  Future<List<PickedFile>> pickDocuments() async => documents;
+
+  @override
+  Future<DocumentPreview> preview(PickedFile document) async {
+    previewed.add(document.name);
+    return shown;
+  }
 
   /// What the restore picker hands over; null is a cancelled picker.
   PickedFile? backup;
@@ -130,6 +143,40 @@ void main() {
       expect(find.byKey(ValueKey('attachment:${a.id}')), findsOneWidget);
     }
     expect(find.bySemanticsLabel('kitchen.png'), findsOneWidget);
+  });
+
+  testWidgets('a chosen PDF is a row with its first page and page count', (
+    tester,
+  ) async {
+    await fresh();
+    files.documents = [
+      PickedFile(name: 'lease.pdf', bytes: pdf()),
+      const PickedFile(name: 'scan.pdf', path: '/somewhere/scan.pdf'),
+    ];
+    files.shown = DocumentPreview(thumbnail: png(50), pages: 12);
+    await pump(tester);
+    await attach(tester, const Key('attach-documents'));
+
+    expect(files.previewed, ['lease.pdf', 'scan.pdf']);
+    final added = library.core(id).current.attachments;
+    expect(added.map((a) => a.name), ['lease.pdf', 'scan.pdf']);
+    for (final a in added) {
+      expect(a.kind, AttachmentKind.document);
+      expect((a.pages, a.hasThumbnail), (12, true));
+    }
+    expect(find.textContaining('12 pages'), findsNWidgets(2));
+  });
+
+  testWidgets('a PDF that cannot be read here is attached all the same', (
+    tester,
+  ) async {
+    await fresh();
+    files.documents = [PickedFile(name: 'locked.pdf', bytes: lockedPdf)];
+    await pump(tester);
+    await attach(tester, const Key('attach-documents'));
+    final added = library.core(id).current.attachments.single;
+    expect((added.pages, added.hasThumbnail), (null, false));
+    expect(find.text('locked.pdf'), findsOneWidget);
   });
 
   testWidgets('cancelling the picker adds nothing', (tester) async {
@@ -278,7 +325,7 @@ void main() {
       await library.core(other).setTitle('Shopping');
       final flat = await library.createNote();
       await library.core(flat).setTitle('Flat');
-      await library.core(flat).importDocument('lease.pdf', pdf());
+      await library.core(flat).importAttachment('lease.pdf', pdf());
 
       await tester.pumpWidget(
         MaterialApp(home: NoteListScreen(library: library)),
@@ -304,7 +351,7 @@ void main() {
   testWidgets('search filters by PDFs', (tester) async {
     await fresh();
     await library.core(id).setTitle('Flat');
-    await library.core(id).importDocument('lease.pdf', pdf());
+    await library.core(id).importAttachment('lease.pdf', pdf());
     final other = await library.createNote();
     await library.core(other).setTitle('Shopping');
     await tester.pumpWidget(

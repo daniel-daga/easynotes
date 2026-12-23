@@ -223,10 +223,12 @@ attachments' bytes are reclaimed after a compaction no longer lists them.
 50 MB, with a picture of its first page and its page count in the descriptor.
 Other file types are not taken. It is drawn inside the app by PDFium, from
 memory: no other app is handed the file, its links do nothing and no scripts
-run. Two releases, as for tables: the first draws PDFs and offers no way to add
-one, the next adds them. An app from before that cannot show a PDF, but leaves
-it on the note and keeps its bytes on the relay. It does leave the PDF out of a
-backup file, and does not copy it when it moves an account to another server.
+run. The device that adds a PDF reads the picture and the page count from it;
+one with a password, or damaged, is attached without them. It took two releases:
+0.1.20 draws PDFs and offers no way to add one, the next adds them. An app from
+before 0.1.20 cannot show a PDF, but leaves it on the note and keeps its bytes on
+the relay. It does leave the PDF out of a backup file, and does not copy it when
+it moves an account to another server.
 
 <a id="adr-0028"></a>
 ## ADR 0028 — Who may write to a relay

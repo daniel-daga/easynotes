@@ -612,19 +612,33 @@ class FakeNoteCore implements NoteCore {
     Uint8List bytes, {
     Uint8List? thumbnail,
     int? durationMs,
+    int? pages,
   }) async {
     if (refuseAttachment case final refusal?) throw refusal;
     edits.add('importAttachment($name)');
     final image =
         bytes.length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 ||
         bytes.length >= 4 && bytes[0] == 0x89 && bytes[1] == 0x50;
+    // By name for a file, whose bytes the fake does not have.
+    final document =
+        bytes.length >= 4 && bytes[0] == 0x25 && bytes[1] == 0x50 ||
+        bytes.isEmpty && name.endsWith('.pdf');
     final view = AttachmentView(
       id: 'attachment-${_counter++}',
-      kind: image ? AttachmentKind.image : AttachmentKind.audio,
+      kind: image
+          ? AttachmentKind.image
+          : document
+          ? AttachmentKind.document
+          : AttachmentKind.audio,
       name: name,
-      mime: image ? 'image/png' : 'audio/mpeg',
+      mime: image
+          ? 'image/png'
+          : document
+          ? 'application/pdf'
+          : 'audio/mpeg',
       size: bytes.length,
       durationMs: durationMs,
+      pages: pages,
       thumbnailWidth: thumbnail == null ? null : 64,
       thumbnailHeight: thumbnail == null ? null : 64,
       pending: holdImports,
@@ -637,30 +651,6 @@ class FakeNoteCore implements NoteCore {
       _attachments.add(view);
       _emit();
     }
-    return view;
-  }
-
-  @override
-  Future<AttachmentView> importDocument(
-    String name,
-    Uint8List bytes, {
-    Uint8List? thumbnail,
-    int? pages,
-  }) async {
-    final view = AttachmentView(
-      id: 'attachment-${_counter++}',
-      kind: AttachmentKind.document,
-      name: name,
-      mime: 'application/pdf',
-      size: bytes.length,
-      pages: pages,
-      thumbnailWidth: thumbnail == null ? null : 64,
-      thumbnailHeight: thumbnail == null ? null : 64,
-    );
-    _bytes[view.id] = bytes;
-    if (thumbnail != null) _thumbnails[view.id] = thumbnail;
-    _attachments.add(view);
-    _emit();
     return view;
   }
 
@@ -681,11 +671,13 @@ class FakeNoteCore implements NoteCore {
     String name, {
     Uint8List? thumbnail,
     int? durationMs,
+    int? pages,
   }) => importAttachment(
     name,
     Uint8List(0),
     thumbnail: thumbnail,
     durationMs: durationMs,
+    pages: pages,
   );
 
   @override

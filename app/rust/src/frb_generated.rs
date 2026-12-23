@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1850561911;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1136144253;
 
 // Section: executor
 
@@ -5956,6 +5956,7 @@ fn wire__crate__api__notes__Note_import_attachment_impl(
             let api_bytes = <Vec<u8>>::sse_decode(&mut deserializer);
             let api_thumbnail = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
             let api_duration_ms = <Option<u64>>::sse_decode(&mut deserializer);
+            let api_pages = <Option<u32>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, String>(
@@ -5983,6 +5984,7 @@ fn wire__crate__api__notes__Note_import_attachment_impl(
                             api_bytes,
                             api_thumbnail,
                             api_duration_ms,
+                            api_pages,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -6022,6 +6024,7 @@ fn wire__crate__api__notes__Note_import_attachment_file_impl(
             let api_name = <String>::sse_decode(&mut deserializer);
             let api_thumbnail = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
             let api_duration_ms = <Option<u64>>::sse_decode(&mut deserializer);
+            let api_pages = <Option<u32>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, String>(
@@ -6049,71 +6052,6 @@ fn wire__crate__api__notes__Note_import_attachment_file_impl(
                             api_name,
                             api_thumbnail,
                             api_duration_ms,
-                        )
-                        .await?;
-                        std::result::Result::Ok(output_ok)
-                    })()
-                    .await,
-                )
-            }
-        },
-    )
-}
-fn wire__crate__api__notes__Note_import_document_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "Note_import_document",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<
-                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Note>,
-            >>::sse_decode(&mut deserializer);
-            let api_name = <String>::sse_decode(&mut deserializer);
-            let api_bytes = <Vec<u8>>::sse_decode(&mut deserializer);
-            let api_thumbnail = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
-            let api_pages = <Option<u32>>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| async move {
-                transform_result_sse::<_, String>(
-                    (move || async move {
-                        let mut api_that_guard = None;
-                        let decode_indices_ =
-                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
-                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, false,
-                                )],
-                            );
-                        for i in decode_indices_ {
-                            match i {
-                                0 => {
-                                    api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref().await)
-                                }
-                                _ => unreachable!(),
-                            }
-                        }
-                        let api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::api::notes::Note::import_document(
-                            &*api_that_guard,
-                            api_name,
-                            api_bytes,
-                            api_thumbnail,
                             api_pages,
                         )
                         .await?;
@@ -9222,55 +9160,52 @@ fn pde_ffi_dispatcher_primary_impl(
             data_len,
         ),
         115 => {
-            wire__crate__api__notes__Note_import_document_impl(port, ptr, rust_vec_len, data_len)
-        }
-        116 => {
             wire__crate__api__notes__Note_insert_item_after_impl(port, ptr, rust_vec_len, data_len)
         }
-        117 => wire__crate__api__notes__Note_insert_table_impl(port, ptr, rust_vec_len, data_len),
-        118 => {
+        116 => wire__crate__api__notes__Note_insert_table_impl(port, ptr, rust_vec_len, data_len),
+        117 => {
             wire__crate__api__notes__Note_insert_table_line_impl(port, ptr, rust_vec_len, data_len)
         }
-        119 => wire__crate__api__notes__Note_is_table_impl(port, ptr, rust_vec_len, data_len),
-        120 => {
+        118 => wire__crate__api__notes__Note_is_table_impl(port, ptr, rust_vec_len, data_len),
+        119 => {
             wire__crate__api__notes__Note_move_attachment_impl(port, ptr, rust_vec_len, data_len)
         }
-        121 => wire__crate__api__notes__Note_move_item_impl(port, ptr, rust_vec_len, data_len),
-        122 => {
+        120 => wire__crate__api__notes__Note_move_item_impl(port, ptr, rust_vec_len, data_len),
+        121 => {
             wire__crate__api__notes__Note_move_table_line_impl(port, ptr, rust_vec_len, data_len)
         }
-        123 => wire__crate__api__notes__Note_pending_attachments_impl(
+        122 => wire__crate__api__notes__Note_pending_attachments_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        124 => {
+        123 => {
             wire__crate__api__notes__Note_read_attachment_impl(port, ptr, rust_vec_len, data_len)
         }
-        125 => wire__crate__api__notes__Note_remember_item_impl(port, ptr, rust_vec_len, data_len),
-        126 => {
+        124 => wire__crate__api__notes__Note_remember_item_impl(port, ptr, rust_vec_len, data_len),
+        125 => {
             wire__crate__api__notes__Note_remove_attachment_impl(port, ptr, rust_vec_len, data_len)
         }
-        127 => wire__crate__api__notes__Note_remove_item_impl(port, ptr, rust_vec_len, data_len),
-        128 => wire__crate__api__notes__Note_remove_table_impl(port, ptr, rust_vec_len, data_len),
-        129 => {
+        126 => wire__crate__api__notes__Note_remove_item_impl(port, ptr, rust_vec_len, data_len),
+        127 => wire__crate__api__notes__Note_remove_table_impl(port, ptr, rust_vec_len, data_len),
+        128 => {
             wire__crate__api__notes__Note_remove_table_line_impl(port, ptr, rust_vec_len, data_len)
         }
-        131 => wire__crate__api__notes__Note_set_checked_impl(port, ptr, rust_vec_len, data_len),
-        132 => wire__crate__api__notes__Note_set_collapsed_impl(port, ptr, rust_vec_len, data_len),
-        133 => wire__crate__api__notes__Note_set_heading_impl(port, ptr, rust_vec_len, data_len),
-        134 => wire__crate__api__notes__Note_set_item_text_impl(port, ptr, rust_vec_len, data_len),
-        135 => wire__crate__api__notes__Note_set_kind_impl(port, ptr, rust_vec_len, data_len),
-        136 => wire__crate__api__notes__Note_set_title_impl(port, ptr, rust_vec_len, data_len),
-        137 => wire__crate__api__notes__Note_split_item_impl(port, ptr, rust_vec_len, data_len),
-        138 => wire__crate__api__notes__Note_stop_watching_impl(port, ptr, rust_vec_len, data_len),
-        139 => wire__crate__api__notes__Note_suggestions_impl(port, ptr, rust_vec_len, data_len),
-        141 => wire__crate__api__notes__Note_table_to_text_impl(port, ptr, rust_vec_len, data_len),
-        142 => wire__crate__api__notes__Note_text_to_table_impl(port, ptr, rust_vec_len, data_len),
-        144 => wire__crate__api__notes__Note_watch_impl(port, ptr, rust_vec_len, data_len),
-        145 => wire__crate__api__notes__Note_watch_sync_impl(port, ptr, rust_vec_len, data_len),
-        146 => wire__crate__api__notes__init_app_impl(port, ptr, rust_vec_len, data_len),
+        130 => wire__crate__api__notes__Note_set_checked_impl(port, ptr, rust_vec_len, data_len),
+        131 => wire__crate__api__notes__Note_set_collapsed_impl(port, ptr, rust_vec_len, data_len),
+        132 => wire__crate__api__notes__Note_set_heading_impl(port, ptr, rust_vec_len, data_len),
+        133 => wire__crate__api__notes__Note_set_item_text_impl(port, ptr, rust_vec_len, data_len),
+        134 => wire__crate__api__notes__Note_set_kind_impl(port, ptr, rust_vec_len, data_len),
+        135 => wire__crate__api__notes__Note_set_title_impl(port, ptr, rust_vec_len, data_len),
+        136 => wire__crate__api__notes__Note_split_item_impl(port, ptr, rust_vec_len, data_len),
+        137 => wire__crate__api__notes__Note_stop_watching_impl(port, ptr, rust_vec_len, data_len),
+        138 => wire__crate__api__notes__Note_suggestions_impl(port, ptr, rust_vec_len, data_len),
+        140 => wire__crate__api__notes__Note_table_to_text_impl(port, ptr, rust_vec_len, data_len),
+        141 => wire__crate__api__notes__Note_text_to_table_impl(port, ptr, rust_vec_len, data_len),
+        143 => wire__crate__api__notes__Note_watch_impl(port, ptr, rust_vec_len, data_len),
+        144 => wire__crate__api__notes__Note_watch_sync_impl(port, ptr, rust_vec_len, data_len),
+        145 => wire__crate__api__notes__init_app_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -9315,10 +9250,10 @@ fn pde_ffi_dispatcher_sync_impl(
         88 => wire__crate__api__notes__Library_ticked_shown_impl(ptr, rust_vec_len, data_len),
         90 => wire__crate__api__notes__Library_unwritten_batches_impl(ptr, rust_vec_len, data_len),
         112 => wire__crate__api__notes__Note_id_impl(ptr, rust_vec_len, data_len),
-        130 => wire__crate__api__notes__Note_send_held_edits_impl(ptr, rust_vec_len, data_len),
-        140 => wire__crate__api__notes__Note_sync_status_impl(ptr, rust_vec_len, data_len),
-        143 => wire__crate__api__notes__Note_view_impl(ptr, rust_vec_len, data_len),
-        147 => wire__crate__api__notes__master_key_beside_the_database_impl(
+        129 => wire__crate__api__notes__Note_send_held_edits_impl(ptr, rust_vec_len, data_len),
+        139 => wire__crate__api__notes__Note_sync_status_impl(ptr, rust_vec_len, data_len),
+        142 => wire__crate__api__notes__Note_view_impl(ptr, rust_vec_len, data_len),
+        146 => wire__crate__api__notes__master_key_beside_the_database_impl(
             ptr,
             rust_vec_len,
             data_len,

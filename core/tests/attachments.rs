@@ -280,12 +280,12 @@ fn pdf(len: usize) -> Vec<u8> {
 }
 
 #[test]
-fn a_pdf_is_added_only_where_it_is_asked_for() {
-    let (dir, store) = store();
+fn a_pdf_is_kept_with_its_first_page_and_page_count() {
+    let (_dir, store) = store();
     let note = NoteId::random();
     let scan = pdf((1 << 20) + 9);
     let first_page = png(362, 512, 900);
-    let import = |bytes: &[u8], len: u64, documents| {
+    let import = |bytes: &[u8], len: u64| {
         store.import(
             note,
             "lease.pdf",
@@ -296,17 +296,11 @@ fn a_pdf_is_added_only_where_it_is_asked_for() {
             }),
             ImportHints {
                 pages: Some(3),
-                documents,
                 ..ImportHints::default()
             },
         )
     };
-    // The screens do not ask yet.
-    let refused = import(&scan, scan.len() as u64, false).unwrap_err();
-    assert!(refused.to_string().contains("only JPEG"), "{refused}");
-    assert!(walk(dir.path()).is_empty(), "a refusal leaves nothing");
-
-    let staged = import(&scan, scan.len() as u64, true).unwrap();
+    let staged = import(&scan, scan.len() as u64).unwrap();
     let media = &staged.media;
     assert_eq!(media.kind(), AttachmentKind::Document);
     assert_eq!(media.format.mime(), "application/pdf");
@@ -316,7 +310,7 @@ fn a_pdf_is_added_only_where_it_is_asked_for() {
     assert_eq!(read(Variant::Thumbnail), first_page);
     assert_eq!(store.staged().unwrap(), vec![staged.clone()]);
 
-    let over = import(&scan, MAX_DOCUMENT_BYTES + 1, true).unwrap_err();
+    let over = import(&scan, MAX_DOCUMENT_BYTES + 1).unwrap_err();
     assert!(over.to_string().contains("50 MB"), "{over}");
 }
 
@@ -360,9 +354,9 @@ fn imports_are_refused_for_what_they_are_not_what_they_are_called() {
             ImportHints::default(),
         )
     };
-    let pdf = b"%PDF-1.7 not a picture".to_vec();
+    let page = b"<!doctype html> not a picture".to_vec();
     assert!(matches!(
-        import("photo.jpg", &pdf),
+        import("photo.jpg", &page),
         Err(CoreError::Attachment(_))
     ));
     assert!(import("empty.png", &[]).is_err());

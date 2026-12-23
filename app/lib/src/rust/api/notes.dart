@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `acknowledged`, `all_offline`, `attachment_id`, `begin`, `boxed_keyring`, `boxed_store`, `channel`, `check_room`, `claim`, `clamp_secs`, `close`, `closed`, `coded`, `combined`, `connect_new_documents`, `connect_note`, `core_text`, `disconnect_note`, `edit_table`, `entry`, `existing`, `finish_approval`, `flush_notes`, `flushed`, `forget_invite`, `forget`, `forget`, `get`, `hold`, `http_base`, `import_bytes`, `item_id`, `label_id`, `line_id`, `locked`, `locked`, `locked`, `media_on_disk`, `media_store`, `missing_media`, `new`, `new`, `new`, `note_id`, `note_ids`, `nothing_to_sync`, `now`, `of`, `offline`, `on_disk`, `open`, `outgoing`, `publish_soon`, `publish`, `purge_media`, `queue`, `ready_for_backup`, `ready_for_restore`, `refresh_pre_grant`, `refresh`, `registry`, `reminder_id`, `reminder_time`, `report`, `resend`, `restore_backup_from`, `rotate_if_pre_granted`, `send_edit`, `send_replace`, `send`, `settle`, `shared`, `snapshot`, `spawn_watch_status`, `staged`, `start_transfers`, `state`, `stop_transfers`, `subscribe`, `table_id`, `take_pre_grant`, `transfer_views`, `transfers`, `turn_away`, `waiting`, `watch_status`, `wipe_media`, `with_connection`, `wrap_with`, `write_backup_out`, `write_backup_to`
+// These functions are ignored because they are not marked as `pub`: `acknowledged`, `all_offline`, `attachment_id`, `begin`, `boxed_keyring`, `boxed_store`, `channel`, `check_room`, `claim`, `clamp_secs`, `close`, `closed`, `coded`, `combined`, `connect_new_documents`, `connect_note`, `core_text`, `disconnect_note`, `edit_table`, `entry`, `existing`, `finish_approval`, `flush_notes`, `flushed`, `forget_invite`, `forget`, `forget`, `get`, `hold`, `http_base`, `item_id`, `label_id`, `line_id`, `locked`, `locked`, `locked`, `media_on_disk`, `media_store`, `missing_media`, `new`, `new`, `new`, `note_id`, `note_ids`, `nothing_to_sync`, `now`, `of`, `offline`, `on_disk`, `open`, `outgoing`, `publish_soon`, `publish`, `purge_media`, `queue`, `ready_for_backup`, `ready_for_restore`, `refresh_pre_grant`, `refresh`, `registry`, `reminder_id`, `reminder_time`, `report`, `resend`, `restore_backup_from`, `rotate_if_pre_granted`, `send_edit`, `send_replace`, `send`, `settle`, `shared`, `snapshot`, `spawn_watch_status`, `staged`, `start_transfers`, `state`, `stop_transfers`, `subscribe`, `table_id`, `take_pre_grant`, `transfer_views`, `transfers`, `turn_away`, `waiting`, `watch_status`, `wipe_media`, `with_connection`, `wrap_with`, `write_backup_out`, `write_backup_to`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Claim`, `GuestTransfer`, `HeldLibrary`, `MediaPeer`, `NoteStatus`, `OpenLibraries`, `Open`, `OwnerTransfer`, `Peer`, `Shared`, `StatusCell`, `Statuses`, `TransferOffer`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `account_topic`, `acknowledged`, `apply_remote`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `attachment_state`, `attachment`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `compaction`, `cursor`, `deref_mut`, `deref`, `device_key`, `device_key`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `gone`, `is_deleted`, `is_gone`, `partial_cmp`, `publish`, `reach`, `save_cursor`, `settled`, `sign_challenge`, `sign_challenge`, `squash`, `unsent`
 
@@ -766,12 +766,14 @@ abstract class Note implements RustOpaqueInterface {
 
   /// Attach a file handed over whole: a tab's picked file, or a photo in
   /// memory. `thumbnail` is a preview the app made, of at most 512 pixels a
-  /// side; `duration_ms` is a sound file's length, if the platform knows it.
+  /// side; `duration_ms` is a sound file's length and `pages` a PDF's page
+  /// count, if the platform knows them.
   Future<AttachmentView> importAttachment({
     required String name,
     required List<int> bytes,
     Uint8List? thumbnail,
     BigInt? durationMs,
+    int? pages,
   });
 
   /// Attach a file on this device's disk, read a chunk at a time rather than
@@ -781,18 +783,6 @@ abstract class Note implements RustOpaqueInterface {
     required String name,
     Uint8List? thumbnail,
     BigInt? durationMs,
-  });
-
-  /// Attach a PDF, handed over whole, with a picture of its first page and
-  /// how many it has.
-  ///
-  /// No screen calls this yet, and [`Note::import_attachment`] refuses a PDF:
-  /// the release that first draws them must not add any, so that there are
-  /// devices to read them when one does (ADR 0027).
-  Future<AttachmentView> importDocument({
-    required String name,
-    required List<int> bytes,
-    Uint8List? thumbnail,
     int? pages,
   });
 

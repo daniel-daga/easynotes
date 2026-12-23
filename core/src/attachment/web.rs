@@ -286,8 +286,7 @@ impl<R: MediaRows> WebMediaStore<R> {
             CHUNK_SIZE,
         )?;
         let first_len = sealer.next_len().expect("a non-empty file has a chunk");
-        let (format, width, height) =
-            inspect_original(&bytes[..first_len], bytes.len() as u64, hints.documents)?;
+        let (format, width, height) = inspect_original(&bytes[..first_len], bytes.len() as u64)?;
         let thumbnail = match thumbnail {
             Some(t) if format.kind() != AttachmentKind::Audio => Some(t),
             Some(_) => return Err(refused("a sound file has no thumbnail")),

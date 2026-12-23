@@ -6,7 +6,8 @@
 /// made from them ([makeThumbnail]). A sound file on a device is handed over
 /// by path instead, so a 50 MB recording is read a chunk at a time by the core
 /// rather than copied whole across the bridge; a browser has no paths, and
-/// hands over bytes.
+/// hands over bytes. A PDF goes the way of a sound file: what its row shows is
+/// read by PDFium from the path ([readDocument]).
 library;
 
 import 'package:file_picker/file_picker.dart';
@@ -14,6 +15,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 
+import 'document_preview.dart';
 import 'thumbnail_web_stub.dart'
     if (dart.library.js_interop) 'thumbnail_web.dart'
     as web_thumb;
@@ -65,6 +67,9 @@ abstract interface class AttachmentFiles {
   /// Sound files, likewise.
   Future<List<PickedFile>> pickAudio();
 
+  /// PDFs, likewise.
+  Future<List<PickedFile>> pickDocuments();
+
   /// Offer [bytes] to be saved as [name]. False if the person cancelled.
   Future<bool> save(String name, String mime, Uint8List bytes);
 
@@ -86,6 +91,9 @@ abstract interface class AttachmentFiles {
   /// A preview of [image] for the gallery, or null if it cannot be made:
   /// [makeThumbnail], for anything but a test.
   Future<Uint8List?> thumbnail(Uint8List image);
+
+  /// What a PDF's row shows of it: [readDocument], for anything but a test.
+  Future<DocumentPreview> preview(PickedFile document);
 }
 
 /// The platform's pickers, through `file_picker`.
@@ -101,8 +109,20 @@ class DeviceAttachmentFiles implements AttachmentFiles {
   ];
 
   @override
-  Future<List<PickedFile>> pickAudio() async => [
-    for (final file in await FilePicker.pickFiles(type: FileType.audio))
+  Future<List<PickedFile>> pickAudio() async =>
+      _byPath(await FilePicker.pickFiles(type: FileType.audio));
+
+  @override
+  Future<List<PickedFile>> pickDocuments() async => _byPath(
+    await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['pdf'],
+    ),
+  );
+
+  /// Files that nothing here has to read first: by path where there is one.
+  static Future<List<PickedFile>> _byPath(List<PlatformFile> files) async => [
+    for (final file in files)
       kIsWeb || file.path == null
           ? PickedFile(name: file.name, bytes: await file.readAsBytes())
           : PickedFile(name: file.name, path: file.path),
@@ -168,6 +188,10 @@ class DeviceAttachmentFiles implements AttachmentFiles {
 
   @override
   Future<Uint8List?> thumbnail(Uint8List image) => makeThumbnail(image);
+
+  @override
+  Future<DocumentPreview> preview(PickedFile document) =>
+      readDocument(bytes: document.bytes, path: document.path);
 }
 
 /// The longest side of a thumbnail, as the core holds it.
@@ -218,12 +242,18 @@ Uint8List? _thumbnail(Uint8List bytes) {
             interpolation: img.Interpolation.average,
           );
     scaled.exif = img.ExifData();
-    for (final quality in [80, 60, 40]) {
-      final jpeg = img.encodeJpg(scaled, quality: quality);
-      if (jpeg.length <= _thumbnailBytes) return jpeg;
-    }
-    return null;
+    return encodeThumbnail(scaled);
   } on Object {
     return null;
   }
+}
+
+/// [picture] as a JPEG the core accepts for a thumbnail, or null if it stays
+/// too large. It must be within [thumbnailEdge] already.
+Uint8List? encodeThumbnail(img.Image picture) {
+  for (final quality in [80, 60, 40]) {
+    final jpeg = img.encodeJpg(picture, quality: quality);
+    if (jpeg.length <= _thumbnailBytes) return jpeg;
+  }
+  return null;
 }

@@ -24,7 +24,7 @@ void main() {
   Future<AttachmentView> fresh(Uint8List bytes) async {
     library = FakeNoteLibrary();
     id = await library.createNote(kind: NoteKind.text);
-    return library.core(id).importDocument('lease.pdf', bytes, pages: 2);
+    return library.core(id).importAttachment('lease.pdf', bytes, pages: 2);
   }
 
   Future<void> pump(WidgetTester tester) async {
@@ -131,7 +131,7 @@ void main() {
     id = await library.createNote(kind: NoteKind.text);
     final lease = await library
         .core(id)
-        .importDocument('lease.pdf', pdf(), pages: 2);
+        .importAttachment('lease.pdf', pdf(), pages: 2);
     Uint8List? here;
     final transfers = Stream.value([
       AttachmentTransfer(
@@ -169,16 +169,6 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.byType(PdfViewer), findsOneWidget);
-    await close(tester);
-  });
-
-  testWidgets('no menu offers to add a PDF yet', (tester) async {
-    await fresh(pdf());
-    await pump(tester);
-    await tester.tap(find.byKey(const Key('add-attachment')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('attach-images')), findsOneWidget);
-    expect(find.textContaining('PDF'), findsNothing);
     await close(tester);
   });
 }

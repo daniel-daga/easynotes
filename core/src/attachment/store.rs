@@ -150,7 +150,7 @@ impl MediaStore {
             .read_exact(&mut chunk)
             .map_err(|_| refused("the file ended early"))?;
 
-        let (format, width, height) = inspect_original(&chunk, len, hints.documents)?;
+        let (format, width, height) = inspect_original(&chunk, len)?;
 
         let thumbnail = match thumbnail {
             Some(t) if format.kind() != AttachmentKind::Audio => {
