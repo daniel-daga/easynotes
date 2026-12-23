@@ -301,6 +301,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SyncStatus dco_decode_sync_status(dynamic raw);
 
   @protected
+  TableAxisView dco_decode_table_axis_view(dynamic raw);
+
+  @protected
   TableView dco_decode_table_view(dynamic raw);
 
   @protected
@@ -631,6 +634,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SyncStatus sse_decode_sync_status(SseDeserializer deserializer);
+
+  @protected
+  TableAxisView sse_decode_table_axis_view(SseDeserializer deserializer);
 
   @protected
   TableView sse_decode_table_view(SseDeserializer deserializer);
@@ -1053,6 +1059,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_sync_status(SyncStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_table_axis_view(TableAxisView self, SseSerializer serializer);
 
   @protected
   void sse_encode_table_view(TableView self, SseSerializer serializer);

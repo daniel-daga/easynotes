@@ -1,0 +1,115 @@
+{
+  "version": "0.1.19",
+  "phrase": "dune smile drum focus pull special jewel miss below eagle item crystal",
+  "notes": [
+    {
+      "id": "s9UP1JPhhaGVvIEd5GnMjw",
+      "kind": "Checklist",
+      "title": "Groceries",
+      "body": "",
+      "items": [
+        [
+          "milk",
+          true
+        ],
+        [
+          "bread",
+          false
+        ],
+        [
+          "olive oil",
+          false
+        ],
+        [
+          "lemons",
+          true
+        ],
+        [
+          "rice",
+          false
+        ],
+        [
+          "coffee",
+          false
+        ],
+        [
+          "apples",
+          false
+        ],
+        [
+          "butter",
+          true
+        ],
+        [
+          "flour",
+          false
+        ],
+        [
+          "tea",
+          false
+        ],
+        [
+          "eggs",
+          false
+        ]
+      ],
+      "colour": "Green",
+      "pinned": true,
+      "shared": true,
+      "attachments": [],
+      "tables": []
+    },
+    {
+      "id": "WwHe-8KZYEUAMyDWGSbcgw",
+      "kind": "Text",
+      "title": "Letter",
+      "body": "Dear Ben,\n\nThe garden is doing well.\n\n￼\n",
+      "items": [],
+      "colour": null,
+      "pinned": false,
+      "shared": false,
+      "attachments": [
+        {
+          "name": "garden.png",
+          "len": 20000,
+          "sha256": "12351af05a3937cb8fa3f8b9d10658e64078e8770fb744d0acd72e2a27f57919"
+        }
+      ],
+      "tables": [
+        {
+          "id": "fECD5LxbhiSjscQu15RLcA",
+          "at": 38,
+          "cells": [
+            [
+              "plant",
+              "bed",
+              "sown\n🌱"
+            ],
+            [
+              "leeks | onions",
+              "",
+              ""
+            ],
+            [
+              "peas",
+              "2",
+              ""
+            ]
+          ]
+        },
+        {
+          "id": "pXLZ812p14fZkMTrBWKe5A",
+          "at": null,
+          "cells": [
+            [
+              "lost",
+              "its",
+              "place"
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "invite_link": "easynotes://join#AUI5XocBYcZERQE3IOXucV8Dg9MMlCJdc1hC5sRnvZjW"
+}

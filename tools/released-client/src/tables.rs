@@ -210,6 +210,24 @@ fn a_removed_table_stays_removed_whatever_it_types() {
 /// A generator small enough to be here, so that a failing seed can be run again.
 struct Dice(u64);
 
+#[test]
+fn a_table_it_typed_beside_becomes_text_and_a_table_again() {
+    let (mut ann, mut ben) = a_table_between_them();
+    let table = ann.table().id;
+    ann.core.table_to_text(ann.id, table).unwrap();
+    ben.types(&text("before\n@\nafter 🎉"));
+    meet(&mut [&mut ann], &mut [&mut ben]);
+    let markdown = "| item | amount |\n| --- | --- |\n| milk | 2 |";
+    assert_eq!(ben.body(), format!("before\n{markdown}\nafter 🎉"));
+    assert!(ann.tables().is_empty());
+
+    ann.core.text_to_table(ann.id, markdown, 7).unwrap();
+    ben.types(&format!("well before\n{markdown}\nafter 🎉"));
+    meet(&mut [&mut ann], &mut [&mut ben]);
+    assert_eq!(ben.body(), text("well before\n@\nafter 🎉"));
+    assert_eq!(ann.table().cells, grid(CELLS));
+}
+
 impl Dice {
     fn roll(&mut self, sides: usize) -> usize {
         self.0 ^= self.0 << 13;

@@ -124,6 +124,8 @@ pub struct NewTable {
     pub order: String,
     /// Where in the body it goes, in characters.
     pub at: usize,
+    /// How many characters from there it takes the place of.
+    pub replaces: usize,
     /// Whether a line break is needed on either side to give the anchor a line
     /// of its own.
     pub break_before: bool,
@@ -284,6 +286,16 @@ pub(crate) fn hide_stray_anchors(items: &mut Vec<ItemView>, dropped: &mut Vec<It
         }
         !stray
     });
+}
+
+/// `text` as it goes at the end of `body`.
+pub(crate) fn on_a_new_line(body: &str, text: &str) -> String {
+    let apart = if body.is_empty() || body.ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
+    format!("{apart}{text}")
 }
 
 /// `body` without the anchors of `tables`: what is left of it is text.

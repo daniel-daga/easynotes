@@ -57,6 +57,9 @@ class ItemView {
       'ItemView($id, "$text", checked: $checked, heading: $heading)';
 }
 
+/// Which way a line of a table runs: a row across it, a column down it.
+enum TableAxis { row, column }
+
 /// A table in a note ([ADR 0042](../../../docs/decisions.md#adr-0042)).
 @immutable
 class TableView {
@@ -83,6 +86,17 @@ class TableView {
 
   /// A row at a time, in the order of [rows] and [columns].
   final List<List<String>> cells;
+
+  /// The most a table can have of each. The core's limits, for not offering what
+  /// it would refuse.
+  static const maxRows = 100;
+  static const maxColumns = 20;
+
+  /// The IDs of the rows, or of the columns.
+  List<String> lines(TableAxis axis) => switch (axis) {
+    TableAxis.row => rows,
+    TableAxis.column => columns,
+  };
 
   @override
   bool operator ==(Object other) =>

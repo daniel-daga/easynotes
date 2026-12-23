@@ -218,7 +218,13 @@ impl YrsNote {
 
     fn add_table(&self, txn: &mut TransactionMut, new: &NewTable) {
         let body = self.body.get_string(txn);
-        let mut at: u32 = body.chars().take(new.at).map(|c| c.len_utf8() as u32).sum();
+        let bytes =
+            |chars: usize| -> u32 { body.chars().take(chars).map(|c| c.len_utf8() as u32).sum() };
+        let mut at = bytes(new.at);
+        if new.replaces > 0 {
+            let end = bytes(new.at + new.replaces);
+            self.body.remove_range(txn, at, end - at);
+        }
         // The breaks first and the anchor between them, so that they do not
         // take its attribute on.
         if new.break_after {
@@ -251,7 +257,25 @@ impl YrsNote {
         }
     }
 
-    fn remove_table(&self, txn: &mut TransactionMut, id: TableId) {
+    fn remove_table(&self, txn: &mut TransactionMut, id: TableId, text: Option<&str>) {
+        if let Some(text) = text {
+            let body = self.body.get_string(txn);
+            match self.anchors(txn).into_iter().find(|(t, _)| *t == id) {
+                Some((_, at)) => {
+                    let at = body.chars().take(at).map(|c| c.len_utf8() as u32).sum();
+                    self.body.insert(txn, at, text);
+                    self.body.remove_range(
+                        txn,
+                        at + text.len() as u32,
+                        table::ANCHOR.len_utf8() as u32,
+                    );
+                }
+                None => {
+                    self.body
+                        .insert(txn, body.len() as u32, &table::on_a_new_line(&body, text))
+                }
+            }
+        }
         while let Some((_, at)) = self.anchors(txn).into_iter().find(|(t, _)| *t == id) {
             let body = self.body.get_string(txn);
             let (start, len) = table::anchor_cut(&body, at);
@@ -453,7 +477,7 @@ impl NoteDoc for YrsNote {
                     }
                 }
                 Edit::AddTable(new) => self.add_table(&mut txn, new),
-                Edit::RemoveTable { id } => self.remove_table(&mut txn, *id),
+                Edit::RemoveTable { id, text } => self.remove_table(&mut txn, *id, text.as_deref()),
                 Edit::AddTableLine {
                     table,
                     axis,

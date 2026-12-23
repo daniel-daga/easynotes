@@ -19,8 +19,9 @@ use crate::relay::{on_network, Connection, Device};
 use crate::storage::{Pending, Queue};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use easynotes_core::account_transfer::{OpenedTransfer, TransferKeyPair};
-use easynotes_core::crdt::{Colour, DefaultNoteDoc, Layout, RepeatRule};
-use easynotes_core::ids::{InviteId, ItemId, LabelId, NoteId, ReminderId};
+use easynotes_core::crdt::table::{MAX_COLUMNS, MAX_ROWS};
+use easynotes_core::crdt::{Axis, Colour, DefaultNoteDoc, Layout, RepeatRule};
+use easynotes_core::ids::{InviteId, ItemId, LabelId, LineId, NoteId, ReminderId, TableId};
 use easynotes_core::invite::InviteSecret;
 use easynotes_core::note::{NoteCore, NoteKind, OutgoingInvite, PendingJoin};
 use easynotes_core::store::{Keyring, MemoryKeyring, MemoryStore, OpStore};
@@ -87,6 +88,22 @@ pub struct TableView {
     /// One list and not a list of rows, because the bridge does not compile a
     /// `Vec<Vec<String>>` for the web.
     pub cells: Vec<String>,
+}
+
+/// Which way a line of a table runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableAxisView {
+    Row,
+    Column,
+}
+
+impl From<TableAxisView> for Axis {
+    fn from(axis: TableAxisView) -> Self {
+        match axis {
+            TableAxisView::Row => Axis::Row,
+            TableAxisView::Column => Axis::Column,
+        }
+    }
 }
 
 /// One note, as Dart sees it. Items arrive already in display order.
@@ -1112,6 +1129,8 @@ fn core_text(error: CoreError) -> String {
     match &error {
         CoreError::TransferGone => coded("transfer_gone", &error),
         CoreError::UnknownItem(_) => coded("unknown_item", &error),
+        CoreError::UnknownTable(_) => coded("unknown_table", &error),
+        CoreError::Table(_) => coded("table_refused", &error),
         _ => error.to_string(),
     }
 }
@@ -1886,8 +1905,8 @@ fn on_disk(_root: &std::path::Path, _master: Vec<u8>) -> Result<Backing, String>
 //
 // **Dart and not Rust**, for the reason `master_key_beside_the_database` gives
 // about the keychain: the platform is Dart's. There is a sharper reason here
-// too. On the web, flutter_rust_bridge runs a `#[frb(sync)]` or `async` method
-// on the page's own thread and every other method on a Web Worker, and an
+// too. On the web, a `#[frb(sync)]` method runs on the page's own thread and
+// every other method on a Web Worker (`executor.rs`), and an
 // `IDBDatabase` belongs to the thread that opened it. A handle held in Rust
 // would therefore be reachable from some of the methods that write to it and
 // not from the others. A queue of plain bytes has no such problem, and Dart
@@ -1978,6 +1997,14 @@ fn attachment_id(s: &str) -> Result<AttachmentId, String> {
 
 fn item_id(s: &str) -> Result<ItemId, String> {
     ItemId::decode(s).map_err(|e| e.to_string())
+}
+
+fn table_id(s: &str) -> Result<TableId, String> {
+    TableId::decode(s).map_err(|e| e.to_string())
+}
+
+fn line_id(s: &str) -> Result<LineId, String> {
+    LineId::decode(s).map_err(|e| e.to_string())
 }
 
 fn note_id(s: &str) -> Result<NoteId, String> {
@@ -5225,9 +5252,6 @@ impl Note {
 
     /// Put a table into the body, on a line of its own at the character `at`,
     /// of `cells` in rows of `columns` each. The new table's ID.
-    ///
-    /// No screen calls this yet: the release that first draws tables must not
-    /// make any, so that there are devices to read them when one does (ADR 0042).
     pub fn insert_table(
         &self,
         at: u32,
@@ -5241,10 +5265,127 @@ impl Note {
         let (id, envelope) = {
             let mut core = self.shared.locked()?;
             core.insert_table(self.id, at as usize, cells)
-                .map_err(|e| e.to_string())?
+                .map_err(core_text)?
         };
         self.send(envelope, false);
         Ok(id.encode())
+    }
+
+    /// Whether `text` is a table and nothing else, of a size a note takes: what
+    /// a paste is asked before the person is.
+    pub fn is_table(&self, text: String) -> bool {
+        easynotes_core::interchange::read_table(&text).is_some_and(|cells| {
+            cells.len() <= MAX_ROWS && cells.iter().all(|row| row.len() <= MAX_COLUMNS)
+        })
+    }
+
+    /// Make a table of `text`, which is in the body around the character
+    /// `near`. The new table's ID, or `None` if the text is not there any more.
+    pub fn text_to_table(&self, text: String, near: u32) -> Result<Option<String>, String> {
+        let made = self
+            .shared
+            .locked()?
+            .text_to_table(self.id, &text, near as usize)
+            .map_err(core_text)?;
+        Ok(made.map(|(id, envelope)| {
+            self.send(envelope, false);
+            id.encode()
+        }))
+    }
+
+    /// Write a table out in the body as Markdown, and remove it.
+    pub fn table_to_text(&self, table: String) -> Result<(), String> {
+        self.edit_table(|core| {
+            core.table_to_text(self.id, table_id(&table)?)
+                .map_err(core_text)
+        })
+    }
+
+    pub fn remove_table(&self, table: String) -> Result<(), String> {
+        self.edit_table(|core| {
+            core.remove_table(self.id, table_id(&table)?)
+                .map_err(core_text)
+        })
+    }
+
+    /// Add a blank row or column so that it lands at `index`. Its ID.
+    pub fn insert_table_line(
+        &self,
+        table: String,
+        axis: TableAxisView,
+        index: u32,
+    ) -> Result<String, String> {
+        let mut line = String::new();
+        self.edit_table(|core| {
+            let (id, envelope) = core
+                .insert_table_line(self.id, table_id(&table)?, axis.into(), index as usize)
+                .map_err(core_text)?;
+            line = id.encode();
+            Ok(envelope)
+        })?;
+        Ok(line)
+    }
+
+    /// Move a row or column so that it lands at `to_index` among the others.
+    pub fn move_table_line(
+        &self,
+        table: String,
+        axis: TableAxisView,
+        line: String,
+        to_index: u32,
+    ) -> Result<(), String> {
+        self.edit_table(|core| {
+            let (table, line) = (table_id(&table)?, line_id(&line)?);
+            core.move_table_line(self.id, table, axis.into(), line, to_index as usize)
+                .map_err(core_text)
+        })
+    }
+
+    /// Remove a row or column. The last one takes the table with it.
+    pub fn remove_table_line(
+        &self,
+        table: String,
+        axis: TableAxisView,
+        line: String,
+    ) -> Result<(), String> {
+        self.edit_table(|core| {
+            let (table, line) = (table_id(&table)?, line_id(&line)?);
+            core.remove_table_line(self.id, table, axis.into(), line)
+                .map_err(core_text)
+        })
+    }
+
+    /// Change a cell as its field did, like
+    /// [`edit_item_text`](Self::edit_item_text). The revision it landed at.
+    pub fn edit_cell(
+        &self,
+        table: String,
+        row: String,
+        column: String,
+        from: String,
+        to: String,
+    ) -> Result<u32, String> {
+        let (envelope, rev) = {
+            let mut core = self.shared.locked()?;
+            let (table, row, column) = (table_id(&table)?, line_id(&row)?, line_id(&column)?);
+            let envelope = core
+                .edit_cell(self.id, table, row, column, &from, &to)
+                .map_err(core_text)?;
+            (envelope, core.rev(self.id).map_err(|e| e.to_string())?)
+        };
+        if let Some(envelope) = envelope {
+            self.send(envelope, true);
+        }
+        Ok(rev)
+    }
+
+    fn edit_table(
+        &self,
+        edit: impl FnOnce(&mut Core) -> Result<Vec<u8>, String>,
+    ) -> Result<(), String> {
+        let envelope = edit(&mut *self.shared.locked()?)?;
+        self.send(envelope, false);
+        Ok(())
     }
 
     pub fn add_item(&self, text: String) -> Result<String, String> {
