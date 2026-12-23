@@ -473,7 +473,7 @@ it stays text.
 <a id="adr-0043"></a>
 ## ADR 0043 — Suggestions complete the row being typed in
 
-**Accepted; built for phones, and not yet for desktop.** A checklist offers back the lines a person adds over and over,
+**Accepted.** A checklist offers back the lines a person adds over and over,
 and an offer is only ever a way to finish the row that has the keyboard.
 Accepting one puts its words in that row and then does what Enter does, so the
 row saves it as typing and the next row opens under it. Nothing else writes the
@@ -497,7 +497,7 @@ has been emptied since, with the caret at the end; never for a heading or a
 crossed-off row. On Android and iOS, in the browser too, suggestions take the
 place of the note's toolbar, which is already above the keyboard and just as
 high. On desktop they are a menu laid over the rows under the one being typed
-in. Neither is a row of the list or changes its height, so the list never moves.
+in, or over those above it at the foot of the window. Neither is a row of the list or changes its height, so the list never moves.
 
 **Keys and screen readers.** The desktop menu opens on typing, or with Down on a
 blank row. Nothing in it is chosen until Down is pressed, so Enter still makes a

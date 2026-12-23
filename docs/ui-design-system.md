@@ -98,10 +98,15 @@ appears.
   at every text size, so the list never moves.
 - **They come only for a row being added**: one that was blank when it took the
   keyboard or has been emptied since. Correcting a line, a heading or a
-  crossed-off row offers nothing. Desktop does not show them yet ([#136]).
+  crossed-off row offers nothing.
+- **On desktop they are a menu under the row**, laid over the rows below, or
+  over those above at the foot of the window. A letter opens it, or Down on a
+  blank row. Down and Up choose, Enter takes the chosen line and Escape closes
+  the menu. Nothing is chosen until Down is pressed, so Enter still makes a new
+  row. The focus never leaves the row, so the number of suggestions and each
+  chosen one are announced.
 
 [ADR 0043]: decisions.md#adr-0043
-[#136]: https://github.com/daniel-daga/easynotes/issues/136
 
 ## Tables in a note
 

@@ -6,7 +6,6 @@
 library;
 
 import 'dart:async';
-import 'dart:ui' show PointerDeviceKind;
 
 import 'package:easynotes/core/app_visibility.dart';
 
@@ -18,6 +17,7 @@ import 'package:easynotes/core/note_view.dart';
 import 'package:easynotes/ui/invites.dart';
 import 'package:easynotes/ui/live_text.dart';
 import 'package:easynotes/ui/note_screen.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -2575,20 +2575,22 @@ void main() {
       expect(core.asked, isEmpty);
     });
 
-    testWidgets(
-      'desktop has no bar and asks nothing',
-      (tester) async {
-        final core = await groceries(tester);
-        await newRow(tester);
-        expect(bar, findsNothing);
-        expect(core.asked, isEmpty);
-      },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.linux,
-        TargetPlatform.macOS,
-        TargetPlatform.windows,
-      }),
-    );
+    testWidgets("somebody else's edit to the row being added is no trouble", (
+      tester,
+    ) async {
+      final core = await groceries(tester);
+      await newRow(tester);
+      tester.testTextInput.enterText('mi');
+      await tester.pumpAndSettle();
+      expect(bar, findsOne);
+
+      // Theirs lands after the caret, which is then inside the line. It comes
+      // with the view, so while the note is being built.
+      await core.remoteItemText(core.current.items.last.id, 'mi and more');
+      await tester.pumpAndSettle();
+      expect(focusedFieldText(tester), 'mi and more');
+      expect(bar, findsNothing);
+    });
 
     testWidgets('only the newest prefix waits, and a late answer is dropped', (
       tester,
@@ -2807,6 +2809,321 @@ void main() {
       // The toolbar behind the bar is not there for a screen reader either.
       expect(find.bySemanticsLabel('Hide checkboxes'), findsNothing);
       semantics.dispose();
+    });
+
+    group('on desktop', () {
+      final desktop = TargetPlatformVariant.desktop();
+      final menu = find.byKey(const Key('suggestion-menu'));
+      final focused = find.byWidgetPredicate(
+        (w) => w is TextField && (w.focusNode?.hasFocus ?? false),
+      );
+      List<String> inMenu(WidgetTester tester) => [
+        for (final text in tester.widgetList<Text>(
+          find.descendant(of: menu, matching: find.byType(Text)),
+        ))
+          text.data!,
+      ];
+      String? chosen(WidgetTester tester) => tester
+          .widgetList<Semantics>(
+            find.descendant(of: menu, matching: find.byType(Semantics)),
+          )
+          .indexed
+          .where((each) => each.$2.properties.selected ?? false)
+          .map(
+            (each) => tester
+                .widget<Text>(
+                  find.descendant(
+                    of: find.byWidget(each.$2),
+                    matching: find.byType(Text),
+                  ),
+                )
+                .data,
+          )
+          .firstOrNull;
+      Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> pressEnter(WidgetTester tester) async {
+        await tester.testTextInput.receiveAction(TextInputAction.next);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> type(WidgetTester tester, String text) async {
+        tester.testTextInput.enterText(text);
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('a blank row opens no menu, a letter or Down does', (
+        tester,
+      ) async {
+        await groceries(tester);
+        await newRow(tester);
+        expect(menu, findsNothing);
+        expect(bar, findsNothing);
+
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        expect(inMenu(tester), ['Milk', 'Mint', 'Bread']);
+        expect(chosen(tester), isNull);
+
+        await type(tester, 'mi');
+        expect(inMenu(tester), ['Milk', 'Mint']);
+        await type(tester, 'min');
+        expect(inMenu(tester), ['Mint']);
+        await type(tester, 'minced');
+        expect(menu, findsNothing);
+        await type(tester, '');
+        expect(menu, findsNothing);
+        await type(tester, 'b');
+        expect(inMenu(tester), ['Bread']);
+      }, variant: desktop);
+
+      testWidgets('Down and Up move, and Up from the first chooses nothing', (
+        tester,
+      ) async {
+        await groceries(tester);
+        await newRow(tester);
+        await type(tester, 'mi');
+        expect(chosen(tester), isNull);
+        final steps = [
+          (LogicalKeyboardKey.arrowDown, 'Milk'),
+          (LogicalKeyboardKey.arrowDown, 'Mint'),
+          (LogicalKeyboardKey.arrowDown, 'Mint'),
+          (LogicalKeyboardKey.arrowUp, 'Milk'),
+          (LogicalKeyboardKey.arrowUp, null),
+          (LogicalKeyboardKey.arrowDown, 'Milk'),
+        ];
+        for (final (key, line) in steps) {
+          await press(tester, key);
+          expect(chosen(tester), line);
+          expect(focusedFieldText(tester), 'mi', reason: 'the row is focused');
+        }
+        // More letters are another question: nothing is chosen in the answer.
+        await type(tester, 'mil');
+        expect(inMenu(tester), ['Milk']);
+        expect(chosen(tester), isNull);
+      }, variant: desktop);
+
+      testWidgets('Enter takes the chosen line and opens the next row', (
+        tester,
+      ) async {
+        final core = await groceries(tester);
+        await newRow(tester);
+        final row = core.current.items.last.id;
+        await type(tester, 'mi');
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        core.edits.clear();
+        await pressEnter(tester);
+
+        expect(core.edits, [
+          'setItemText($row, Mint)',
+          'insertItemAfter($row, )',
+        ]);
+        expect(core.remembered, [('Mint', null)]);
+        expect(focusedFieldText(tester), '');
+        expect(menu, findsNothing);
+      }, variant: desktop);
+
+      testWidgets('Enter with nothing chosen is Enter as ever', (tester) async {
+        final core = await groceries(tester);
+        await newRow(tester);
+        await type(tester, 'mi');
+        expect(menu, findsOne);
+        await pressEnter(tester);
+        expect(core.current.items.where((i) => !i.checked).map((i) => i.text), [
+          'tea',
+          'rice',
+          'mi',
+          '',
+        ]);
+        expect(menu, findsNothing);
+      }, variant: desktop);
+
+      testWidgets('Escape closes it until the text changes', (tester) async {
+        await groceries(tester);
+        await newRow(tester);
+        await type(tester, 'm');
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        await press(tester, LogicalKeyboardKey.escape);
+        expect(menu, findsNothing);
+        expect(focusedFieldText(tester), 'm');
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        expect(menu, findsNothing);
+        await type(tester, 'mi');
+        expect(inMenu(tester), ['Milk', 'Mint']);
+        expect(chosen(tester), isNull);
+      }, variant: desktop);
+
+      testWidgets('Tab goes where it went, and not into the menu', (
+        tester,
+      ) async {
+        await groceries(tester);
+        await newRow(tester);
+        Future<Rect> afterTab() async {
+          await press(tester, LogicalKeyboardKey.tab);
+          return tester.getRect(
+            find.byElementPredicate(
+              (e) => e == FocusManager.instance.primaryFocus!.context,
+            ),
+          );
+        }
+
+        await type(tester, 'zz');
+        expect(menu, findsNothing);
+        final without = await afterTab();
+        await tester.tap(find.text('zz'));
+        await type(tester, '');
+        await type(tester, 'mi');
+        expect(menu, findsOne);
+        expect(await afterTab(), without);
+        expect(menu, findsNothing);
+      }, variant: desktop);
+
+      testWidgets('an input method keeps its keys', (tester) async {
+        await groceries(tester);
+        await newRow(tester);
+        await type(tester, 'mi');
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: 'mi',
+            selection: TextSelection.collapsed(offset: 2),
+            composing: TextRange(start: 0, end: 2),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(menu, findsOne);
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        expect(chosen(tester), isNull);
+        await press(tester, LogicalKeyboardKey.escape);
+        expect(menu, findsOne);
+      }, variant: desktop);
+
+      testWidgets('it lies over the rows, moves none, and stays at its row', (
+        tester,
+      ) async {
+        final core = await groceries(
+          tester,
+          items: [for (var i = 0; i < 30; i++) 'line $i'],
+        );
+        await enter(tester, core.current.items[2].id);
+        List<Rect> rows() => [
+          for (final i in [0, 1, 2, 3, 4, 5])
+            tester.getRect(find.text('line $i')),
+        ];
+        final before = rows();
+        await type(tester, 'mi');
+        expect(rows(), before);
+        final below =
+            tester.getTopLeft(menu).dy - tester.getBottomLeft(focused).dy;
+        expect(below, inInclusiveRange(0, 1));
+        expect(
+          tester.getRect(menu).overlaps(tester.getRect(find.text('line 3'))),
+          isTrue,
+        );
+
+        final was = tester.getTopLeft(menu).dy;
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+            position: tester.getCenter(find.text('line 5')),
+            scrollDelta: const Offset(0, 60),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(menu).dy, was - 60);
+        expect(
+          tester.getTopLeft(menu).dy - tester.getBottomLeft(focused).dy,
+          below,
+        );
+      }, variant: desktop);
+
+      testWidgets('at the foot of the window it opens upwards', (tester) async {
+        final core = await groceries(
+          tester,
+          items: [for (var i = 0; i < 30; i++) 'line $i'],
+        );
+        // Enough of them that they do not fit under the last row.
+        for (final line in ['Mango', 'Melon', 'Mustard']) {
+          await core.setChecked(await core.addItem(line), true);
+        }
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('add-list-entry')),
+          200,
+          scrollable: find
+              .descendant(
+                of: find.byType(ReorderableListView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await newRow(tester);
+        await type(tester, 'm');
+        expect(inMenu(tester), hasLength(5));
+        expect(tester.getTopLeft(menu).dy, greaterThanOrEqualTo(0));
+        expect(
+          tester.getBottomLeft(menu).dy,
+          lessThanOrEqualTo(tester.getTopLeft(focused).dy + 1),
+        );
+      }, variant: desktop);
+
+      testWidgets('a click takes a line without leaving the row first', (
+        tester,
+      ) async {
+        final core = await groceries(tester);
+        await newRow(tester);
+        final row = core.current.items.last.id;
+        await type(tester, 'mi');
+        // Chosen with the keys, but it is the click that counts.
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        final mouse = await tester.startGesture(
+          tester.getCenter(chip('Mint')),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        expect(focusedFieldText(tester), 'mi');
+        await mouse.up();
+        await tester.pumpAndSettle();
+        expect(core.current.items.singleWhere((i) => i.id == row).text, 'Mint');
+        expect(focusedFieldText(tester), '');
+        expect(core.remembered, [('Mint', null)]);
+      }, variant: desktop);
+
+      testWidgets('a screen reader hears how many, and then each', (
+        tester,
+      ) async {
+        await groceries(tester);
+        await newRow(tester);
+        tester.takeAnnouncements();
+        List<String> said() => [
+          for (final each in tester.takeAnnouncements()) each.message,
+        ];
+        await type(tester, 'm');
+        expect(said(), ['2 suggestions']);
+        await type(tester, 'mi');
+        expect(said(), isEmpty, reason: 'once, when it opens');
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        expect(said(), ['Milk, 1 of 2']);
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        expect(said(), ['Mint, 2 of 2']);
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        expect(said(), isEmpty, reason: 'it did not move');
+      }, variant: desktop);
+
+      testWidgets('crossing the row off closes it', (tester) async {
+        final core = await groceries(tester);
+        await showCrossedOff(tester);
+        await newRow(tester);
+        await type(tester, 'mi');
+        expect(menu, findsOne);
+        await tester.tap(
+          find.byKey(Key('check:${core.current.items.last.id}')),
+        );
+        await tester.pumpAndSettle();
+        expect(core.current.items.last.checked, isTrue);
+        expect(menu, findsNothing);
+      }, variant: desktop);
     });
 
     testWidgets('leaving a row remembers what was typed into it', (
