@@ -5,9 +5,11 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/note_core.dart';
 import '../core/note_view.dart';
+import 'caret_moves.dart';
 import 'live_text.dart';
 import 'note_table.dart';
 
@@ -106,7 +108,8 @@ bool _isLead(int unit) => unit >= 0xD800 && unit <= 0xDBFF;
 /// text, and everything above holds for all of them together. Were each field
 /// to send for itself, two would race for one revision.
 ///
-/// What that costs is that a selection ends at a table.
+/// What that costs is that a selection ends at a table. The arrow keys do go
+/// from a text into a table and out on the other side.
 class NoteBody extends StatefulWidget {
   const NoteBody({
     super.key,
@@ -116,8 +119,11 @@ class NoteBody extends StatefulWidget {
     required this.hint,
     this.expands = false,
     this.autofocus = false,
+    this.padding = EdgeInsets.zero,
     required this.onEdit,
     required this.onSplice,
+    required this.tableBuilder,
+    this.onTablePasted,
   });
 
   final String body;
@@ -137,6 +143,21 @@ class NoteBody extends StatefulWidget {
   final Future<int> Function(String from, String to) onEdit;
   final Future<int?> Function(int at, int removed, String inserted, int baseRev)
   onSplice;
+
+  /// Around each text, and not around the tables, which bring their own.
+  final EdgeInsets padding;
+
+  /// Draws a table that stands in the body.
+  final NoteTable Function(
+    TableView table, {
+    Key? key,
+    void Function({required bool up})? onLeave,
+  })
+  tableBuilder;
+
+  /// Somebody pasted text that may be a table: what it was, and where in the
+  /// body it is, in the core's characters.
+  final void Function(String text, int near)? onTablePasted;
 
   @override
   State<NoteBody> createState() => NoteBodyState();
@@ -182,6 +203,19 @@ class NoteBodyState extends State<NoteBody> {
   bool _sending = false;
   String? _queued;
 
+  /// Completed when the sends that are on their way have landed.
+  Completer<void>? _sent;
+
+  /// The field the caret was in last. It stays there when a button is pressed.
+  _Field? _last;
+
+  /// The change being made in a field, until it has been looked at.
+  (TextEditingValue, TextEditingValue)? _pasted;
+
+  /// A table this person just made and has not been taken to yet.
+  String? _made;
+  final Map<String, GlobalKey<NoteTableState>> _tableKeys = {};
+
   /// Restarted by every keystroke; while it runs, a remote change is held in
   /// [_pending] rather than moved under the caret.
   Timer? _idle;
@@ -201,6 +235,109 @@ class NoteBodyState extends State<NoteBody> {
       offset: last.text.length,
     );
     last.focus.requestFocus();
+  }
+
+  /// Everything typed so far is in the core, and everything it has said is on
+  /// the screen.
+  Future<void> flush() async {
+    while (_sending) {
+      await (_sent ??= Completer<void>()).future;
+    }
+    if (!mounted) return;
+    _idle?.cancel();
+    _settle();
+  }
+
+  /// Have [insert] put a table where the caret is, and take the person there.
+  ///
+  /// After the line the caret is in, or in its place if there is nothing in it.
+  /// Without a caret yet, at the end.
+  Future<void> addTable(Future<String> Function(int at) insert) async {
+    await flush();
+    if (!mounted) return;
+    final into = _fields.contains(_last) ? _last! : _fields.last;
+    var at = 0;
+    for (final field in _fields) {
+      at += field.gap.length;
+      if (field == into) break;
+      at += field.text.length;
+    }
+    final selection = into.controller.selection;
+    final caret = into == _last && selection.isValid
+        ? selection.extentOffset
+        : into.text.length;
+    final end = into.text.indexOf('\n', caret);
+    at += end < 0 ? into.text.length : end;
+    final id = await insert(_whole.substring(0, at).runes.length);
+    if (!mounted) return;
+    setState(() => _made = id);
+  }
+
+  /// Once the table this person made is on the screen, start in its first cell.
+  void _goToMade() {
+    final table = _tableKeys[_made]?.currentState;
+    if (table == null) return;
+    _made = null;
+    table.editFirst();
+  }
+
+  /// Leave the table above the text at [index], for the text on that side.
+  void _leaveTable(int index, {required bool up}) {
+    final field = _fields[up ? index - 1 : index];
+    field.controller.selection = TextSelection.collapsed(
+      offset: up ? field.text.length : 0,
+    );
+    field.focus.requestFocus();
+  }
+
+  KeyEventResult _onKey(int index, KeyEvent event) {
+    final up = event.logicalKey == LogicalKeyboardKey.arrowUp;
+    if (event is KeyUpEvent ||
+        !up && event.logicalKey != LogicalKeyboardKey.arrowDown ||
+        isModified()) {
+      return KeyEventResult.ignored;
+    }
+    final field = _fields[index];
+    final beyond = up ? index : index + 1;
+    if (beyond == 0 ||
+        beyond == _fields.length ||
+        isComposing(field.controller) ||
+        !caretIsOnEdge(field.focus, first: up)) {
+      return KeyEventResult.ignored;
+    }
+    final table = _tableKeys[_fields[beyond].table]?.currentState;
+    if (table == null) {
+      // On its way out, or not there yet.
+      _leaveTable(beyond, up: up);
+    } else {
+      table.enter(
+        fromAbove: !up,
+        global: caretPosition(field.focus) ?? Offset.zero,
+      );
+    }
+    return KeyEventResult.handled;
+  }
+
+  /// What was put in at once, as a paste is, if it may be a table. Only a paste
+  /// has a line break with something else around it.
+  void _looksPasted(int index, TextEditingValue old, TextEditingValue now) {
+    final start = old.selection.start;
+    final end = now.selection.end;
+    if (start < 0 || end <= start) return;
+    final tail = old.text.substring(old.selection.end);
+    if (now.text.length != end + tail.length ||
+        !now.text.endsWith(tail) ||
+        !now.text.startsWith(old.text.substring(0, start))) {
+      return;
+    }
+    final text = now.text.substring(start, end);
+    if (!text.contains('\n') || !text.contains(RegExp('[|\t]'))) return;
+    final before = [
+      for (final field in _fields.take(index)) ...[field.gap, field.text],
+      _fields[index].gap,
+      now.text.substring(0, start),
+    ].join();
+    widget.onTablePasted?.call(text, before.runes.length);
   }
 
   void _typed(int index) {
@@ -246,6 +383,8 @@ class NoteBodyState extends State<NoteBody> {
       }
     } finally {
       _sending = false;
+      _sent?.complete();
+      _sent = null;
     }
     // A view that came in while the queue was busy was passed over; look at
     // the latest now, in case it was someone else's.
@@ -310,6 +449,7 @@ class NoteBodyState extends State<NoteBody> {
   /// A table came or went: other fields than before. The caret stays at the
   /// words it was at, whichever field has them now.
   void _rearrange(String body, List<BodyPart> parts) {
+    final alone = _fields.length == 1;
     final carry = carryAcross(_whole, body);
     ({int base, int extent})? caret;
     var offset = 0;
@@ -354,6 +494,12 @@ class NoteBodyState extends State<NoteBody> {
           extentOffset: within(caret.extent),
         );
         field.focus.requestFocus();
+        if (alone) {
+          // It scrolled inside itself, and now the page does, from the top.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && field.focus.hasFocus) showCaret(field.focus);
+          });
+        }
         return;
       }
       offset = end;
@@ -380,17 +526,27 @@ class NoteBodyState extends State<NoteBody> {
     // Alone, the one field scrolls inside itself, so a tap anywhere below the
     // words is a tap on it.
     final alone = _fields.length == 1;
+    if (_made != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _goToMade();
+      });
+    }
     if (alone && widget.expands) return _field(0, expands: true);
     // What is in the tables is drawn as it comes. Only where they stand waits
     // for a pause with the text, so one can be gone and still have its place.
     final tables = {for (final table in widget.tables) table.id: table};
+    _tableKeys.removeWhere((id, _) => !tables.containsKey(id));
     final parts = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final (i, field) in _fields.indexed) ...[
           if (tables[field.table] case final table?)
-            NoteTable(key: ValueKey('table:${table.id}'), table),
+            widget.tableBuilder(
+              table,
+              key: _tableKeys.putIfAbsent(table.id, GlobalKey.new),
+              onLeave: ({required up}) => _leaveTable(i, up: up),
+            ),
           _field(i),
         ],
       ],
@@ -402,20 +558,43 @@ class NoteBodyState extends State<NoteBody> {
     final field = _fields[index];
     return KeyedSubtree(
       key: field.key,
-      child: TextField(
-        key: Key(index == 0 ? 'body-text' : 'body-text:${field.table}'),
-        controller: field.controller,
-        focusNode: field.focus,
-        keyboardType: TextInputType.multiline,
-        expands: expands,
-        autofocus: widget.autofocus && index == 0,
-        minLines: expands ? null : 1,
-        maxLines: null,
-        decoration: InputDecoration(
-          hintText: _fields.length == 1 ? widget.hint : null,
-          border: InputBorder.none,
+      child: Padding(
+        padding: widget.padding,
+        child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: (_, event) => _onKey(index, event),
+          onFocusChange: (focused) {
+            if (focused) _last = field;
+          },
+          child: TextField(
+            key: Key(index == 0 ? 'body-text' : 'body-text:${field.table}'),
+            controller: field.controller,
+            focusNode: field.focus,
+            keyboardType: TextInputType.multiline,
+            expands: expands,
+            autofocus: widget.autofocus && index == 0,
+            minLines: expands ? null : 1,
+            maxLines: null,
+            decoration: InputDecoration(
+              hintText: _fields.length == 1 ? widget.hint : null,
+              border: InputBorder.none,
+            ),
+            inputFormatters: [
+              if (widget.onTablePasted != null)
+                TextInputFormatter.withFunction((old, now) {
+                  _pasted = (old, now);
+                  return now;
+                }),
+            ],
+            onChanged: (_) {
+              final pasted = _pasted;
+              _pasted = null;
+              _typed(index);
+              if (pasted != null) _looksPasted(index, pasted.$1, pasted.$2);
+            },
+          ),
         ),
-        onChanged: (_) => _typed(index),
       ),
     );
   }

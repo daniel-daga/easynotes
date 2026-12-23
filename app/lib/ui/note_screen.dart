@@ -35,6 +35,7 @@ import 'note_appearance.dart';
 import 'note_body.dart';
 import 'note_table.dart';
 import 'storage_banner.dart';
+import 'table_frame.dart';
 
 class NoteScreen extends StatefulWidget {
   const NoteScreen({
@@ -1021,15 +1022,85 @@ class _NoteScreenState extends State<NoteScreen> {
     hint: note.kind == NoteKind.text ? 'Note' : 'Text',
     expands: expands,
     autofocus: widget.autofocusBody && note.kind == NoteKind.text,
+    // The page has none where there can be tables, which need it themselves.
+    padding: expands
+        ? EdgeInsets.zero
+        : const EdgeInsets.symmetric(horizontal: TableFrame.margin),
     onEdit: widget.core.editBody,
     onSplice: widget.core.editBodySplice,
+    tableBuilder: (table, {key, onLeave}) =>
+        _table(note, table, key: key, onLeave: onLeave),
+    onTablePasted: note.kind == NoteKind.text
+        ? (text, near) => unawaited(_offerTable(text, near))
+        : null,
   );
+
+  NoteTable _table(
+    NoteView note,
+    TableView table, {
+    Key? key,
+    void Function({required bool up})? onLeave,
+  }) => NoteTable(
+    key: key ?? ValueKey('table:${table.id}'),
+    table,
+    rev: note.rev,
+    core: widget.core,
+    onSay: _say,
+    canBecomeText: note.kind == NoteKind.text,
+    onLeave: onLeave,
+  );
+
+  /// A new table where the caret is: two by two, for everything else to be
+  /// added to.
+  Future<void> _addTable() async {
+    try {
+      await _bodyKeys[NoteKind.text]?.currentState?.addTable(
+        (at) => widget.core.insertTable(at, [
+          for (var row = 0; row < 2; row++) ['', ''],
+        ]),
+      );
+    } on TableRefusedException catch (refused) {
+      if (mounted) _say(refused.message);
+    }
+  }
+
+  /// Text was pasted into the body. If it is a table, ask whether it should be
+  /// drawn as one, and until then leave it as what was pasted.
+  Future<void> _offerTable(String text, int near) async {
+    if (!await widget.core.isTable(text) || !mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('The pasted text is a table.'),
+          duration: const Duration(seconds: 10),
+          persist: false,
+          action: SnackBarAction(
+            label: 'Show as table',
+            onPressed: () => unawaited(_makeTable(text, near)),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _makeTable(String text, int near) async {
+    if (!mounted) return;
+    try {
+      await _bodyKeys[NoteKind.text]?.currentState?.flush();
+      final made = await widget.core.textToTable(text, near);
+      if (made == null && mounted) {
+        _say('The pasted text has been changed, so it stays as it is.');
+      }
+    } on TableRefusedException catch (refused) {
+      if (mounted) _say(refused.message);
+    }
+  }
 
   /// The tables that have no place in the body, which are drawn after the rest
   /// of the note ([ADR 0042](../../../docs/decisions.md#adr-0042)).
   Iterable<Widget> _looseTables(NoteView note) => note.tables
       .where((table) => table.at == null)
-      .map((table) => NoteTable(key: ValueKey('table:${table.id}'), table));
+      .map((table) => _table(note, table));
 
   /// A text note: the body, and under it any items a merge left on it — drawn,
   /// because the rule is that a merge never hides anything, but not reorderable,
@@ -1071,16 +1142,23 @@ class _NoteScreenState extends State<NoteScreen> {
   Widget _textWithTables(NoteView note) => CustomScrollView(
     slivers: [
       SliverPadding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        padding: const EdgeInsets.only(top: 8),
         // Not a list, which would let go of the body once it is scrolled away.
         sliver: SliverToBoxAdapter(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _bodyField(note),
-              for (final item in note.items) _row(item, rev: note.rev),
+              for (final item in note.items)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: _row(item, rev: note.rev),
+                ),
               ..._looseTables(note),
-              _audioRows(note),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: _audioRows(note),
+              ),
             ],
           ),
         ),
@@ -1112,23 +1190,11 @@ class _NoteScreenState extends State<NoteScreen> {
     return ReorderableListView.builder(
       buildDefaultDragHandles: false,
       padding: const EdgeInsets.only(top: 8, bottom: 16),
-      header: note.body.isEmpty
-          ? null
-          : Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: _bodyField(note),
-            ),
+      header: note.body.isEmpty ? null : _bodyField(note),
       footer: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final table in _looseTables(note))
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: table,
-            ),
-          _audioRows(note),
-        ],
+        children: [..._looseTables(note), _audioRows(note)],
       ),
       itemCount: rows.length,
       onReorderItem: (oldIndex, newIndex) =>
@@ -1603,6 +1669,7 @@ class _NoteScreenState extends State<NoteScreen> {
                   onSend: () => _shareContent(widget.core.current),
                   isText: isText,
                   onKindToggle: _toggleKind,
+                  onTable: isText ? _addTable : null,
                 )
               : _NoteToolbar(
                   onAttach: _addAttachment,
@@ -1611,6 +1678,7 @@ class _NoteScreenState extends State<NoteScreen> {
                   library: library,
                   isText: isText,
                   onKindToggle: _toggleKind,
+                  onTable: isText ? _addTable : null,
                   onLabels: widget.onLabels,
                   onReminders: widget.onReminders,
                   onTrash: () async {
@@ -1632,6 +1700,7 @@ class _NoteToolbar extends StatelessWidget {
     required this.library,
     required this.isText,
     required this.onKindToggle,
+    required this.onTable,
     required this.onTrash,
     this.onLabels,
     this.onReminders,
@@ -1643,6 +1712,9 @@ class _NoteToolbar extends StatelessWidget {
   final NoteLibrary library;
   final bool isText;
   final VoidCallback onKindToggle;
+
+  /// Add a table, for a note that takes one.
+  final Future<void> Function()? onTable;
   final Future<void> Function() onTrash;
   final Future<void> Function()? onLabels;
   final Future<void> Function()? onReminders;
@@ -1764,6 +1836,7 @@ class _NoteToolbar extends StatelessWidget {
               tooltip: isText ? 'Show checkboxes' : 'Hide checkboxes',
               onPressed: onKindToggle,
             ),
+            if (onTable case final onTable?) _TableButton(onTable: onTable),
             const Spacer(),
             IconButton(
               key: const Key('note-more-menu'),
@@ -1783,12 +1856,16 @@ class _KindToggleBar extends StatelessWidget {
     required this.onAttach,
     required this.isText,
     required this.onKindToggle,
+    required this.onTable,
     required this.onSend,
   });
 
   final Future<void> Function() onAttach;
   final bool isText;
   final VoidCallback onKindToggle;
+
+  /// Add a table, for a note that takes one.
+  final Future<void> Function()? onTable;
   final Future<void> Function() onSend;
 
   @override
@@ -1806,6 +1883,7 @@ class _KindToggleBar extends StatelessWidget {
             tooltip: isText ? 'Show checkboxes' : 'Hide checkboxes',
             onPressed: onKindToggle,
           ),
+          if (onTable case final onTable?) _TableButton(onTable: onTable),
           const Spacer(),
           IconButton(
             key: const Key('note-more-menu'),
@@ -1844,6 +1922,22 @@ class _AttachButton extends StatelessWidget {
     tooltip: 'Add attachment',
     icon: const Icon(Icons.add_box_outlined),
     onPressed: () => unawaited(onAttach()),
+  );
+}
+
+/// Add table, last among what a note is made of in both toolbars, so that the
+/// others keep their places when a switch to a checklist takes it away.
+class _TableButton extends StatelessWidget {
+  const _TableButton({required this.onTable});
+
+  final Future<void> Function() onTable;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    key: const Key('add-table'),
+    tooltip: 'Add table',
+    icon: const Icon(Icons.table_chart_outlined),
+    onPressed: () => unawaited(onTable()),
   );
 }
 

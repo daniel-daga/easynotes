@@ -311,6 +311,7 @@ dependencies = [
 [[package]]
 name = "easynotes-core"
 version = "0.1.18"
+source = "git+https://github.com/daniel-daga/easynotes?tag=v0.1.18#eaebca5589bab90d460c7ec1ceb65fe8c63ebf19"
 dependencies = [
  "base64",
  "bip39",
@@ -335,8 +336,7 @@ dependencies = [
 
 [[package]]
 name = "easynotes-core"
-version = "0.1.18"
-source = "git+https://github.com/daniel-daga/easynotes?tag=v0.1.18#eaebca5589bab90d460c7ec1ceb65fe8c63ebf19"
+version = "0.1.19"
 dependencies = [
  "base64",
  "bip39",
@@ -716,7 +716,7 @@ name = "released-client"
 version = "0.0.0"
 dependencies = [
  "easynotes-core 0.1.18",
- "easynotes-core 0.1.18 (git+https://github.com/daniel-daga/easynotes?tag=v0.1.18)",
+ "easynotes-core 0.1.19",
 ]
 
 [[package]]
