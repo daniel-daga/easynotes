@@ -136,6 +136,7 @@ class NoteListScreen extends StatefulWidget {
     this.profile = const RelayProfile(id: 'default', url: null),
     RelayProfiles? profiles,
     this.onSwitchRelay = _ignoreRelaySwitch,
+    this.onOpenLocal,
     this.onSetAccess,
     this.onMoveLocalToRelay,
     this.onMoveToRelay,
@@ -157,6 +158,10 @@ class NoteListScreen extends StatefulWidget {
   final RelayProfile profile;
   final RelayProfiles profiles;
   final Future<void> Function(String?, {String? access}) onSwitchRelay;
+
+  /// Open one particular collection that stays on this device, for a device
+  /// that has two of them. Null in tests that do not go there.
+  final Future<void> Function(RelayProfile)? onOpenLocal;
   final Future<void> Function(String, {String? access})? onMoveLocalToRelay;
 
   /// Take this collection to another relay (ADR 0040). Null in tests that do
@@ -849,6 +854,10 @@ class _NoteListScreenState extends State<NoteListScreen> {
       ? null
       : movedAwayTo(widget.library.relayMovedTo, widget.profile);
 
+  /// Whether this device belongs to an account, for the screens pushed from
+  /// here; they can be built once more after a switch closed the library.
+  bool get _hasAccount => whileOpen(() => widget.library.hasAccount, false);
+
   /// Join from Sync & devices: back to the notes first, so that the note it
   /// opens is opened over the list and Back from it leads there.
   void _joinFromSettings() {
@@ -874,12 +883,13 @@ class _NoteListScreenState extends State<NoteListScreen> {
           moveSteps: widget.moveSteps,
           onRemoveCollection: widget.onRemoveCollection,
           onExportNotes: _exportNotes,
-          onSaveBackup: widget.library.hasAccount ? _saveBackup : null,
+          onSaveBackup: _hasAccount ? _saveBackup : null,
           // A tapped invite link is the way in; this is for one that
           // arrived somewhere it could not be tapped.
           onJoin: widget.library.canJoin ? _joinFromSettings : null,
           onSetAccess: widget.onSetAccess,
           onSwitchRelay: widget.onSwitchRelay,
+          onOpenLocal: widget.onOpenLocal,
           defaultRelay: widget.defaultRelay,
         ),
       ),
@@ -898,9 +908,8 @@ class _NoteListScreenState extends State<NoteListScreen> {
         onSyncDevices: _openSyncDevices,
         onImportKeep: _importKeep,
         onExportNotes: _exportNotes,
-        onSaveBackup: widget.library.hasAccount ? _saveBackup : null,
-        onRestoreBackup:
-            widget.library.hasAccount && widget.onRestoreBackup != null
+        onSaveBackup: _hasAccount ? _saveBackup : null,
+        onRestoreBackup: _hasAccount && widget.onRestoreBackup != null
             ? _restoreBackup
             : null,
         onAbout: _openAbout,

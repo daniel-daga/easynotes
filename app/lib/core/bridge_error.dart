@@ -34,3 +34,19 @@ String bridgeError(String code, String message) =>
 /// The profile's library has been closed by a switch or a shutdown.
 bool isLibraryClosed(Object error) =>
     bridgeErrorCode(error) == 'library_closed';
+
+/// What [read] answers, or [otherwise] once the library it reads is closed.
+///
+/// For what a pushed screen reads while it builds. A switch closes the library
+/// under every screen still open over the note list, and the app rebuilding
+/// builds each of those again, seen or not. A build that throws there takes
+/// the screen's state with it, and with that the code that would have left the
+/// screen: what stays is a grey page nothing leads out of.
+T whileOpen<T>(T Function() read, T otherwise) {
+  try {
+    return read();
+  } on Object catch (error) {
+    if (isLibraryClosed(error)) return otherwise;
+    rethrow;
+  }
+}

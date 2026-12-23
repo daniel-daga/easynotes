@@ -502,6 +502,11 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
     await _commit(move: false);
   }
 
+  /// Whether this screen is still the one to leave. The app leaves every
+  /// screen over the note list once the library under them was replaced, and
+  /// a pop from here after that would take the note list away.
+  bool get _onTop => ModalRoute.of(context)?.isCurrent ?? true;
+
   Future<void> _commit({required bool move}) async {
     final url = _canonical;
     if (url == null) return;
@@ -524,7 +529,7 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
       // return to the address they can change or leave. A preconfigured
       // relay has no address to return to, so it returns to the choice that
       // opened it.
-      if (!mounted) return;
+      if (!mounted || !_onTop) return;
       if (_preset) {
         Navigator.of(context).pop(false);
         return;
@@ -545,7 +550,7 @@ class _RelaySetupWizardState extends State<RelaySetupWizard> {
       _fail(error);
       return;
     }
-    if (!mounted) return;
+    if (!mounted || !_onTop) return;
     Navigator.of(context).pop(true);
   }
 
