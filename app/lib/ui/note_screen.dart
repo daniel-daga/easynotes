@@ -20,6 +20,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/attachment_files.dart';
+import '../core/document_preview.dart';
 import '../core/audio_playback.dart';
 import '../core/app_visibility.dart';
 import '../core/content_interchange.dart';
@@ -295,6 +296,12 @@ class _NoteScreenState extends State<NoteScreen> {
               title: const Text('Audio file'),
               onTap: () => Navigator.of(context).pop(AttachmentKind.audio),
             ),
+            ListTile(
+              key: const Key('attach-documents'),
+              leading: const Icon(Icons.picture_as_pdf_outlined),
+              title: const Text('PDF'),
+              onTap: () => Navigator.of(context).pop(AttachmentKind.document),
+            ),
           ],
         ),
       ),
@@ -302,9 +309,11 @@ class _NoteScreenState extends State<NoteScreen> {
     if (choice == null || !mounted) return;
     final List<PickedFile> picked;
     try {
-      picked = choice == AttachmentKind.image
-          ? await widget.files.pickImages()
-          : await widget.files.pickAudio();
+      picked = await switch (choice) {
+        AttachmentKind.image => widget.files.pickImages(),
+        AttachmentKind.audio => widget.files.pickAudio(),
+        AttachmentKind.document => widget.files.pickDocuments(),
+      };
     } on Object catch (e) {
       if (mounted) _say('Couldn\'t open the file picker: $e');
       return;
@@ -314,7 +323,7 @@ class _NoteScreenState extends State<NoteScreen> {
       if (!mounted) return;
       setState(() => _preparing.add(file.name));
       try {
-        await _import(file, image: choice == AttachmentKind.image);
+        await _import(file, choice);
       } on Object catch (e) {
         if (mounted) _say('Couldn\'t add ${file.name}: ${_reason(e)}');
       } finally {
@@ -324,17 +333,29 @@ class _NoteScreenState extends State<NoteScreen> {
     }
   }
 
-  Future<void> _import(PickedFile file, {required bool image}) async {
+  Future<void> _import(PickedFile file, AttachmentKind kind) async {
     final bytes = file.bytes;
+    final preview = switch (kind) {
+      AttachmentKind.image when bytes != null => DocumentPreview(
+        thumbnail: await widget.files.thumbnail(bytes),
+      ),
+      AttachmentKind.document => await widget.files.preview(file),
+      _ => const DocumentPreview(),
+    };
     if (bytes != null) {
-      final thumbnail = image ? await widget.files.thumbnail(bytes) : null;
       await widget.core.importAttachment(
         file.name,
         bytes,
-        thumbnail: thumbnail,
+        thumbnail: preview.thumbnail,
+        pages: preview.pages,
       );
     } else {
-      await widget.core.importAttachmentFile(file.path!, file.name);
+      await widget.core.importAttachmentFile(
+        file.path!,
+        file.name,
+        thumbnail: preview.thumbnail,
+        pages: preview.pages,
+      );
     }
   }
 

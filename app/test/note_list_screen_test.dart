@@ -12,6 +12,7 @@ import 'support/fake_note_core.dart';
 import 'support/fake_note_library.dart';
 
 import 'package:easynotes/core/attachment_files.dart';
+import 'package:easynotes/core/document_preview.dart';
 import 'package:easynotes/core/note_library.dart';
 import 'package:easynotes/core/note_view.dart';
 import 'package:easynotes/core/relay_profiles.dart';
@@ -3045,4 +3046,11 @@ class _SavedFiles implements AttachmentFiles {
 
   @override
   Future<Uint8List?> thumbnail(Uint8List image) async => null;
+
+  @override
+  Future<List<PickedFile>> pickDocuments() async => const [];
+
+  @override
+  Future<DocumentPreview> preview(PickedFile document) async =>
+      const DocumentPreview();
 }

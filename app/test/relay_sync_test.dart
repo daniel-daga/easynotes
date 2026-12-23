@@ -257,18 +257,13 @@ void main() {
         expect(core.current.attachments.single.name, 'kitchen.png');
         expect(await core.readAttachment(added.id), photo);
 
-        // Anything that is not a picture or a sound file is refused before a
-        // byte of it is kept.
+        // Anything that is not a picture, a sound file or a PDF is refused
+        // before a byte of it is kept.
         await expectLater(
           core.importAttachment(
             'notes.txt',
             Uint8List.fromList(utf8.encode('plain words')),
           ),
-          throwsA(anything),
-        );
-        // Nor can a screen add a PDF yet, though one that is there is drawn.
-        await expectLater(
-          core.importAttachment('lease.pdf', pdf()),
           throwsA(anything),
         );
         expect(await core.pendingAttachments(), isEmpty);
@@ -347,7 +342,7 @@ void main() {
       final (bLibrary, b) = await share(aLibrary, aLibrary.notes.single.id);
       final lease = pdf(pages: 3);
       final firstPage = _png(362, 512, 4000);
-      final added = await a.importDocument(
+      final added = await a.importAttachment(
         'lease.pdf',
         lease,
         thumbnail: firstPage,
@@ -366,6 +361,19 @@ void main() {
       expect(await fetched(b, added.id), lease);
       final card = bLibrary.notes.single;
       expect([card.documents, card.images, card.cover], [1, 0, null]);
+
+      // And one that is read from its path.
+      final path = '${Directory.systemTemp.createTempSync('pdf').path}/two.pdf';
+      addTearDown(() => File(path).parent.deleteSync(recursive: true));
+      File(path).writeAsBytesSync(lease);
+      final second = await a.importAttachmentFile(path, 'two.pdf', pages: 3);
+      expect((second.kind, second.pages), (AttachmentKind.document, 3));
+      await _until(
+        b.watch(),
+        (view) => view.attachments.any((x) => x.id == second.id),
+        'B never saw the PDF read from a path',
+      );
+      expect(await fetched(b, second.id), lease);
     }, skip: skip);
 
     test(

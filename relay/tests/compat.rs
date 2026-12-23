@@ -563,7 +563,6 @@ async fn write_compat_fixtures() {
             }),
             ImportHints {
                 pages: Some(2),
-                documents: true,
                 ..ImportHints::default()
             },
         )

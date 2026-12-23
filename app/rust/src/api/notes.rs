@@ -5624,48 +5624,15 @@ impl Note {
 
     /// Attach a file handed over whole: a tab's picked file, or a photo in
     /// memory. `thumbnail` is a preview the app made, of at most 512 pixels a
-    /// side; `duration_ms` is a sound file's length, if the platform knows it.
+    /// side; `duration_ms` is a sound file's length and `pages` a PDF's page
+    /// count, if the platform knows them.
     pub async fn import_attachment(
         &self,
         name: String,
         bytes: Vec<u8>,
         thumbnail: Option<Vec<u8>>,
         duration_ms: Option<u64>,
-    ) -> Result<AttachmentView, String> {
-        let hints = ImportHints {
-            duration_ms,
-            ..ImportHints::default()
-        };
-        self.import_bytes(name, bytes, thumbnail, hints).await
-    }
-
-    /// Attach a PDF, handed over whole, with a picture of its first page and
-    /// how many it has.
-    ///
-    /// No screen calls this yet, and [`Note::import_attachment`] refuses a PDF:
-    /// the release that first draws them must not add any, so that there are
-    /// devices to read them when one does (ADR 0027).
-    pub async fn import_document(
-        &self,
-        name: String,
-        bytes: Vec<u8>,
-        thumbnail: Option<Vec<u8>>,
         pages: Option<u32>,
-    ) -> Result<AttachmentView, String> {
-        let hints = ImportHints {
-            pages,
-            documents: true,
-            ..ImportHints::default()
-        };
-        self.import_bytes(name, bytes, thumbnail, hints).await
-    }
-
-    async fn import_bytes(
-        &self,
-        name: String,
-        bytes: Vec<u8>,
-        thumbnail: Option<Vec<u8>>,
-        hints: ImportHints,
     ) -> Result<AttachmentView, String> {
         let (store, queue) = self.shared.transfers().await?;
         self.check_room(&store, bytes.len() as u64).await?;
@@ -5675,7 +5642,7 @@ impl Note {
                 &name,
                 &bytes,
                 thumbnail.map(|bytes| ThumbnailInput { bytes }),
-                hints,
+                ImportHints { duration_ms, pages },
             )
             .await
             .map_err(|e| e.to_string())?;
@@ -5698,10 +5665,11 @@ impl Note {
         name: String,
         thumbnail: Option<Vec<u8>>,
         duration_ms: Option<u64>,
+        pages: Option<u32>,
     ) -> Result<AttachmentView, String> {
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = (path, name, thumbnail, duration_ms);
+            let _ = (path, name, thumbnail, duration_ms, pages);
             Err("a browser attaches files by their bytes, not a path".to_string())
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -5715,10 +5683,7 @@ impl Note {
                     &name,
                     std::path::Path::new(&path),
                     thumbnail.map(|bytes| ThumbnailInput { bytes }),
-                    ImportHints {
-                        duration_ms,
-                        ..ImportHints::default()
-                    },
+                    ImportHints { duration_ms, pages },
                 )
                 .await
                 .map_err(|e| e.to_string())?;
@@ -6097,7 +6062,7 @@ mod tests {
         let note = library.note(id.clone()).unwrap();
         let mut wav = b"RIFF\0\0\0\0WAVEfmt ".to_vec();
         wav.extend((0..3_000_000u32).map(|i| (i % 251) as u8));
-        note.import_attachment("song.wav".into(), wav, None, None)
+        note.import_attachment("song.wav".into(), wav, None, None, None)
             .await
             .unwrap();
         for _ in 0..500 {

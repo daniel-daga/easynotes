@@ -65,10 +65,6 @@ pub struct ImportHints {
     pub duration_ms: Option<u64>,
     /// How many pages a PDF has, as the platform's renderer reported it.
     pub pages: Option<u32>,
-    /// Whether a PDF may be added at all. Off unless the caller asks for it:
-    /// this release draws PDFs, and the next one offers to add them, so that a
-    /// shared note is less likely to reach an app that cannot show one.
-    pub documents: bool,
 }
 
 /// Where a device keeps attachment bytes, as the transfer queue sees it.
@@ -123,11 +119,11 @@ pub(crate) fn refused(why: &str) -> CoreError {
 pub(crate) fn inspect_original(
     head: &[u8],
     len: u64,
-    documents: bool,
 ) -> Result<(MediaFormat, Option<u32>, Option<u32>)> {
-    let taken = |f: &MediaFormat| documents || f.kind() != AttachmentKind::Document;
-    let format = MediaFormat::sniff(head).filter(taken).ok_or_else(|| {
-        refused("only JPEG, PNG and WebP images and MP3, M4A and WAV sound files can be attached")
+    let format = MediaFormat::sniff(head).ok_or_else(|| {
+        refused(
+            "only JPEG, PNG and WebP images, MP3, M4A and WAV sound files and PDFs can be attached",
+        )
     })?;
     if len > format.max_bytes() {
         return Err(refused(format.too_large()));

@@ -320,12 +320,14 @@ class RustNoteCore implements NoteCore {
     Uint8List bytes, {
     Uint8List? thumbnail,
     int? durationMs,
+    int? pages,
   }) async => toAttachment(
     await _note.importAttachment(
       name: name,
       bytes: bytes,
       thumbnail: thumbnail,
       durationMs: durationMs == null ? null : BigInt.from(durationMs),
+      pages: pages,
     ),
   );
 
@@ -335,26 +337,13 @@ class RustNoteCore implements NoteCore {
     String name, {
     Uint8List? thumbnail,
     int? durationMs,
+    int? pages,
   }) async => toAttachment(
     await _note.importAttachmentFile(
       path: path,
       name: name,
       thumbnail: thumbnail,
       durationMs: durationMs == null ? null : BigInt.from(durationMs),
-    ),
-  );
-
-  @override
-  Future<AttachmentView> importDocument(
-    String name,
-    Uint8List bytes, {
-    Uint8List? thumbnail,
-    int? pages,
-  }) async => toAttachment(
-    await _note.importDocument(
-      name: name,
-      bytes: bytes,
-      thumbnail: thumbnail,
       pages: pages,
     ),
   );

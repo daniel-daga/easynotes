@@ -93,9 +93,9 @@ pub enum MediaFormat {
     /// MPEG-4 audio: M4A, and AAC in an MP4 container.
     M4a,
     Wav,
-    /// Drawn since the release after 0.1.19 ([`storage::ImportHints::documents`]
-    /// says who may add one). A build before that skips the descriptor, as it
-    /// skips any it cannot decode, and leaves it in the note.
+    /// Drawn since 0.1.20, and added since the release after it. A build before
+    /// 0.1.20 skips the descriptor, as it skips any it cannot decode, and
+    /// leaves it in the note.
     Pdf,
 }
 

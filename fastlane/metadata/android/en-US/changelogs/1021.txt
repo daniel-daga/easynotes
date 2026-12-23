@@ -1,0 +1,5 @@
+Updates since v0.1.20:
+
+- Add PDFs to a note from Add attachment: they show the first page and page count, and open in the app
+- PDFs can be up to 50 MB and are encrypted like photos and recordings
+- Everyone a note is shared with needs v0.1.20 or later to see its PDFs. Update all your devices before you make a backup or switch servers

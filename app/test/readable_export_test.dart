@@ -69,7 +69,7 @@ void main() {
 
     final text = library.core('n-text');
     await text.importAttachment('photo.png', _png);
-    await text.importDocument('lease.pdf', _pdf, pages: 2);
+    await text.importAttachment('lease.pdf', _pdf, pages: 2);
     text.holdImports = true;
     await text.importAttachment('memo.mp3', _sound);
 
