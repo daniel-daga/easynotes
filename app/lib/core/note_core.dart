@@ -49,6 +49,14 @@ abstract class NoteCore {
   /// ([ADR 0042](../../../docs/decisions.md#adr-0042)).
   Future<String> bodyText();
 
+  /// Put a table into the body, on a line of its own at the character [at] (in
+  /// Unicode scalar values, as [editBodySplice] counts), with a row for each of
+  /// [cells], which are all as long. Its ID.
+  ///
+  /// No screen calls this yet: the release that first draws tables must not
+  /// make any, so that there are devices to read them when one does.
+  Future<String> insertTable(int at, List<List<String>> cells);
+
   Future<void> setTitle(String title);
 
   /// Say that this person changed the body from [from] — what the screen was

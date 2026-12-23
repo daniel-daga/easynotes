@@ -32,6 +32,8 @@ import 'collaborator_stack.dart';
 import 'invites.dart';
 import 'live_text.dart';
 import 'note_appearance.dart';
+import 'note_body.dart';
+import 'note_table.dart';
 import 'storage_banner.dart';
 
 class NoteScreen extends StatefulWidget {
@@ -999,12 +1001,20 @@ class _NoteScreenState extends State<NoteScreen> {
     return rows;
   }
 
-  _BodyField _bodyField(NoteView note, {bool expands = false}) => _BodyField(
-    // Keyed on the field, not on the text: the field keeps its own controller
-    // across remote edits so the caret stays where the person left it. See
-    // [_BodyFieldState.didUpdateWidget].
-    key: const Key('body-field'),
+  /// One for each kind, so that a switch starts the body over: what is held
+  /// back while somebody types ([NoteBody]) is about the text before it.
+  final _bodyKeys = {
+    for (final kind in NoteKind.values) kind: GlobalKey<NoteBodyState>(),
+  };
+
+  NoteBody _bodyField(NoteView note, {bool expands = false}) => NoteBody(
+    // Keyed on the note's kind, not on the text: the body keeps its own
+    // controllers across remote edits so the caret stays where the person left
+    // it. And a global key, because a text note is laid out another way once
+    // there is a table in it.
+    key: _bodyKeys[note.kind],
     body: note.body,
+    tables: note.tables,
     rev: note.rev,
     // A checklist only has a body when a merge left one there, so it is
     // prompted for as what it is rather than as the place to start typing.
@@ -1015,28 +1025,77 @@ class _NoteScreenState extends State<NoteScreen> {
     onSplice: widget.core.editBodySplice,
   );
 
+  /// The tables that have no place in the body, which are drawn after the rest
+  /// of the note ([ADR 0042](../../../docs/decisions.md#adr-0042)).
+  Iterable<Widget> _looseTables(NoteView note) => note.tables
+      .where((table) => table.at == null)
+      .map((table) => NoteTable(key: ValueKey('table:${table.id}'), table));
+
   /// A text note: the body, and under it any items a merge left on it — drawn,
   /// because the rule is that a merge never hides anything, but not reorderable,
   /// because switching to a checklist is the way to work on them as a list.
-  Widget _text(NoteView note) => LayoutBuilder(
-    builder: (context, constraints) {
-      // Give the body the unused viewport height so tapping its blank area
-      // focuses the editor, while keeping room for any items a merge left here.
-      // Sound files are rows under it too, and must not be pushed off screen.
-      final audioRows = _attachments(note, AttachmentKind.audio).length;
-      final bodyHeight =
-          (constraints.maxHeight - note.items.length * 56 - audioRows * 72 - 16)
-              .clamp(160.0, double.infinity)
-              .toDouble();
-      return ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        children: [
-          SizedBox(height: bodyHeight, child: _bodyField(note, expands: true)),
-          for (final item in note.items) _row(item, rev: note.rev),
-          _audioRows(note),
-        ],
-      );
-    },
+  Widget _text(NoteView note) {
+    if (note.tables.isNotEmpty) return _textWithTables(note);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Give the body the unused viewport height so tapping its blank area
+        // focuses the editor, while keeping room for any items a merge left
+        // here. Sound files are rows under it too, and must not be pushed off
+        // screen.
+        final audioRows = _attachments(note, AttachmentKind.audio).length;
+        final bodyHeight =
+            (constraints.maxHeight -
+                    note.items.length * 56 -
+                    audioRows * 72 -
+                    16)
+                .clamp(160.0, double.infinity)
+                .toDouble();
+        return ListView(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          children: [
+            SizedBox(
+              height: bodyHeight,
+              child: _bodyField(note, expands: true),
+            ),
+            for (final item in note.items) _row(item, rev: note.rev),
+            _audioRows(note),
+          ],
+        );
+      },
+    );
+  }
+
+  /// A text note with tables in it. The page scrolls and not the body, so every
+  /// part is as high as what it holds, and whatever is left under them all
+  /// stands in for the blank area of the body.
+  Widget _textWithTables(NoteView note) => CustomScrollView(
+    slivers: [
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        // Not a list, which would let go of the body once it is scrolled away.
+        sliver: SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _bodyField(note),
+              for (final item in note.items) _row(item, rev: note.rev),
+              ..._looseTables(note),
+              _audioRows(note),
+            ],
+          ),
+        ),
+      ),
+      SliverFillRemaining(
+        hasScrollBody: false,
+        child: GestureDetector(
+          key: const Key('below-body'),
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: () => _bodyKeys[note.kind]?.currentState?.focusEnd(),
+          child: const SizedBox(height: 56),
+        ),
+      ),
+    ],
   );
 
   /// A checklist, with any body a merge left on it above the items.
@@ -1059,7 +1118,18 @@ class _NoteScreenState extends State<NoteScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: _bodyField(note),
             ),
-      footer: _audioRows(note),
+      footer: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final table in _looseTables(note))
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: table,
+            ),
+          _audioRows(note),
+        ],
+      ),
       itemCount: rows.length,
       onReorderItem: (oldIndex, newIndex) =>
           _reordered(note, rows, oldIndex, newIndex),
@@ -1323,6 +1393,7 @@ class _NoteScreenState extends State<NoteScreen> {
       rev: view.rev,
       kind: view.kind,
       body: view.body,
+      tables: view.tables,
       colour: view.colour,
       colourSet: view.colourSet,
       attachments: view.attachments,
@@ -1974,201 +2045,6 @@ class _TitleFieldState extends State<_TitleField> {
         border: InputBorder.none,
       ),
       onSubmitted: (_) => _commit(),
-    );
-  }
-}
-
-/// A note's body, sent as it is typed rather than on losing focus as the title
-/// is.
-///
-/// Per change because the body is where two people type into one note at once,
-/// and a body held back until someone taps away would merge as one large edit
-/// instead of as the keystrokes it was — which is the difference between the
-/// backend's text type interleaving two people's words and it stacking two
-/// paragraphs. Each send carries the whole text, and the core turns it into the
-/// splice that was typed.
-///
-/// Each send says what the text was *before* as well as after, because the core
-/// may have moved on since this field last drew — a peer's words arriving
-/// between two keystrokes — and a send of the new text alone would type over
-/// them. With both, the core replays this person's change onto whatever the
-/// body now says ([NoteCore.editBody]).
-///
-/// Four more things make it safe, and they live here because only this widget
-/// knows when the person is mid-word:
-///
-/// * **Sends go one at a time.** The bridge runs calls on a pool, so two sends in
-///   flight could land in either order. While one is in flight the latest text
-///   waits, and whatever it says when the first returns is what goes next.
-/// * **This device's own text coming back is not news.** Views arrive late, and
-///   one carrying text this field sent a moment ago would, if adopted, wind the
-///   field back to it. Every view carries the revision the core published it at,
-///   and every send returns the revision it landed at, so a view at or below
-///   that revision is this field's own echo and is passed over; while a send is
-///   pending, every view is. See [isOwnEcho].
-/// * **A remote change keeps the caret.** Replacing the controller's text would
-///   put the cursor at the end, mid-sentence, every time the other person typed.
-///   The change is found as the one splice between the old text and the new,
-///   and the selection is carried across it.
-/// * **A remote change waits for a pause.** The relay sends whole batches now,
-///   and a batch can still land between two keystrokes. Moving the text then
-///   moves it under the caret mid-word, so the newest view is kept and shown
-///   once this person has been quiet for [typingGrace]. Nothing is lost in the
-///   meantime: this field's sends say what they changed, and the core replays
-///   them onto the peer's text.
-class _BodyField extends StatefulWidget {
-  const _BodyField({
-    super.key,
-    required this.body,
-    required this.rev,
-    required this.hint,
-    this.expands = false,
-    this.autofocus = false,
-    required this.onEdit,
-    required this.onSplice,
-  });
-
-  final String body;
-
-  /// The revision [body] was published at, for telling this field's own echo
-  /// from somebody else's edit.
-  final int rev;
-  final String hint;
-  final bool expands;
-  final bool autofocus;
-  final Future<int> Function(String from, String to) onEdit;
-  final Future<int?> Function(int at, int removed, String inserted, int baseRev)
-  onSplice;
-
-  @override
-  State<_BodyField> createState() => _BodyFieldState();
-}
-
-class _BodyFieldState extends State<_BodyField> {
-  late final _controller = TextEditingController(text: widget.body);
-
-  /// The text the core was last told this field holds, or last told this field
-  /// it holds: what the next send changes *from*.
-  late String _base = widget.body;
-
-  /// The newest revision this field has accounted for: the revision its own
-  /// last send landed at, or the revision of the newest view it has taken.
-  /// Every view at or below it is already reflected here.
-  late int _mine = widget.rev;
-  bool _sending = false;
-  String? _queued;
-
-  /// Restarted by every keystroke; while it runs, a remote change is held in
-  /// [_pending] rather than moved under the caret.
-  Timer? _idle;
-
-  /// A view that arrived mid-word, waiting for this person to pause.
-  (String, int)? _pending;
-
-  Future<void> _send(String text) async {
-    _idle?.cancel();
-    _idle = Timer(typingGrace, _settle);
-    if (_sending) {
-      _queued = text;
-      return;
-    }
-    _sending = true;
-    try {
-      String? next = text;
-      while (next != null) {
-        _queued = null;
-        final from = _base;
-        _base = next;
-        final splice = bodySplice(from, next);
-        final rev =
-            await widget.onSplice(
-              splice.at,
-              splice.removed,
-              splice.inserted,
-              _mine,
-            ) ??
-            await widget.onEdit(from, next);
-        if (rev > _mine) _mine = rev;
-        next = _queued;
-      }
-    } finally {
-      _sending = false;
-    }
-    // A view that came in while the queue was busy was passed over; look at
-    // the latest now, in case it was someone else's.
-    if (mounted) _consider(widget.body, widget.rev);
-  }
-
-  @override
-  void didUpdateWidget(_BodyField old) {
-    super.didUpdateWidget(old);
-    _consider(widget.body, widget.rev);
-  }
-
-  /// A body arrived at [rev]. Take it unless it is this field's own text
-  /// coming back, or older than what the field already has.
-  void _consider(String body, int rev) {
-    if (_sending) return;
-    if (isOwnEcho(rev: rev, mine: _mine, text: body, shown: _base)) return;
-    if (_idle != null) {
-      // Mid-word. Keep the newest view and show it when this person pauses,
-      // rather than shifting the line under their fingers.
-      _pending = (body, rev);
-      return;
-    }
-    _take(body, rev);
-  }
-
-  /// This person stopped typing long enough for a held change to be read.
-  void _settle() {
-    _idle = null;
-    final pending = _pending;
-    if (pending == null) return;
-    // A send in flight looks at the latest view when it returns.
-    if (_sending) return;
-    _pending = null;
-    _take(pending.$1, pending.$2);
-  }
-
-  /// Show [body] as what the core now holds, at [rev].
-  void _take(String body, int rev) {
-    _pending = null;
-    // Older than what the field already shows.
-    if (rev < _mine) return;
-    _mine = rev;
-    // Someone else's change, or theirs merged with this field's: either way
-    // it is what the core now holds, and what the next send changes from.
-    _base = body;
-    if (body == _controller.text) return;
-    _adopt(body);
-  }
-
-  /// Show [body], keeping the selection where it was relative to the text
-  /// around it.
-  void _adopt(String body) => adoptText(_controller, body);
-
-  @override
-  void dispose() {
-    _idle?.cancel();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      key: const Key('body-text'),
-      controller: _controller,
-      keyboardType: TextInputType.multiline,
-      expands: widget.expands,
-      autofocus: widget.autofocus,
-      minLines: widget.expands ? null : 1,
-      maxLines: null,
-      decoration: InputDecoration(
-        hintText: widget.hint,
-        border: InputBorder.none,
-      ),
-      onChanged: _send,
     );
   }
 }

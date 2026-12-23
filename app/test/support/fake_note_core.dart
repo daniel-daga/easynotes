@@ -64,6 +64,53 @@ class FakeNoteCore implements NoteCore {
     yield* _controller.stream;
   }
 
+  final List<TableView> _tables = [];
+
+  /// The tables, each at the next placeholder there is in the body, and at the
+  /// end of the note once there is none left for it.
+  List<TableView> _placedTables() {
+    final chars = _body.runes.toList();
+    var from = 0;
+    return [
+      for (final table in _tables)
+        () {
+          final at = chars.indexOf(0xFFFC, from);
+          if (at >= 0) from = at + 1;
+          return TableView(
+            id: table.id,
+            at: at < 0 ? null : at,
+            rows: table.rows,
+            columns: table.columns,
+            cells: table.cells,
+          );
+        }(),
+    ];
+  }
+
+  /// One table at a time and from the top, which is all a test here needs.
+  @override
+  Future<String> insertTable(int at, List<List<String>> cells) async {
+    final id = 'table-${_tables.length}';
+    _tables.add(
+      TableView(
+        id: id,
+        at: at,
+        rows: [for (var i = 0; i < cells.length; i++) 'row-$i'],
+        columns: [for (var i = 0; i < cells.first.length; i++) 'column-$i'],
+        cells: cells,
+      ),
+    );
+    final chars = _body.runes.toList();
+    chars.insertAll(at, [
+      if (at > 0 && chars[at - 1] != 0x0A) 0x0A,
+      0xFFFC,
+      if (at < chars.length && chars[at] != 0x0A) 0x0A,
+    ]);
+    _body = String.fromCharCodes(chars);
+    _emit();
+    return id;
+  }
+
   /// What [bodyText] says when it is not simply the body: a note with tables,
   /// which this fake does not have. Writing one out is the real core's job, and
   /// is tested there.
@@ -519,6 +566,7 @@ class FakeNoteCore implements NoteCore {
             heading: i.heading,
           ),
       ],
+      tables: _placedTables(),
       attachments: List.unmodifiable(_attachments),
     );
     _controller.add(_view);
@@ -533,6 +581,7 @@ class FakeNoteCore implements NoteCore {
     colour: v.colour,
     colourSet: v.colourSet,
     items: v.items,
+    tables: v.tables,
     attachments: v.attachments,
   );
 

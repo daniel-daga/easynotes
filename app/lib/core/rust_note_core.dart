@@ -97,6 +97,14 @@ class RustNoteCore implements NoteCore {
   Future<String> bodyText() => _note.bodyText();
 
   @override
+  Future<String> insertTable(int at, List<List<String>> cells) =>
+      _note.insertTable(
+        at: at,
+        columns: cells.firstOrNull?.length ?? 0,
+        cells: [for (final row in cells) ...row],
+      );
+
+  @override
   Future<int> editBody(String from, String to) =>
       _note.editBody(from: from, to: to);
 
@@ -344,6 +352,19 @@ class RustNoteCore implements NoteCore {
           checked: i.checked,
           order: i.order,
           heading: i.heading,
+        ),
+    ],
+    tables: [
+      for (final t in v.tables)
+        TableView(
+          id: t.id,
+          at: t.at,
+          rows: t.rows,
+          columns: t.columns,
+          cells: [
+            for (var i = 0; i < t.cells.length; i += t.columns.length)
+              t.cells.sublist(i, i + t.columns.length),
+          ],
         ),
     ],
     attachments: [for (final a in v.attachments) toAttachment(a)],

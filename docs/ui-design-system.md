@@ -100,6 +100,18 @@ appears.
 [#89]: https://github.com/daniel-daga/easynotes/issues/89
 [#90]: https://github.com/daniel-daga/easynotes/issues/90
 
+## Tables in a note
+
+- **A table is drawn as wide as what is in it**, on the note's own background
+  with thin `outlineVariant` lines. A column stops growing where its text is
+  better wrapped, and widths follow the person's text size.
+- **A wide table scrolls sideways by itself.** The note does not, and a long
+  table scrolls with the note.
+- **No row is styled as a header**, because the note does not record one.
+- **A table without a place in the text** is drawn under the rest of the note's
+  text or items, never left out.
+- **Tables cannot be edited yet**, so nothing about one looks like a control.
+
 ## Text and hierarchy
 
 - Use the app bar title for the screen's identity, a title text style for

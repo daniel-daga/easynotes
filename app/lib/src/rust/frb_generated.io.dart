@@ -198,6 +198,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<StorageWrite> dco_decode_list_storage_write(dynamic raw);
 
   @protected
+  List<TableView> dco_decode_list_table_view(dynamic raw);
+
+  @protected
   List<TagView> dco_decode_list_tag_view(dynamic raw);
 
   @protected
@@ -291,6 +294,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SyncStatus dco_decode_sync_status(dynamic raw);
+
+  @protected
+  TableView dco_decode_table_view(dynamic raw);
 
   @protected
   TagView dco_decode_tag_view(dynamic raw);
@@ -517,6 +523,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<TableView> sse_decode_list_table_view(SseDeserializer deserializer);
+
+  @protected
   List<TagView> sse_decode_list_tag_view(SseDeserializer deserializer);
 
   @protected
@@ -614,6 +623,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SyncStatus sse_decode_sync_status(SseDeserializer deserializer);
+
+  @protected
+  TableView sse_decode_table_view(SseDeserializer deserializer);
 
   @protected
   TagView sse_decode_tag_view(SseDeserializer deserializer);
@@ -900,6 +912,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_table_view(
+    List<TableView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_tag_view(List<TagView> self, SseSerializer serializer);
 
   @protected
@@ -1024,6 +1042,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_sync_status(SyncStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_table_view(TableView self, SseSerializer serializer);
 
   @protected
   void sse_encode_tag_view(TagView self, SseSerializer serializer);

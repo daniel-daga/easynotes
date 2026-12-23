@@ -73,6 +73,21 @@ pub struct ItemView {
     pub heading: bool,
 }
 
+/// A table in a note. See `easynotes_core::crdt::table::TableView`.
+pub struct TableView {
+    pub id: String,
+    /// Where its placeholder is in [`NoteView::body`], in characters and not in
+    /// Dart's UTF-16 units, or `None` for a table drawn at the end of the note.
+    pub at: Option<u32>,
+    /// The IDs of its rows and of its columns, in display order.
+    pub rows: Vec<String>,
+    pub columns: Vec<String>,
+    /// Every cell, a row after the other, in the order of `rows` and `columns`.
+    /// One list and not a list of rows, because the bridge does not compile a
+    /// `Vec<Vec<String>>` for the web.
+    pub cells: Vec<String>,
+}
+
 /// One note, as Dart sees it. Items arrive already in display order.
 ///
 /// `body` and `items` both arrive whatever `kind` says, because a merge can
@@ -97,6 +112,8 @@ pub struct NoteView {
     pub colour: Option<NoteColour>,
     pub colour_set: bool,
     pub items: Vec<ItemView>,
+    /// In display order: the ones that stand in the body, and then the rest.
+    pub tables: Vec<TableView>,
     /// Live attachments, in display order. An import of this device's that is
     /// still waiting to be published is not here: see
     /// [`Note::pending_attachments`].
@@ -284,6 +301,17 @@ impl From<easynotes_core::note::NoteViewAt> for NoteView {
                     checked: i.checked,
                     order: i.order,
                     heading: i.heading,
+                })
+                .collect(),
+            tables: v
+                .tables
+                .into_iter()
+                .map(|t| TableView {
+                    id: t.id.encode(),
+                    at: t.at.map(|at| at as u32),
+                    rows: t.rows.iter().map(|line| line.id.encode()).collect(),
+                    columns: t.columns.iter().map(|line| line.id.encode()).collect(),
+                    cells: t.cells.into_iter().flatten().collect(),
                 })
                 .collect(),
             attachments: v
@@ -5061,6 +5089,30 @@ impl Note {
             self.send(envelope, false);
         }
         Ok(())
+    }
+
+    /// Put a table into the body, on a line of its own at the character `at`,
+    /// of `cells` in rows of `columns` each. The new table's ID.
+    ///
+    /// No screen calls this yet: the release that first draws tables must not
+    /// make any, so that there are devices to read them when one does (ADR 0042).
+    pub fn insert_table(
+        &self,
+        at: u32,
+        columns: u32,
+        cells: Vec<String>,
+    ) -> Result<String, String> {
+        let cells = cells
+            .chunks(columns.max(1) as usize)
+            .map(<[String]>::to_vec)
+            .collect();
+        let (id, envelope) = {
+            let mut core = self.shared.locked()?;
+            core.insert_table(self.id, at as usize, cells)
+                .map_err(|e| e.to_string())?
+        };
+        self.send(envelope, false);
+        Ok(id.encode())
     }
 
     pub fn add_item(&self, text: String) -> Result<String, String> {

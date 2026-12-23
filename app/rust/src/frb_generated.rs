@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1782081231;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1750907251;
 
 // Section: executor
 
@@ -5873,6 +5873,63 @@ fn wire__crate__api__notes__Note_insert_item_after_impl(
         },
     )
 }
+fn wire__crate__api__notes__Note_insert_table_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Note_insert_table",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Note>,
+            >>::sse_decode(&mut deserializer);
+            let api_at = <u32>::sse_decode(&mut deserializer);
+            let api_columns = <u32>::sse_decode(&mut deserializer);
+            let api_cells = <Vec<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::notes::Note::insert_table(
+                        &*api_that_guard,
+                        api_at,
+                        api_columns,
+                        api_cells,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__notes__Note_move_attachment_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -7607,6 +7664,18 @@ impl SseDecode for Vec<crate::api::notes::StorageWrite> {
     }
 }
 
+impl SseDecode for Vec<crate::api::notes::TableView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::notes::TableView>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::notes::TagView> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -7728,6 +7797,7 @@ impl SseDecode for crate::api::notes::NoteView {
         let mut var_colour = <Option<crate::api::notes::NoteColour>>::sse_decode(deserializer);
         let mut var_colourSet = <bool>::sse_decode(deserializer);
         let mut var_items = <Vec<crate::api::notes::ItemView>>::sse_decode(deserializer);
+        let mut var_tables = <Vec<crate::api::notes::TableView>>::sse_decode(deserializer);
         let mut var_attachments =
             <Vec<crate::api::notes::AttachmentView>>::sse_decode(deserializer);
         return crate::api::notes::NoteView {
@@ -7738,6 +7808,7 @@ impl SseDecode for crate::api::notes::NoteView {
             colour: var_colour,
             colour_set: var_colourSet,
             items: var_items,
+            tables: var_tables,
             attachments: var_attachments,
         };
     }
@@ -8084,6 +8155,24 @@ impl SseDecode for crate::api::notes::SyncStatus {
     }
 }
 
+impl SseDecode for crate::api::notes::TableView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <String>::sse_decode(deserializer);
+        let mut var_at = <Option<u32>>::sse_decode(deserializer);
+        let mut var_rows = <Vec<String>>::sse_decode(deserializer);
+        let mut var_columns = <Vec<String>>::sse_decode(deserializer);
+        let mut var_cells = <Vec<String>>::sse_decode(deserializer);
+        return crate::api::notes::TableView {
+            id: var_id,
+            at: var_at,
+            rows: var_rows,
+            columns: var_columns,
+            cells: var_cells,
+        };
+    }
+}
+
 impl SseDecode for crate::api::notes::TagView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -8397,36 +8486,37 @@ fn pde_ffi_dispatcher_primary_impl(
         111 => {
             wire__crate__api__notes__Note_insert_item_after_impl(port, ptr, rust_vec_len, data_len)
         }
-        112 => {
+        112 => wire__crate__api__notes__Note_insert_table_impl(port, ptr, rust_vec_len, data_len),
+        113 => {
             wire__crate__api__notes__Note_move_attachment_impl(port, ptr, rust_vec_len, data_len)
         }
-        113 => wire__crate__api__notes__Note_move_item_impl(port, ptr, rust_vec_len, data_len),
-        114 => wire__crate__api__notes__Note_pending_attachments_impl(
+        114 => wire__crate__api__notes__Note_move_item_impl(port, ptr, rust_vec_len, data_len),
+        115 => wire__crate__api__notes__Note_pending_attachments_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        115 => {
+        116 => {
             wire__crate__api__notes__Note_read_attachment_impl(port, ptr, rust_vec_len, data_len)
         }
-        116 => wire__crate__api__notes__Note_remember_item_impl(port, ptr, rust_vec_len, data_len),
-        117 => {
+        117 => wire__crate__api__notes__Note_remember_item_impl(port, ptr, rust_vec_len, data_len),
+        118 => {
             wire__crate__api__notes__Note_remove_attachment_impl(port, ptr, rust_vec_len, data_len)
         }
-        118 => wire__crate__api__notes__Note_remove_item_impl(port, ptr, rust_vec_len, data_len),
-        120 => wire__crate__api__notes__Note_set_checked_impl(port, ptr, rust_vec_len, data_len),
-        121 => wire__crate__api__notes__Note_set_collapsed_impl(port, ptr, rust_vec_len, data_len),
-        122 => wire__crate__api__notes__Note_set_heading_impl(port, ptr, rust_vec_len, data_len),
-        123 => wire__crate__api__notes__Note_set_item_text_impl(port, ptr, rust_vec_len, data_len),
-        124 => wire__crate__api__notes__Note_set_kind_impl(port, ptr, rust_vec_len, data_len),
-        125 => wire__crate__api__notes__Note_set_title_impl(port, ptr, rust_vec_len, data_len),
-        126 => wire__crate__api__notes__Note_split_item_impl(port, ptr, rust_vec_len, data_len),
-        127 => wire__crate__api__notes__Note_stop_watching_impl(port, ptr, rust_vec_len, data_len),
-        128 => wire__crate__api__notes__Note_suggestions_impl(port, ptr, rust_vec_len, data_len),
-        131 => wire__crate__api__notes__Note_watch_impl(port, ptr, rust_vec_len, data_len),
-        132 => wire__crate__api__notes__Note_watch_sync_impl(port, ptr, rust_vec_len, data_len),
-        133 => wire__crate__api__notes__init_app_impl(port, ptr, rust_vec_len, data_len),
+        119 => wire__crate__api__notes__Note_remove_item_impl(port, ptr, rust_vec_len, data_len),
+        121 => wire__crate__api__notes__Note_set_checked_impl(port, ptr, rust_vec_len, data_len),
+        122 => wire__crate__api__notes__Note_set_collapsed_impl(port, ptr, rust_vec_len, data_len),
+        123 => wire__crate__api__notes__Note_set_heading_impl(port, ptr, rust_vec_len, data_len),
+        124 => wire__crate__api__notes__Note_set_item_text_impl(port, ptr, rust_vec_len, data_len),
+        125 => wire__crate__api__notes__Note_set_kind_impl(port, ptr, rust_vec_len, data_len),
+        126 => wire__crate__api__notes__Note_set_title_impl(port, ptr, rust_vec_len, data_len),
+        127 => wire__crate__api__notes__Note_split_item_impl(port, ptr, rust_vec_len, data_len),
+        128 => wire__crate__api__notes__Note_stop_watching_impl(port, ptr, rust_vec_len, data_len),
+        129 => wire__crate__api__notes__Note_suggestions_impl(port, ptr, rust_vec_len, data_len),
+        132 => wire__crate__api__notes__Note_watch_impl(port, ptr, rust_vec_len, data_len),
+        133 => wire__crate__api__notes__Note_watch_sync_impl(port, ptr, rust_vec_len, data_len),
+        134 => wire__crate__api__notes__init_app_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -8471,10 +8561,10 @@ fn pde_ffi_dispatcher_sync_impl(
         87 => wire__crate__api__notes__Library_ticked_shown_impl(ptr, rust_vec_len, data_len),
         89 => wire__crate__api__notes__Library_unwritten_batches_impl(ptr, rust_vec_len, data_len),
         108 => wire__crate__api__notes__Note_id_impl(ptr, rust_vec_len, data_len),
-        119 => wire__crate__api__notes__Note_send_held_edits_impl(ptr, rust_vec_len, data_len),
-        129 => wire__crate__api__notes__Note_sync_status_impl(ptr, rust_vec_len, data_len),
-        130 => wire__crate__api__notes__Note_view_impl(ptr, rust_vec_len, data_len),
-        134 => wire__crate__api__notes__master_key_beside_the_database_impl(
+        120 => wire__crate__api__notes__Note_send_held_edits_impl(ptr, rust_vec_len, data_len),
+        130 => wire__crate__api__notes__Note_sync_status_impl(ptr, rust_vec_len, data_len),
+        131 => wire__crate__api__notes__Note_view_impl(ptr, rust_vec_len, data_len),
+        135 => wire__crate__api__notes__master_key_beside_the_database_impl(
             ptr,
             rust_vec_len,
             data_len,
@@ -8913,6 +9003,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::notes::NoteView {
             self.colour.into_into_dart().into_dart(),
             self.colour_set.into_into_dart().into_dart(),
             self.items.into_into_dart().into_dart(),
+            self.tables.into_into_dart().into_dart(),
             self.attachments.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -9318,6 +9409,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::notes::SyncStatus>
     for crate::api::notes::SyncStatus
 {
     fn into_into_dart(self) -> crate::api::notes::SyncStatus {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::notes::TableView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.at.into_into_dart().into_dart(),
+            self.rows.into_into_dart().into_dart(),
+            self.columns.into_into_dart().into_dart(),
+            self.cells.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::notes::TableView {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::notes::TableView>
+    for crate::api::notes::TableView
+{
+    fn into_into_dart(self) -> crate::api::notes::TableView {
         self
     }
 }
@@ -9813,6 +9925,16 @@ impl SseEncode for Vec<crate::api::notes::StorageWrite> {
     }
 }
 
+impl SseEncode for Vec<crate::api::notes::TableView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::notes::TableView>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::notes::TagView> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -9922,6 +10044,7 @@ impl SseEncode for crate::api::notes::NoteView {
         <Option<crate::api::notes::NoteColour>>::sse_encode(self.colour, serializer);
         <bool>::sse_encode(self.colour_set, serializer);
         <Vec<crate::api::notes::ItemView>>::sse_encode(self.items, serializer);
+        <Vec<crate::api::notes::TableView>>::sse_encode(self.tables, serializer);
         <Vec<crate::api::notes::AttachmentView>>::sse_encode(self.attachments, serializer);
     }
 }
@@ -10191,6 +10314,17 @@ impl SseEncode for crate::api::notes::SyncStatus {
         <u64>::sse_encode(self.typing_batches, serializer);
         <i64>::sse_encode(self.last_seq, serializer);
         <Option<String>>::sse_encode(self.last_error, serializer);
+    }
+}
+
+impl SseEncode for crate::api::notes::TableView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.id, serializer);
+        <Option<u32>>::sse_encode(self.at, serializer);
+        <Vec<String>>::sse_encode(self.rows, serializer);
+        <Vec<String>>::sse_encode(self.columns, serializer);
+        <Vec<String>>::sse_encode(self.cells, serializer);
     }
 }
 

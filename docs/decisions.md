@@ -407,8 +407,8 @@ expects.
 <a id="adr-0042"></a>
 ## ADR 0042 — Tables hang off the body, and their cells off the root
 
-**Proposed; the core is implemented, and share, copy, export, cards and search
-read tables; no screen draws or makes one yet.** A
+**Proposed; tables are stored, drawn and read by share, copy, export, cards and
+search; no screen makes or edits one yet.** A
 table stands where a `U+FFFC` character stands in the note's body, on a line of
 its own and marked with the table's ID. The table is a map under `t:<id>`
 holding its rows and columns, each with a fractional order key like a checklist
@@ -433,3 +433,7 @@ each table as a Markdown table with its first row as the header, and a card and
 a search see each row as one line of its cells. The core writes both and reads
 Markdown and tab-separated tables back, in one module
 (`core/src/interchange.rs`), so the two directions cannot disagree.
+
+On the screen there is a text field for each stretch of text between two tables,
+and still one body: every field sends its change as a change to the whole text
+(`app/lib/ui/note_body.dart`). A selection therefore ends at a table.

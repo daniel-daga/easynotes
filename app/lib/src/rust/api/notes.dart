@@ -756,6 +756,17 @@ abstract class Note implements RustOpaqueInterface {
   /// same edit that adds it, so it never shows at the foot of the list first.
   Future<String> insertItemAfter({required String after, required String text});
 
+  /// Put a table into the body, on a line of its own at the character `at`,
+  /// of `cells` in rows of `columns` each. The new table's ID.
+  ///
+  /// No screen calls this yet: the release that first draws tables must not
+  /// make any, so that there are devices to read them when one does (ADR 0042).
+  Future<String> insertTable({
+    required int at,
+    required int columns,
+    required List<String> cells,
+  });
+
   /// Move an attachment so it lands at `to_index` among the note's.
   Future<void> moveAttachment({
     required String attachment,
@@ -1391,6 +1402,9 @@ class NoteView {
   final bool colourSet;
   final List<ItemView> items;
 
+  /// In display order: the ones that stand in the body, and then the rest.
+  final List<TableView> tables;
+
   /// Live attachments, in display order. An import of this device's that is
   /// still waiting to be published is not here: see
   /// [`Note::pending_attachments`].
@@ -1404,6 +1418,7 @@ class NoteView {
     this.colour,
     required this.colourSet,
     required this.items,
+    required this.tables,
     required this.attachments,
   });
 
@@ -1416,6 +1431,7 @@ class NoteView {
       colour.hashCode ^
       colourSet.hashCode ^
       items.hashCode ^
+      tables.hashCode ^
       attachments.hashCode;
 
   @override
@@ -1430,6 +1446,7 @@ class NoteView {
           colour == other.colour &&
           colourSet == other.colourSet &&
           items == other.items &&
+          tables == other.tables &&
           attachments == other.attachments;
 }
 
@@ -1964,6 +1981,51 @@ class SyncStatus {
           typingBatches == other.typingBatches &&
           lastSeq == other.lastSeq &&
           lastError == other.lastError;
+}
+
+/// A table in a note. See `easynotes_core::crdt::table::TableView`.
+class TableView {
+  final String id;
+
+  /// Where its placeholder is in [`NoteView::body`], in characters and not in
+  /// Dart's UTF-16 units, or `None` for a table drawn at the end of the note.
+  final int? at;
+
+  /// The IDs of its rows and of its columns, in display order.
+  final List<String> rows;
+  final List<String> columns;
+
+  /// Every cell, a row after the other, in the order of `rows` and `columns`.
+  /// One list and not a list of rows, because the bridge does not compile a
+  /// `Vec<Vec<String>>` for the web.
+  final List<String> cells;
+
+  const TableView({
+    required this.id,
+    this.at,
+    required this.rows,
+    required this.columns,
+    required this.cells,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      at.hashCode ^
+      rows.hashCode ^
+      columns.hashCode ^
+      cells.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TableView &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          at == other.at &&
+          rows == other.rows &&
+          columns == other.columns &&
+          cells == other.cells;
 }
 
 /// One label, and how many notes carry it.
