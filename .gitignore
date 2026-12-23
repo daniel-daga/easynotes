@@ -1,4 +1,5 @@
 /target
+/tools/released-client/target/
 /.env
 /deploy/vps/.env
 /.env.*.local

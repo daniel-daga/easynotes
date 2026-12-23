@@ -228,6 +228,9 @@ refused with an explicit protocol version. Migrations are tested against a
 fixture set written by every earlier release. Once a set is released it is
 never regenerated; a change gets a migration instead.
 
+What a released app does to something new in a note is tested by running that
+release's core beside this one (`tools/released-client`).
+
 <a id="adr-0030"></a>
 ## ADR 0030 — A link lets its first person in, without the owner's phone
 
