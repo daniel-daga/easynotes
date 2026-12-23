@@ -380,10 +380,11 @@ pub struct NoteSummary {
     /// asking. The ID comes with it because the name is the part that can
     /// change: a screen draws the name and acts on the ID.
     pub labels: Vec<(LabelId, String)>,
-    /// How many live pictures and sound files the note has, so a card can show
+    /// How many live pictures, sound files and PDFs the note has, so a card can show
     /// a count and a Type filter can find them without opening the note.
     pub images: usize,
     pub audio: usize,
+    pub documents: usize,
     /// The picture a card shows above its title, if the note has one with a
     /// thumbnail. See [`crate::index::IndexEntry::cover`].
     pub cover: Option<(crate::ids::AttachmentId, crate::attachment::Media)>,
@@ -1613,6 +1614,7 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
                     labels: self.labels_of(*id),
                     images: entry.count(crate::attachment::AttachmentKind::Image),
                     audio: entry.count(crate::attachment::AttachmentKind::Audio),
+                    documents: entry.count(crate::attachment::AttachmentKind::Document),
                     cover: entry.cover.clone(),
                 }
             })

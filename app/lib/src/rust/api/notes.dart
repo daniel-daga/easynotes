@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `acknowledged`, `all_offline`, `attachment_id`, `begin`, `boxed_keyring`, `boxed_store`, `channel`, `check_room`, `claim`, `clamp_secs`, `close`, `closed`, `coded`, `combined`, `connect_new_documents`, `connect_note`, `core_text`, `disconnect_note`, `entry`, `existing`, `finish_approval`, `flush_notes`, `flushed`, `forget_invite`, `forget`, `forget`, `get`, `hold`, `http_base`, `item_id`, `label_id`, `locked`, `locked`, `locked`, `media_on_disk`, `media_store`, `missing_media`, `new`, `new`, `new`, `note_id`, `note_ids`, `nothing_to_sync`, `now`, `of`, `offline`, `on_disk`, `open`, `outgoing`, `publish_soon`, `publish`, `purge_media`, `queue`, `refresh_pre_grant`, `refresh`, `registry`, `reminder_id`, `reminder_time`, `report`, `resend`, `rotate_if_pre_granted`, `send_edit`, `send_replace`, `send`, `settle`, `shared`, `snapshot`, `spawn_watch_status`, `staged`, `start_transfers`, `state`, `stop_transfers`, `subscribe`, `take_pre_grant`, `transfer_views`, `transfers`, `turn_away`, `waiting`, `watch_status`, `wipe_media`, `with_connection`, `wrap_with`
+// These functions are ignored because they are not marked as `pub`: `acknowledged`, `all_offline`, `attachment_id`, `begin`, `boxed_keyring`, `boxed_store`, `channel`, `check_room`, `claim`, `clamp_secs`, `close`, `closed`, `coded`, `combined`, `connect_new_documents`, `connect_note`, `core_text`, `disconnect_note`, `entry`, `existing`, `finish_approval`, `flush_notes`, `flushed`, `forget_invite`, `forget`, `forget`, `get`, `hold`, `http_base`, `import_bytes`, `item_id`, `label_id`, `locked`, `locked`, `locked`, `media_on_disk`, `media_store`, `missing_media`, `new`, `new`, `new`, `note_id`, `note_ids`, `nothing_to_sync`, `now`, `of`, `offline`, `on_disk`, `open`, `outgoing`, `publish_soon`, `publish`, `purge_media`, `queue`, `refresh_pre_grant`, `refresh`, `registry`, `reminder_id`, `reminder_time`, `report`, `resend`, `rotate_if_pre_granted`, `send_edit`, `send_replace`, `send`, `settle`, `shared`, `snapshot`, `spawn_watch_status`, `staged`, `start_transfers`, `state`, `stop_transfers`, `subscribe`, `take_pre_grant`, `transfer_views`, `transfers`, `turn_away`, `waiting`, `watch_status`, `wipe_media`, `with_connection`, `wrap_with`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Claim`, `GuestTransfer`, `HeldLibrary`, `MediaPeer`, `NoteStatus`, `OpenLibraries`, `Open`, `OwnerTransfer`, `Peer`, `Shared`, `StatusCell`, `Statuses`, `TransferOffer`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `account_topic`, `acknowledged`, `apply_remote`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `attachment_state`, `attachment`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `compaction`, `cursor`, `deref_mut`, `deref`, `device_key`, `device_key`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `gone`, `is_deleted`, `is_gone`, `partial_cmp`, `publish`, `reach`, `save_cursor`, `settled`, `sign_challenge`, `sign_challenge`, `squash`, `unsent`
 
@@ -752,6 +752,19 @@ abstract class Note implements RustOpaqueInterface {
     BigInt? durationMs,
   });
 
+  /// Attach a PDF, handed over whole, with a picture of its first page and
+  /// how many it has.
+  ///
+  /// No screen calls this yet, and [`Note::import_attachment`] refuses a PDF:
+  /// the release that first draws them must not add any, so that there are
+  /// devices to read them when one does (ADR 0027).
+  Future<AttachmentView> importDocument({
+    required String name,
+    required List<int> bytes,
+    Uint8List? thumbnail,
+    int? pages,
+  });
+
   /// Enter at the end of an item: a new one right after it, placed in the
   /// same edit that adds it, so it never shows at the foot of the list first.
   Future<String> insertItemAfter({required String after, required String text});
@@ -881,8 +894,14 @@ class AccountTransferSettings {
           relayAccess == other.relayAccess;
 }
 
-/// Whether an attachment is drawn or played.
-enum AttachmentKindView { image, audio }
+/// Whether an attachment is drawn, played or opened.
+enum AttachmentKindView {
+  image,
+  audio,
+
+  /// A PDF.
+  document,
+}
 
 /// One attachment, as Dart sees it: enough to lay out a gallery or a player
 /// before any bytes are here.
@@ -902,6 +921,9 @@ class AttachmentView {
   final int? width;
   final int? height;
   final BigInt? durationMs;
+
+  /// A PDF's page count, if the app that added it knew it.
+  final int? pages;
   final String description;
   final int? thumbnailWidth;
   final int? thumbnailHeight;
@@ -919,6 +941,7 @@ class AttachmentView {
     this.width,
     this.height,
     this.durationMs,
+    this.pages,
     required this.description,
     this.thumbnailWidth,
     this.thumbnailHeight,
@@ -935,6 +958,7 @@ class AttachmentView {
       width.hashCode ^
       height.hashCode ^
       durationMs.hashCode ^
+      pages.hashCode ^
       description.hashCode ^
       thumbnailWidth.hashCode ^
       thumbnailHeight.hashCode ^
@@ -953,6 +977,7 @@ class AttachmentView {
           width == other.width &&
           height == other.height &&
           durationMs == other.durationMs &&
+          pages == other.pages &&
           description == other.description &&
           thumbnailWidth == other.thumbnailWidth &&
           thumbnailHeight == other.thumbnailHeight &&
@@ -1280,10 +1305,11 @@ class NoteSummaryView {
   /// one. Crossed-off items are left out.
   final List<String> preview;
 
-  /// How many live pictures and sound files the note holds, for a card to
+  /// How many live pictures, sound files and PDFs the note holds, for a card to
   /// say so and a search to filter by, without opening it.
   final int images;
   final int audio;
+  final int documents;
 
   /// The picture a card shows above its title, by attachment ID, and its
   /// thumbnail's size so the card can lay out before the bytes are here.
@@ -1322,6 +1348,7 @@ class NoteSummaryView {
     required this.preview,
     required this.images,
     required this.audio,
+    required this.documents,
     this.cover,
     this.coverWidth,
     this.coverHeight,
@@ -1343,6 +1370,7 @@ class NoteSummaryView {
       preview.hashCode ^
       images.hashCode ^
       audio.hashCode ^
+      documents.hashCode ^
       cover.hashCode ^
       coverWidth.hashCode ^
       coverHeight.hashCode ^
@@ -1366,6 +1394,7 @@ class NoteSummaryView {
           preview == other.preview &&
           images == other.images &&
           audio == other.audio &&
+          documents == other.documents &&
           cover == other.cover &&
           coverWidth == other.coverWidth &&
           coverHeight == other.coverHeight &&

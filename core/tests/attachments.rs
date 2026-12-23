@@ -5,7 +5,7 @@ use easynotes_core::attachment::seal::{seal_whole, verify_sealed, CHUNK_OVERHEAD
 use easynotes_core::attachment::store::{ImportHints, MediaStore, ThumbnailInput};
 use easynotes_core::attachment::{
     AttachmentKind, AttachmentState, ContentKey, Media, MediaFormat, MediaOpener, MediaSealer,
-    Variant, MAX_ATTACHMENTS_PER_NOTE,
+    Variant, MAX_ATTACHMENTS_PER_NOTE, MAX_DOCUMENT_BYTES,
 };
 use easynotes_core::crdt::{NoteDoc, NoteView};
 use easynotes_core::crypto::MasterKey;
@@ -261,6 +261,7 @@ fn an_import_is_sealed_staged_and_readable() {
             None,
             ImportHints {
                 duration_ms: Some(25),
+                ..ImportHints::default()
             },
         )
         .unwrap();
@@ -270,6 +271,66 @@ fn an_import_is_sealed_staged_and_readable() {
     assert_eq!(st.media.duration_ms, Some(25));
     let s3 = MediaStore::open(dir2.path(), MasterKey::random()).unwrap();
     assert!(s3.staged().unwrap().is_empty());
+}
+
+fn pdf(len: usize) -> Vec<u8> {
+    let mut bytes = b"%PDF-1.7\n".to_vec();
+    bytes.resize(len, 0x20);
+    bytes
+}
+
+#[test]
+fn a_pdf_is_added_only_where_it_is_asked_for() {
+    let (dir, store) = store();
+    let note = NoteId::random();
+    let scan = pdf((1 << 20) + 9);
+    let first_page = png(362, 512, 900);
+    let import = |bytes: &[u8], len: u64, documents| {
+        store.import(
+            note,
+            "lease.pdf",
+            bytes,
+            len,
+            Some(ThumbnailInput {
+                bytes: first_page.clone(),
+            }),
+            ImportHints {
+                pages: Some(3),
+                documents,
+                ..ImportHints::default()
+            },
+        )
+    };
+    // The screens do not ask yet.
+    let refused = import(&scan, scan.len() as u64, false).unwrap_err();
+    assert!(refused.to_string().contains("only JPEG"), "{refused}");
+    assert!(walk(dir.path()).is_empty(), "a refusal leaves nothing");
+
+    let staged = import(&scan, scan.len() as u64, true).unwrap();
+    let media = &staged.media;
+    assert_eq!(media.kind(), AttachmentKind::Document);
+    assert_eq!(media.format.mime(), "application/pdf");
+    assert_eq!((media.pages, media.width), (Some(3), None));
+    let read = |variant| store.read(note, staged.id, media, variant).unwrap();
+    assert_eq!(read(Variant::Original), scan);
+    assert_eq!(read(Variant::Thumbnail), first_page);
+    assert_eq!(store.staged().unwrap(), vec![staged.clone()]);
+
+    let over = import(&scan, MAX_DOCUMENT_BYTES + 1, true).unwrap_err();
+    assert!(over.to_string().contains("50 MB"), "{over}");
+}
+
+#[test]
+fn only_a_pdf_says_how_many_pages_it_has() {
+    // Every other descriptor is written as builds before PDFs wrote it.
+    let (_, picture) = media("one.png", 10);
+    assert!(!picture.encode().contains("pages"));
+    assert_eq!(Media::decode(&picture.encode()), Some(picture));
+
+    let (_, mut lease) = document("lease.pdf");
+    assert_eq!(Media::decode(&lease.encode()), Some(lease.clone()));
+    lease.pages = Some(0);
+    assert_eq!(Media::decode(&lease.encode()), None);
 }
 
 fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
@@ -602,6 +663,7 @@ fn media(name: &str, len: usize) -> (AttachmentId, Media) {
             width: Some(4),
             height: Some(3),
             duration_ms: None,
+            pages: None,
             key: Some(key),
             original,
             thumbnail: None,
@@ -627,6 +689,14 @@ fn media_with_thumbnail(name: &str) -> (AttachmentId, Media) {
         width: 4,
         height: 3,
     });
+    (id, m)
+}
+
+/// A PDF with a picture of its first page.
+fn document(name: &str) -> (AttachmentId, Media) {
+    let (id, mut m) = media_with_thumbnail(name);
+    m.format = MediaFormat::Pdf;
+    (m.width, m.height, m.pages) = (None, None, Some(3));
     (id, m)
 }
 
@@ -706,6 +776,24 @@ fn a_card_shows_the_first_picture_that_has_a_thumbnail<D: NoteDoc>() {
     assert_eq!(cover(&mut b), Some((first, "first.png".into())));
     deliver(&mut b, id, &[a.remove_attachment(id, first).unwrap()]);
     assert_eq!(cover(&mut b), None);
+}
+
+fn a_pdf_is_counted_and_found_and_is_not_a_cover<D: NoteDoc>() {
+    let (mut a, mut b, id) = pair::<D>(NoteKind::Text);
+    let (lease, m) = document("lease.pdf");
+    let added = a.add_attachment(id, lease, m.clone()).unwrap();
+    deliver(&mut b, id, &[added]);
+    assert_eq!(b.view(id).unwrap().attachments[0].media, m);
+    let summary = b.notes().unwrap().remove(0);
+    assert_eq!(
+        (summary.images, summary.audio, summary.documents),
+        (0, 0, 1)
+    );
+    assert_eq!(summary.cover, None);
+    assert_eq!(b.search("lease").unwrap()[0].matched, "lease.pdf");
+
+    deliver(&mut b, id, &[a.remove_attachment(id, lease).unwrap()]);
+    assert_eq!(b.notes().unwrap().remove(0).documents, 0);
 }
 
 fn removal_beats_a_concurrent_move_and_description<D: NoteDoc>() {
@@ -872,6 +960,7 @@ macro_rules! both_backends {
 both_backends!(
     attachments_travel_and_survive_conversion,
     a_card_shows_the_first_picture_that_has_a_thumbnail,
+    a_pdf_is_counted_and_found_and_is_not_a_cover,
     removal_beats_a_concurrent_move_and_description,
     concurrent_adds_both_survive,
     limits_are_held,

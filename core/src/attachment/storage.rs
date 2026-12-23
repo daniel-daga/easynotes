@@ -63,6 +63,12 @@ pub struct ThumbnailInput {
 pub struct ImportHints {
     /// A sound file's length, as the platform's decoder reported it.
     pub duration_ms: Option<u64>,
+    /// How many pages a PDF has, as the platform's renderer reported it.
+    pub pages: Option<u32>,
+    /// Whether a PDF may be added at all. Off unless the caller asks for it:
+    /// this release draws PDFs, and the next one offers to add them, so that a
+    /// shared note is less likely to reach an app that cannot show one.
+    pub documents: bool,
 }
 
 /// Where a device keeps attachment bytes, as the transfer queue sees it.
@@ -117,15 +123,14 @@ pub(crate) fn refused(why: &str) -> CoreError {
 pub(crate) fn inspect_original(
     head: &[u8],
     len: u64,
+    documents: bool,
 ) -> Result<(MediaFormat, Option<u32>, Option<u32>)> {
-    let format = MediaFormat::sniff(head).ok_or_else(|| {
+    let taken = |f: &MediaFormat| documents || f.kind() != AttachmentKind::Document;
+    let format = MediaFormat::sniff(head).filter(taken).ok_or_else(|| {
         refused("only JPEG, PNG and WebP images and MP3, M4A and WAV sound files can be attached")
     })?;
     if len > format.max_bytes() {
-        return Err(refused(match format.kind() {
-            AttachmentKind::Image => "images can be up to 20 MB",
-            AttachmentKind::Audio => "sound files can be up to 50 MB",
-        }));
+        return Err(refused(format.too_large()));
     }
     let (width, height) = match format.kind() {
         AttachmentKind::Image => match image_size(format, head)? {
@@ -135,7 +140,7 @@ pub(crate) fn inspect_original(
             Some((w, h)) => (Some(w), Some(h)),
             None => (None, None),
         },
-        AttachmentKind::Audio => (None, None),
+        AttachmentKind::Audio | AttachmentKind::Document => (None, None),
     };
     Ok((format, width, height))
 }

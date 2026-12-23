@@ -424,6 +424,30 @@ class FakeNoteCore implements NoteCore {
     return view;
   }
 
+  @override
+  Future<AttachmentView> importDocument(
+    String name,
+    Uint8List bytes, {
+    Uint8List? thumbnail,
+    int? pages,
+  }) async {
+    final view = AttachmentView(
+      id: 'attachment-${_counter++}',
+      kind: AttachmentKind.document,
+      name: name,
+      mime: 'application/pdf',
+      size: bytes.length,
+      pages: pages,
+      thumbnailWidth: thumbnail == null ? null : 64,
+      thumbnailHeight: thumbnail == null ? null : 64,
+    );
+    _bytes[view.id] = bytes;
+    if (thumbnail != null) _thumbnails[view.id] = thumbnail;
+    _attachments.add(view);
+    _emit();
+    return view;
+  }
+
   /// Publish every held import, as the queue does once they are uploaded.
   void publishPending() {
     for (final view in _pending) {
@@ -500,6 +524,7 @@ class FakeNoteCore implements NoteCore {
     width: a.width,
     height: a.height,
     durationMs: a.durationMs,
+    pages: a.pages,
     description: description ?? a.description,
     thumbnailWidth: a.thumbnailWidth,
     thumbnailHeight: a.thumbnailHeight,

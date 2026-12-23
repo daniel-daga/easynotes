@@ -15,6 +15,7 @@ import 'support/fake_note_core.dart';
 import 'support/fake_note_library.dart';
 
 final _png = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 1, 2, 3]);
+final _pdf = Uint8List.fromList('%PDF-1.7'.codeUnits);
 final _sound = Uint8List.fromList([0x49, 0x44, 0x33, 9, 9]);
 final _day = DateTime(2026, 12, 14, 10, 30);
 const _root = 'EasyNotes export 2026-12-14';
@@ -68,6 +69,7 @@ void main() {
 
     final text = library.core('n-text');
     await text.importAttachment('photo.png', _png);
+    await text.importDocument('lease.pdf', _pdf, pages: 2);
     text.holdImports = true;
     await text.importAttachment('memo.mp3', _sound);
 
@@ -76,7 +78,7 @@ void main() {
 
     expect(export.fileName, 'easynotes-export-2026-12-14.zip');
     expect(export.notes, 4);
-    expect(export.attachments, 2);
+    expect(export.attachments, 3);
     expect(export.missing, isEmpty);
     expect(export.failed, isEmpty);
 
@@ -93,6 +95,8 @@ void main() {
     expect(ideas, contains('- [memo.mp3](Ideas/memo.mp3)'));
     expect(files['$_root/Notes/Ideas/photo.png'], _png);
     expect(files['$_root/Notes/Ideas/memo.mp3'], _sound);
+    expect(ideas, contains('- [lease.pdf](Ideas/lease.pdf)'));
+    expect(files['$_root/Notes/Ideas/lease.pdf'], _pdf);
 
     final groceries = _text(files, '$_root/Notes/Groceries.md');
     expect(groceries, contains('reminders:\n'));
@@ -125,7 +129,7 @@ void main() {
 
     final readme = _text(files, '$_root/README.txt');
     expect(readme, contains('NOT encrypted'));
-    expect(readme, contains('Notes: 4. Attachments: 2.'));
+    expect(readme, contains('Notes: 4. Attachments: 3.'));
   });
 
   test('two notes with one title, and unsafe titles, get distinct safe '

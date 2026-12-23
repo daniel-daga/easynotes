@@ -193,6 +193,18 @@ abstract class NoteCore {
     int? durationMs,
   });
 
+  /// Attach a PDF, with a picture of its first page and its page count.
+  ///
+  /// No screen calls this yet, and [importAttachment] refuses a PDF: the
+  /// release that first draws them must not add any
+  /// ([ADR 0027](../../../docs/decisions.md#adr-0027)).
+  Future<AttachmentView> importDocument(
+    String name,
+    Uint8List bytes, {
+    Uint8List? thumbnail,
+    int? pages,
+  });
+
   /// This device's imports into this note that are not in it yet.
   Future<List<AttachmentView>> pendingAttachments();
 

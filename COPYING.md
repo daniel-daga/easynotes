@@ -26,6 +26,7 @@ licences is compatible with distributing the whole under the AGPL.
 | What | Where | Licence | Notes |
 | --- | --- | --- | --- |
 | Roboto (regular, medium), recompressed to WOFF2 | `app/assets/fonts/` | Apache-2.0 | Text in `app/assets/fonts/LICENSE.txt`, and on the app's licence page. |
+| PDFium, and the libraries built into it | Downloaded by `pdfrx` when the app is built; its WebAssembly is in that package | BSD-3-Clause and Apache-2.0, with each library's own | Text in `app/assets/licenses/PDFIUM.txt`, and on the app's licence page. Take it again from the new archive when `pdfrx` moves to another PDFium. |
 | `flutter_rust_bridge` 2.13.0, patched | `third_party/flutter_rust_bridge/` | MIT | The patch is `third_party/flutter_rust_bridge.patch`; see `third_party/README.md`. |
 | Cargokit | `app/rust_builder/cargokit/` | MIT or Apache-2.0 | Text in `app/rust_builder/cargokit/LICENSE`. Has a local change to `gradle/plugin.gradle`. |
 | `allo-isolate` 0.1.27 | `Cargo.lock`, through `flutter_rust_bridge` | Apache-2.0 | Declared with a `license-file` rather than an SPDX identifier, so the release inventory shows a blank licence for it. Text is in the crate's `LICENSE`. |

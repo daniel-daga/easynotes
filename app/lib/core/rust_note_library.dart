@@ -1013,6 +1013,7 @@ class RustNoteLibrary implements NoteLibrary, AccountTransfers {
     preview: s.preview,
     images: s.images,
     audio: s.audio,
+    documents: s.documents,
     cover: s.cover,
     coverWidth: s.coverWidth,
     coverHeight: s.coverHeight,

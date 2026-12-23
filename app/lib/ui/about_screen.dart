@@ -41,13 +41,17 @@ const sourceUrl = String.fromEnvironment(
   defaultValue: 'https://github.com/daniel-daga/easynotes',
 );
 
-/// The Roboto the app bundles is Apache-2.0 and is not a package, so the
-/// licence page would not list it unless told to.
+/// The Roboto the app bundles is Apache-2.0 and is not a package, and PDFium
+/// comes as a binary inside one, so the licence page would list neither unless
+/// told to.
 void registerBundledLicenses() {
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(const [
       'Roboto',
     ], await rootBundle.loadString('assets/fonts/LICENSE.txt'));
+    yield LicenseEntryWithLineBreaks(const [
+      'PDFium',
+    ], await rootBundle.loadString('assets/licenses/PDFIUM.txt'));
   });
 }
 

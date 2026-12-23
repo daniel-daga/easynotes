@@ -62,6 +62,34 @@ async fn a_local_attachment_can_be_restaged_durably_in_a_tab() {
     );
 }
 
+#[tokio::test]
+async fn a_pdf_is_added_only_where_it_is_asked_for() {
+    let rows = Arc::new(MemoryRows::default());
+    let store = open(&rows, &MasterKey::random()).await;
+    let note = NoteId::random();
+    let scan = b"%PDF-1.7\nand the rest".to_vec();
+    let first_page = png(36, 51, 200);
+    let import = |documents| {
+        let thumbnail = ThumbnailInput {
+            bytes: first_page.clone(),
+        };
+        let hints = ImportHints {
+            pages: Some(1),
+            documents,
+            ..ImportHints::default()
+        };
+        store.import(note, "lease.pdf", &scan, Some(thumbnail), hints)
+    };
+    assert!(import(false).await.is_err());
+    assert!(rows.keys("").await.unwrap().is_empty());
+
+    let staged = import(true).await.unwrap();
+    assert_eq!(staged.media.pages, Some(1));
+    let read = |variant| store.read(note, staged.id, &staged.media, variant);
+    assert_eq!(read(Variant::Original).await.unwrap(), scan);
+    assert_eq!(read(Variant::Thumbnail).await.unwrap(), first_page);
+}
+
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|w| w == needle)
 }

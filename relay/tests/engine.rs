@@ -1117,6 +1117,7 @@ async fn removing_an_attachment_and_reclaiming_dooms_its_bytes() {
             width: Some(4),
             height: Some(3),
             duration_ms: None,
+            pages: None,
             key: Some(key),
             original,
             thumbnail: None,

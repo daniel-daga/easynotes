@@ -29,6 +29,7 @@ import '../core/note_library.dart';
 import '../core/note_view.dart';
 import 'attachments.dart';
 import 'collaborator_stack.dart';
+import 'document_viewer.dart';
 import 'invites.dart';
 import 'live_text.dart';
 import 'note_appearance.dart';
@@ -362,6 +363,22 @@ class _NoteScreenState extends State<NoteScreen> {
         ),
       );
 
+  Future<void> _openDocument(AttachmentView document) =>
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => DocumentViewer(
+            documents: widget.core.watch().map(
+              (note) => _attachments(note, AttachmentKind.document),
+            ),
+            initial: document,
+            read: widget.core.readAttachment,
+            transfers: widget.library?.watchTransfers(),
+            onAction: _attachmentAction,
+            onRetry: _retryTransfers,
+          ),
+        ),
+      );
+
   Future<void> _attachmentAction(
     AttachmentView attachment,
     AttachmentAction action,
@@ -446,7 +463,9 @@ class _NoteScreenState extends State<NoteScreen> {
       if (a.kind == kind) a,
   ];
 
-  Widget _audioRows(NoteView note) => Column(
+  /// The attachments that are rows under the note's content: sound files, then
+  /// PDFs.
+  Widget _fileRows(NoteView note) => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
       for (final (i, audio) in _attachments(note, AttachmentKind.audio).indexed)
@@ -472,6 +491,25 @@ class _NoteScreenState extends State<NoteScreen> {
           playbackUnavailable: _playbackUnavailableAttachment == audio.id,
           onAction: (action) => _attachmentAction(audio, action),
           onRetry: _retryTransfers,
+        ),
+      for (final (i, document) in _attachments(
+        note,
+        AttachmentKind.document,
+      ).indexed)
+        AttachmentDocumentRow(
+          document: document,
+          read: widget.core.readAttachment,
+          transfers: _transfers,
+          onOpen: () => _openDocument(document),
+          onAction: (action) => _attachmentAction(document, action),
+          onRetry: _retryTransfers,
+          canMoveEarlier: i > 0,
+          canMoveLater:
+              i <
+              note.attachments
+                      .where((a) => a.kind == AttachmentKind.document)
+                      .length -
+                  1,
         ),
     ],
   );
@@ -1040,13 +1078,15 @@ class _NoteScreenState extends State<NoteScreen> {
       builder: (context, constraints) {
         // Give the body the unused viewport height so tapping its blank area
         // focuses the editor, while keeping room for any items a merge left
-        // here. Sound files are rows under it too, and must not be pushed off
-        // screen.
-        final audioRows = _attachments(note, AttachmentKind.audio).length;
+        // here. Sound files and PDFs are rows under it too, and must not be
+        // pushed off screen.
+        final fileRows =
+            _attachments(note, AttachmentKind.audio).length +
+            _attachments(note, AttachmentKind.document).length;
         final bodyHeight =
             (constraints.maxHeight -
                     note.items.length * 56 -
-                    audioRows * 72 -
+                    fileRows * 72 -
                     16)
                 .clamp(160.0, double.infinity)
                 .toDouble();
@@ -1058,7 +1098,7 @@ class _NoteScreenState extends State<NoteScreen> {
               child: _bodyField(note, expands: true),
             ),
             for (final item in note.items) _row(item, rev: note.rev),
-            _audioRows(note),
+            _fileRows(note),
           ],
         );
       },
@@ -1080,7 +1120,7 @@ class _NoteScreenState extends State<NoteScreen> {
               _bodyField(note),
               for (final item in note.items) _row(item, rev: note.rev),
               ..._looseTables(note),
-              _audioRows(note),
+              _fileRows(note),
             ],
           ),
         ),
@@ -1127,7 +1167,7 @@ class _NoteScreenState extends State<NoteScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: table,
             ),
-          _audioRows(note),
+          _fileRows(note),
         ],
       ),
       itemCount: rows.length,
