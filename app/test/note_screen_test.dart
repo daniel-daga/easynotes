@@ -6,6 +6,7 @@
 library;
 
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:easynotes/core/app_visibility.dart';
 
@@ -2408,17 +2409,404 @@ void main() {
   });
 
   group('what this person adds over and over', () {
-    testWidgets('is not offered back: no strip, even with a history', (
+    final bar = find.byKey(const Key('suggestion-bar'));
+    Finder field(String id) => find.byKey(ValueKey('text:$id'));
+    Finder chip(String line) => find.byKey(Key('suggestion:$line'));
+    List<String> offered(WidgetTester tester) => [
+      for (final chip in tester.widgetList<ActionChip>(find.byType(ActionChip)))
+        (chip.label as Text).data!,
+    ];
+
+    /// A list with Milk, Mint and Bread crossed off on it, best first.
+    Future<_SlowSuggestCore> groceries(
+      WidgetTester tester, {
+      List<String> items = const ['tea', 'rice'],
+    }) async {
+      final core = _SlowSuggestCore(items: items);
+      for (final (line, times) in [('Milk', 3), ('Mint', 2), ('Bread', 1)]) {
+        await core.setChecked(await core.addItem(line), true);
+        for (var i = 0; i < times; i++) {
+          await core.rememberItem(line);
+        }
+      }
+      core
+        ..remembered.clear()
+        ..edits.clear();
+      await pumpScreen(tester, core);
+      return core;
+    }
+
+    /// Enter at the end of [id]'s line, which is how a new row is made.
+    Future<void> enter(WidgetTester tester, String id) async {
+      await tester.tap(field(id));
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> newRow(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('add-list-entry')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a blank row is offered it, and typing narrows it', (
       tester,
     ) async {
-      // The strip is gone until suggestions are reworked (#89, #90).
-      final core = FakeNoteCore(items: const []);
-      await core.rememberItem('Milk');
-      await pumpScreen(tester, core);
+      await groceries(tester);
+      expect(bar, findsNothing);
+      await newRow(tester);
+      expect(offered(tester), ['Milk', 'Mint', 'Bread']);
 
-      expect(find.byKey(const ValueKey('suggestions')), findsNothing);
-      expect(find.byKey(const Key('suggestion:Milk')), findsNothing);
-      expect(find.byType(ActionChip), findsNothing);
+      tester.testTextInput.enterText('mi');
+      await tester.pumpAndSettle();
+      expect(offered(tester), ['Milk', 'Mint']);
+      tester.testTextInput.enterText('min');
+      await tester.pumpAndSettle();
+      expect(offered(tester), ['Mint']);
+
+      // Nothing left to offer: the toolbar is back.
+      tester.testTextInput.enterText('minced');
+      await tester.pumpAndSettle();
+      expect(bar, findsNothing);
+      expect(find.byKey(const Key('kind-toggle')).hitTestable(), findsOne);
+    });
+
+    for (final scale in [1.0, 2.0, 3.0]) {
+      testWidgets('the bar is as high as the toolbar and moves no row, at '
+          '$scale times the text size', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final core = await groceries(tester);
+        await newRow(tester);
+        tester.testTextInput.enterText('zz');
+        await tester.pumpAndSettle();
+        expect(bar, findsNothing);
+        List<Rect> rows() => [
+          for (final item in core.current.items.where((i) => !i.checked))
+            tester.getRect(field(item.id)),
+          tester.getRect(find.byKey(const Key('add-list-entry'))),
+          tester.getRect(find.byKey(const Key('kind-toggle'))),
+        ];
+        final before = rows();
+
+        tester.testTextInput.enterText('');
+        await tester.pumpAndSettle();
+        expect(bar, findsOne);
+        expect(
+          tester.getSize(bar).height,
+          tester.getSize(find.byKey(const Key('kind-toggle'))).height,
+        );
+        final (chips, whole) = (
+          tester.getRect(chip('Milk')),
+          tester.getRect(bar),
+        );
+        expect(chips.top, greaterThanOrEqualTo(whole.top));
+        expect(chips.bottom, lessThanOrEqualTo(whole.bottom));
+        expect(rows(), before);
+      });
+    }
+
+    testWidgets('a row that had words is not being added', (tester) async {
+      final core = await groceries(tester, items: ['mi']);
+      final id = core.current.items.first.id;
+      await tester.tap(field(id));
+      await tester.pumpAndSettle();
+      expect(bar, findsNothing);
+      tester.testTextInput.enterText('mil');
+      await tester.pumpAndSettle();
+      expect(bar, findsNothing);
+
+      // Emptied, it is a row to fill like any other.
+      tester.testTextInput.enterText('');
+      await tester.pumpAndSettle();
+      expect(offered(tester), ['Milk', 'Mint', 'Bread']);
+      tester.testTextInput.enterText('mi');
+      await tester.pumpAndSettle();
+      expect(offered(tester), ['Milk', 'Mint']);
+    });
+
+    testWidgets('nothing is offered with the caret inside the line', (
+      tester,
+    ) async {
+      await groceries(tester);
+      await newRow(tester);
+      tester.testTextInput.enterText('mi');
+      await tester.pumpAndSettle();
+      expect(bar, findsOne);
+
+      Future<void> caret(int at) async {
+        tester.testTextInput.updateEditingValue(
+          TextEditingValue(
+            text: 'mi',
+            selection: TextSelection.collapsed(offset: at),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await caret(1);
+      expect(bar, findsNothing);
+      await caret(2);
+      expect(offered(tester), ['Milk', 'Mint']);
+    });
+
+    testWidgets('a heading, a crossed-off row and a text note get none', (
+      tester,
+    ) async {
+      final core = await groceries(tester);
+      await tester.tap(find.byKey(const Key('add-section')));
+      await tester.pumpAndSettle();
+      expect(focusedFieldText(tester), '');
+      expect(bar, findsNothing);
+
+      await showCrossedOff(tester);
+      final crossed = core.current.items.firstWhere((i) => i.checked).id;
+      await tester.ensureVisible(field(crossed));
+      await tester.tap(field(crossed));
+      await tester.pumpAndSettle();
+      tester.testTextInput.enterText('');
+      await tester.pumpAndSettle();
+      expect(focusedFieldText(tester), '');
+      expect(bar, findsNothing);
+
+      await core.setKind(NoteKind.text);
+      await tester.pumpAndSettle();
+      expect(bar, findsNothing);
+      expect(core.asked, isEmpty);
+    });
+
+    testWidgets(
+      'desktop has no bar and asks nothing',
+      (tester) async {
+        final core = await groceries(tester);
+        await newRow(tester);
+        expect(bar, findsNothing);
+        expect(core.asked, isEmpty);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.linux,
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+      }),
+    );
+
+    testWidgets('only the newest prefix waits, and a late answer is dropped', (
+      tester,
+    ) async {
+      final core = await groceries(tester);
+      core.gate = Completer<void>();
+      await newRow(tester);
+      for (final text in ['m', 'mi', 'min']) {
+        tester.testTextInput.enterText(text);
+        await tester.pump();
+      }
+      expect(core.asked, [''], reason: 'one question at a time');
+      expect(bar, findsNothing);
+
+      final first = core.gate!;
+      core.gate = Completer<void>();
+      first.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(core.asked, ['', 'min']);
+      expect(bar, findsNothing, reason: 'the answer was about a blank row');
+
+      core.gate!.complete();
+      core.gate = null;
+      await tester.pumpAndSettle();
+      expect(offered(tester), ['Mint']);
+    });
+
+    testWidgets('an answer for a row that was left is dropped', (tester) async {
+      final core = await groceries(tester);
+      core.gate = Completer<void>();
+      await newRow(tester);
+      await tester.tap(field(core.current.items.first.id));
+      await tester.pump();
+      core.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(focusedFieldText(tester), 'tea');
+      expect(bar, findsNothing);
+    });
+
+    testWidgets('one tap fills the row and opens the next one under it', (
+      tester,
+    ) async {
+      final core = await groceries(tester);
+      // In the middle of the list, and inside a section.
+      await core.setHeading(await core.addHeading('Later'), true);
+      await tester.pumpAndSettle();
+      await enter(tester, core.current.items.first.id);
+      final row = core.current.items[1].id;
+      tester.testTextInput.enterText('mi');
+      await tester.pumpAndSettle();
+      core
+        ..edits.clear()
+        ..remembered.clear();
+
+      await tester.tap(chip('Milk'));
+      await tester.pumpAndSettle();
+
+      final items = core.current.items;
+      expect(items.map((i) => i.text).take(4), ['tea', 'Milk', '', 'rice']);
+      expect(items[1].id, row);
+      expect(core.edits, [
+        'setItemText($row, Milk)',
+        'insertItemAfter($row, )',
+      ]);
+      expect(core.remembered, [('Milk', null)], reason: 'once');
+
+      // Straight on with the next: it has the keyboard, which never closed,
+      // and is offered what is left.
+      expect(focusedFieldText(tester), '');
+      final next = find.byWidgetPredicate(
+        (w) => w is TextField && (w.focusNode?.hasFocus ?? false),
+      );
+      expect(
+        tester.getTopLeft(next).dy,
+        inExclusiveRange(
+          tester.getTopLeft(find.text('Milk').first).dy,
+          tester.getTopLeft(find.text('rice')).dy,
+        ),
+      );
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(offered(tester), ['Mint', 'Bread']);
+    });
+
+    testWidgets('a tap on a suggestion is not a tap outside the row', (
+      tester,
+    ) async {
+      final core = await groceries(tester);
+      await newRow(tester);
+      final row = core.current.items.last.id;
+      // A mouse is what closes the keyboard on a tap outside, here and in a
+      // phone's browser.
+      final finger = await tester.startGesture(
+        tester.getCenter(chip('Milk')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      expect(tester.widget<TextField>(field(row)).focusNode!.hasFocus, isTrue);
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(
+        core.current.items.any((i) => i.id == row && i.text == 'Milk'),
+        isTrue,
+      );
+    });
+
+    testWidgets('a row the core has not made yet keeps the words', (
+      tester,
+    ) async {
+      final core = await groceries(tester);
+      final first = core.current.items.first.id;
+      core.insertGate = Completer<void>();
+      await enter(tester, first);
+      expect(core.current.items.map((i) => i.text).take(2), ['tea', 'rice']);
+      await tester.tap(chip('Milk'));
+      await tester.pump();
+      await tester.pump();
+      core.insertGate!.complete();
+      core.insertGate = null;
+      await tester.pumpAndSettle();
+
+      expect(core.current.items.map((i) => i.text).take(4), [
+        'tea',
+        'Milk',
+        '',
+        'rice',
+      ]);
+      expect(core.remembered, [('Milk', null)]);
+    });
+
+    testWidgets('two quick taps fill one row', (tester) async {
+      final core = await groceries(tester);
+      await newRow(tester);
+      core.gate = Completer<void>();
+      final at = tester.getCenter(chip('Milk'));
+      await tester.tapAt(at);
+      await tester.pump();
+      await tester.pump();
+      // Still the last row's suggestions, so this belongs to no row.
+      await tester.tapAt(at);
+      await tester.pump();
+      core.gate!.complete();
+      core.gate = null;
+      await tester.pumpAndSettle();
+      expect(core.current.items.where((i) => !i.checked).map((i) => i.text), [
+        'tea',
+        'rice',
+        'Milk',
+        '',
+      ]);
+    });
+
+    testWidgets('closing brings the toolbar back until the next row', (
+      tester,
+    ) async {
+      final core = await groceries(tester);
+      await newRow(tester);
+      await tester.tap(find.byKey(const Key('close-suggestions')));
+      await tester.pumpAndSettle();
+      expect(bar, findsNothing);
+      expect(focusedFieldText(tester), '', reason: 'the keyboard stays');
+      expect(tester.testTextInput.isVisible, isTrue);
+      tester.testTextInput.enterText('mi');
+      await tester.pumpAndSettle();
+      expect(bar, findsNothing);
+
+      await enter(tester, core.current.items.last.id);
+      expect(offered(tester), ['Milk', 'Mint', 'Bread']);
+    });
+
+    testWidgets('what is crossed off meanwhile is offered', (tester) async {
+      final core = await groceries(tester);
+      await newRow(tester);
+      await tester.tap(find.byKey(Key('check:${core.current.items.first.id}')));
+      await tester.pumpAndSettle();
+      expect(offered(tester), contains('tea'));
+    });
+
+    testWidgets('crossing off the row being added to takes the bar away', (
+      tester,
+    ) async {
+      final core = await groceries(tester);
+      await showCrossedOff(tester);
+      await newRow(tester);
+      tester.testTextInput.enterText('mi');
+      await tester.pumpAndSettle();
+      expect(bar, findsOne);
+      final row = core.current.items.last.id;
+      await tester.tap(find.byKey(Key('check:$row')));
+      await tester.pumpAndSettle();
+      expect(focusedFieldText(tester), 'mi', reason: 'it keeps the keyboard');
+      expect(bar, findsNothing);
+    });
+
+    testWidgets('leaving the list gives the toolbar back', (tester) async {
+      await groceries(tester);
+      await newRow(tester);
+      expect(bar, findsOne);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      expect(bar, findsNothing);
+    });
+
+    testWidgets('each suggestion is a button that says its line', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await groceries(tester);
+      await newRow(tester);
+      for (final line in ['Milk', 'Mint', 'Bread']) {
+        expect(
+          tester.getSemantics(chip(line)),
+          isSemantics(label: line, isButton: true, hasTapAction: true),
+        );
+      }
+      // The toolbar behind the bar is not there for a screen reader either.
+      expect(find.bySemanticsLabel('Hide checkboxes'), findsNothing);
+      semantics.dispose();
     });
 
     testWidgets('leaving a row remembers what was typed into it', (
@@ -2505,6 +2893,31 @@ class _SlowMoveCore extends FakeNoteCore {
     await gate?.future;
     if (fail) throw StateError('refused');
     return super.moveItem(itemId, toIndex);
+  }
+}
+
+/// A core that answers for suggestions, and makes the row Enter asks for, only
+/// when told to.
+class _SlowSuggestCore extends FakeNoteCore {
+  _SlowSuggestCore({super.items});
+
+  Completer<void>? gate;
+  Completer<void>? insertGate;
+
+  /// Every prefix the screen has asked about.
+  final List<String> asked = [];
+
+  @override
+  Future<List<String>> suggestions(String prefix, {int limit = 5}) async {
+    asked.add(prefix);
+    await gate?.future;
+    return super.suggestions(prefix, limit: limit);
+  }
+
+  @override
+  Future<String> insertItemAfter(String itemId, String text) async {
+    await insertGate?.future;
+    return super.insertItemAfter(itemId, text);
   }
 }
 
