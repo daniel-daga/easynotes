@@ -14,12 +14,12 @@
 
 use crate::account::{AccountRoot, RecoveryPhrase};
 use crate::crdt::{
-    account, AccountDoc, AccountEdit, AccountView, Colour, Edit, Layout, NewItem, NoteDoc,
-    NoteView, Placement,
+    account, table, AccountDoc, AccountEdit, AccountView, Axis, Colour, Edit, Layout, NewItem,
+    NewTable, NoteDoc, NoteView, Placement, TableLine, TableView,
 };
 use crate::crypto::{AuthorKey, DeviceIdentity, DeviceSeed, Envelope, EnvelopeKind, NoteKey};
 use crate::error::{CoreError, Result};
-use crate::ids::{AttachmentId, ItemId, LabelId, NoteId, ReminderId};
+use crate::ids::{AttachmentId, ItemId, LabelId, LineId, NoteId, ReminderId, TableId};
 use crate::index::IndexEntry;
 use crate::order;
 use crate::store::{Keyring, OpStore};
@@ -247,6 +247,43 @@ pub struct PendingJoin {
     /// The request is still answered later — an approval adds this person to
     /// the package, a decline takes the note away — so the row stays.
     pub note: Option<NoteId>,
+}
+
+/// `count` rows or columns for a new table, in order.
+fn new_lines(count: usize) -> Vec<TableLine> {
+    let mut keys: Vec<String> = Vec::with_capacity(count);
+    for _ in 0..count {
+        keys.push(order::key_for_index(&keys, keys.len()));
+    }
+    keys.into_iter()
+        .map(|order| TableLine {
+            id: LineId::random(),
+            order,
+        })
+        .collect()
+}
+
+fn line_keys(table: &TableView, axis: Axis) -> Vec<String> {
+    table.lines(axis).iter().map(|l| l.order.clone()).collect()
+}
+
+fn require_line(table: &TableView, axis: Axis, line: LineId) -> Result<usize> {
+    table
+        .position(axis, line)
+        .ok_or_else(|| CoreError::UnknownTable(line.encode()))
+}
+
+/// Refuse a table that would have `count` lines along `axis`, if that is too many.
+fn check_table_size(axis: Axis, count: usize) -> Result<()> {
+    match axis {
+        Axis::Row if count > table::MAX_ROWS => {
+            Err(CoreError::Table("A table can have up to 100 rows."))
+        }
+        Axis::Column if count > table::MAX_COLUMNS => {
+            Err(CoreError::Table("A table can have up to 20 columns."))
+        }
+        _ => Ok(()),
+    }
 }
 
 fn decode_32(raw: &str) -> Result<[u8; 32]> {
@@ -3017,6 +3054,9 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
     /// that was emptied (see [`NoteView`]), and converting is what tidies it up
     /// rather than what throws it away.
     ///
+    /// Tables stay as they are either way. Emptying the body takes their anchors
+    /// with it, so from then on they are drawn at the end of the note.
+    ///
     /// Either way it is one edit and one envelope, so a peer sees the note switch
     /// rather than half of it.
     pub fn set_kind(&mut self, id: NoteId, kind: NoteKind) -> Result<Option<Vec<u8>>> {
@@ -3029,7 +3069,8 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
             NoteKind::Checklist => {
                 let mut keys = view.order_keys();
                 let mut items = Vec::new();
-                for line in view.body.lines().filter(|l| !l.trim().is_empty()) {
+                let body = table::without_anchors(&view.body, &view.tables);
+                for line in body.lines().filter(|l| !l.trim().is_empty()) {
                     let (text, checked, heading) = parse_list_line(line);
                     let order = order::key_for_index(&keys, keys.len());
                     keys.push(order.clone());
@@ -3284,6 +3325,185 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
         keys.remove(from);
         let order = order::key_for_index(&keys, to_index.min(keys.len()));
         self.apply_local(id, Edit::MoveItem { id: item, order })
+    }
+
+    // -- tables -------------------------------------------------------------
+
+    /// Put a table holding `cells`, a row at a time, into a text note's body at
+    /// `at`, counted in characters. Returns its ID and the envelope.
+    ///
+    /// It gets a line of its own, so one put in the middle of a paragraph splits
+    /// it. Rows of different lengths are filled up to the longest.
+    pub fn insert_table(
+        &mut self,
+        id: NoteId,
+        at: usize,
+        mut cells: Vec<Vec<String>>,
+    ) -> Result<(TableId, Vec<u8>)> {
+        self.ensure_open(id)?;
+        let view = self.view(id)?;
+        if view.kind != NoteKind::Text {
+            return Err(CoreError::Table("Tables go into text notes."));
+        }
+        let width = cells.iter().map(Vec::len).max().unwrap_or(0);
+        if width == 0 {
+            return Err(CoreError::Table(
+                "A table needs at least one row and one column.",
+            ));
+        }
+        check_table_size(Axis::Row, cells.len())?;
+        check_table_size(Axis::Column, width)?;
+        for row in &mut cells {
+            row.resize(width, String::new());
+        }
+
+        let body: Vec<char> = view.body.chars().collect();
+        let at = at.min(body.len());
+        // Where it stands among the others, for when it loses its place. Taken
+        // from the table before it and not from an index: the keys need not run
+        // in the order the anchors do.
+        let mut keys: Vec<String> = view.tables.iter().map(|t| t.order.clone()).collect();
+        keys.sort();
+        let slot = view
+            .tables
+            .iter()
+            .rfind(|t| t.at.is_some_and(|other| other < at))
+            .map_or(0, |before| keys.partition_point(|k| *k <= before.order));
+
+        let table = TableId::random();
+        let new = NewTable {
+            id: table,
+            order: order::key_for_index(&keys, slot),
+            at,
+            break_before: at > 0 && body[at - 1] != '\n',
+            break_after: body.get(at) != Some(&'\n'),
+            rows: new_lines(cells.len()),
+            columns: new_lines(width),
+            cells,
+        };
+        let envelope = self.apply_local(id, Edit::AddTable(Box::new(new)))?;
+        Ok((table, envelope))
+    }
+
+    /// Remove a table, and everything in it, for everyone on the note.
+    pub fn remove_table(&mut self, id: NoteId, table: TableId) -> Result<Vec<u8>> {
+        self.require_table(id, table)?;
+        self.apply_local(id, Edit::RemoveTable { id: table })
+    }
+
+    /// Add a blank row or column so that it lands at `index`.
+    pub fn insert_table_line(
+        &mut self,
+        id: NoteId,
+        table: TableId,
+        axis: Axis,
+        index: usize,
+    ) -> Result<(LineId, Vec<u8>)> {
+        let view = self.require_table(id, table)?;
+        let keys = line_keys(&view, axis);
+        check_table_size(axis, keys.len() + 1)?;
+        let line = LineId::random();
+        let envelope = self.apply_local(
+            id,
+            Edit::AddTableLine {
+                table,
+                axis,
+                id: line,
+                order: order::key_for_index(&keys, index.min(keys.len())),
+            },
+        )?;
+        Ok((line, envelope))
+    }
+
+    /// Move a row or column so that it lands at `to_index`, counted as
+    /// [`move_item`](Self::move_item) counts.
+    pub fn move_table_line(
+        &mut self,
+        id: NoteId,
+        table: TableId,
+        axis: Axis,
+        line: LineId,
+        to_index: usize,
+    ) -> Result<Vec<u8>> {
+        let view = self.require_table(id, table)?;
+        let from = require_line(&view, axis, line)?;
+        let mut keys = line_keys(&view, axis);
+        keys.remove(from);
+        let order = order::key_for_index(&keys, to_index.min(keys.len()));
+        self.apply_local(
+            id,
+            Edit::MoveTableLine {
+                table,
+                axis,
+                id: line,
+                order,
+            },
+        )
+    }
+
+    /// Remove a row or column and what is in it. The last one takes the table
+    /// with it, since nothing would be left to draw.
+    pub fn remove_table_line(
+        &mut self,
+        id: NoteId,
+        table: TableId,
+        axis: Axis,
+        line: LineId,
+    ) -> Result<Vec<u8>> {
+        let view = self.require_table(id, table)?;
+        require_line(&view, axis, line)?;
+        if view.lines(axis).len() == 1 {
+            return self.apply_local(id, Edit::RemoveTable { id: table });
+        }
+        self.apply_local(
+            id,
+            Edit::RemoveTableLine {
+                table,
+                axis,
+                id: line,
+            },
+        )
+    }
+
+    /// Record that this person changed a cell from `from` to `to`, or `None` if
+    /// that leaves it as it is. Replayed onto what the cell says by now, like
+    /// [`edit_item_text`](Self::edit_item_text).
+    pub fn edit_cell(
+        &mut self,
+        id: NoteId,
+        table: TableId,
+        row: LineId,
+        column: LineId,
+        from: &str,
+        to: &str,
+    ) -> Result<Option<Vec<u8>>> {
+        let view = self.require_table(id, table)?;
+        require_line(&view, Axis::Row, row)?;
+        require_line(&view, Axis::Column, column)?;
+        let current = view.cell(row, column).unwrap_or_default();
+        let text = crate::text::rebase(from, to, current);
+        if text == current {
+            return Ok(None);
+        }
+        self.apply_local(
+            id,
+            Edit::SetCell {
+                table,
+                row,
+                column,
+                text,
+            },
+        )
+        .map(Some)
+    }
+
+    fn require_table(&mut self, id: NoteId, table: TableId) -> Result<TableView> {
+        self.ensure_open(id)?;
+        self.view(id)?
+            .tables
+            .into_iter()
+            .find(|t| t.id == table)
+            .ok_or_else(|| CoreError::UnknownTable(table.encode()))
     }
 
     // -- attachments --------------------------------------------------------
