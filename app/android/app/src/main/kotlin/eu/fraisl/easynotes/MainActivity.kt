@@ -3,6 +3,7 @@ package eu.fraisl.easynotes
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.view.WindowManager
@@ -134,6 +135,35 @@ class MainActivity : FlutterActivity() {
                 result.notImplemented()
             }
         }
+        // The mail app, the browser and this app's page in Google Play; see
+        // lib/core/external_links.dart.
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "eu.fraisl.easynotes/external_links",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "open" -> {
+                    val link = call.argument<String>("link")?.let(Uri::parse)
+                    result.success(
+                        when (link?.scheme) {
+                            "https" -> open(Intent(Intent.ACTION_VIEW, link))
+                            "mailto" -> open(Intent(Intent.ACTION_SENDTO, link))
+                            else -> false
+                        },
+                    )
+                }
+                "installedFromPlay" -> result.success(installer() == PLAY_STORE)
+                "openPlayListing" -> result.success(
+                    open(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("market://details?id=$packageName"),
+                        ).setPackage(PLAY_STORE),
+                    ),
+                )
+                else -> result.notImplemented()
+            }
+        }
         EventChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "eu.fraisl.easynotes/shared_text/events",
@@ -165,6 +195,24 @@ class MainActivity : FlutterActivity() {
                 }
             })
     }
+
+    /// Whether some app took [intent]. Asked by trying: looking first would
+    /// need every such app declared in the manifest's queries.
+    private fun open(intent: Intent): Boolean = try {
+        startActivity(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    }
+
+    /// The package that installed this copy, or null when nothing says.
+    private fun installer(): String? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            packageManager.getInstallSourceInfo(packageName).installingPackageName
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getInstallerPackageName(packageName)
+        }
 
     private fun createDocument(name: String?, mime: String?, result: MethodChannel.Result) {
         if (name == null || mime == null) {
@@ -245,6 +293,7 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val CREATE_DOCUMENT = 0x4541
+        const val PLAY_STORE = "com.android.vending"
     }
 
     override fun onNewIntent(intent: Intent) {
