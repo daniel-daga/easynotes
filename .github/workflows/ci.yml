@@ -114,6 +114,37 @@ jobs:
             --no-default-features --features automerge-backend
           cargo build -p rust_lib_easynotes --target wasm32-unknown-unknown
 
+  # A released app and this one on the same note (ADR 0029, ADR 0042). A job of
+  # its own because it builds two cores, and so that the one above stays fast.
+  # On every pull request and not weekly like `cross-release.yml`: a change to
+  # the note format is what breaks this, and it cannot be taken back later.
+  released-client:
+    name: Released client
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.checkout_ref || github.ref }}
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: tools/released-client
+
+      # Outside the workspace, so the lint steps above do not see it.
+      - name: Lint
+        working-directory: tools/released-client
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+
+      - name: Test
+        working-directory: tools/released-client
+        run: cargo test
+
   # The Flutter app: widget tests against a fake core, tests that drive the real
   # core across the bridge, and the demo run from the app's own API through a
   # relay process. Tests only; the desktop build is in `app-builds.yml`.

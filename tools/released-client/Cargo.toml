@@ -1,0 +1,25 @@
+# The core of a released app, and the one in this tree, on the same note.
+#
+# A package of its own and not a dependency of a test in `core`: everything else
+# that is built here would have to fetch the release first, and its dependencies
+# would have to agree with this tree's for good. `just test-released-client`.
+[package]
+name = "released-client"
+version = "0.0.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[workspace]
+
+# Without the SQLite store on either side: two versions of its C library do not
+# link into one program, and the browser's store keeps the same sealed rows.
+[dev-dependencies]
+current = { package = "easynotes-core", path = "../../core", default-features = false, features = ["yrs-backend", "web-store", "test-support"] }
+# The last release that has never heard of a table (ADR 0042). It stays this one:
+# it is what a person who has not updated has.
+before-tables = { package = "easynotes-core", git = "https://github.com/daniel-daga/easynotes", tag = "v0.1.18", default-features = false, features = ["yrs-backend", "web-store", "test-support"] }
+
+# The random test merges thousands of edits, which unoptimised takes a minute.
+[profile.dev]
+opt-level = 1

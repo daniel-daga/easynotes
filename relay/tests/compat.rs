@@ -36,7 +36,7 @@ use base64::Engine;
 use easynotes_core::account::RecoveryPhrase;
 use easynotes_core::attachment::store::{ImportHints, MediaStore};
 use easynotes_core::attachment::Variant;
-use easynotes_core::crdt::{Colour, DefaultNoteDoc, NoteView};
+use easynotes_core::crdt::{Axis, Colour, DefaultNoteDoc, NoteView};
 use easynotes_core::crypto::{DeviceIdentity, MasterKey};
 use easynotes_core::ids::NoteId;
 use easynotes_core::invite::InviteSecret;
@@ -90,6 +90,28 @@ struct ExpectNote {
     /// Shared with the guest, who holds a copy of it.
     shared: bool,
     attachments: Vec<ExpectAttachment>,
+    /// In display order. Not in the sets from before there were tables.
+    #[serde(default)]
+    tables: Vec<ExpectTable>,
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
+struct ExpectTable {
+    id: String,
+    /// Where it stands in the body, in characters.
+    at: Option<usize>,
+    cells: Vec<Vec<String>>,
+}
+
+fn tables(view: &NoteView) -> Vec<ExpectTable> {
+    view.tables
+        .iter()
+        .map(|table| ExpectTable {
+            id: table.id.encode(),
+            at: table.at,
+            cells: table.cells.clone(),
+        })
+        .collect()
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
@@ -114,13 +136,24 @@ fn describe(view: &NoteView, summary: &NoteSummary, shared: bool) -> ExpectNote 
         pinned: summary.placement.pinned,
         shared,
         attachments: Vec::new(),
+        tables: tables(view),
     }
 }
+
+/// Kind, title, body, items, attachment names and tables.
+type Content = (
+    String,
+    String,
+    String,
+    Vec<(String, bool)>,
+    Vec<String>,
+    Vec<ExpectTable>,
+);
 
 /// The contents of one note as a device shows them, for comparing with what
 /// the fixture recorded. Attachments are compared by name here; their bytes
 /// are checked wherever a device holds them.
-fn content(view: &NoteView) -> (String, String, String, Vec<(String, bool)>, Vec<String>) {
+fn content(view: &NoteView) -> Content {
     (
         format!("{:?}", view.kind),
         view.title.clone(),
@@ -133,18 +166,18 @@ fn content(view: &NoteView) -> (String, String, String, Vec<(String, bool)>, Vec
             .iter()
             .map(|a| a.media.name.clone())
             .collect(),
+        tables(view),
     )
 }
 
-fn expected_content(
-    note: &ExpectNote,
-) -> (String, String, String, Vec<(String, bool)>, Vec<String>) {
+fn expected_content(note: &ExpectNote) -> Content {
     (
         note.kind.clone(),
         note.title.clone(),
         note.body.clone(),
         note.items.clone(),
         note.attachments.iter().map(|a| a.name.clone()).collect(),
+        note.tables.clone(),
     )
 }
 
@@ -468,7 +501,7 @@ async fn write_compat_fixtures() {
         core.set_pinned(groceries, true).unwrap();
     }
 
-    // Prose, with a photo in it.
+    // Prose, with a photo and two tables in it.
     let letter = ada
         .core
         .lock()
@@ -490,6 +523,11 @@ async fn write_compat_fixtures() {
         .unwrap()
         .unwrap();
     ada.publish(letter, envelope);
+    // Not in the `for`, which would hold the lock that `publish` takes.
+    let wire = write_tables(&mut ada.core.lock().unwrap(), letter);
+    for envelope in wire {
+        ada.publish(letter, envelope);
+    }
     let ada_master = master_key_from_file(out.join("ada/master.key")).unwrap();
     let ada_media = MediaStore::open(out.join("ada/media"), ada_master.clone()).unwrap();
     let photo = png(20_000);
@@ -606,6 +644,8 @@ async fn write_compat_fixtures() {
     };
     assert_eq!(notes.len(), 2);
     assert_eq!(notes[1].attachments[0].sha256, sha256(&photo));
+    let places: Vec<bool> = notes[1].tables.iter().map(|t| t.at.is_some()).collect();
+    assert_eq!(places, [true, false], "a table in the text and one without");
     assert_eq!(
         content(&ben.core.lock().unwrap().view(groceries).unwrap()),
         expected_content(&notes[0]),
@@ -680,6 +720,73 @@ async fn write_compat_fixtures() {
         ),
     )
     .unwrap();
+}
+
+/// Two tables ([ADR 0042](../../docs/decisions.md#adr-0042)) with everything in
+/// them that is stored: one that stands in the text, with a row moved, a row and
+/// a column removed, one added and a cell typed into; and one whose place in the
+/// text has been deleted.
+fn write_tables<S: OpStore, K: Keyring>(
+    core: &mut NoteCore<DefaultNoteDoc, S, K>,
+    note: NoteId,
+) -> Vec<Vec<u8>> {
+    let rows = |rows: &[[&str; 3]]| {
+        rows.iter()
+            .map(|row| row.map(String::from).to_vec())
+            .collect::<Vec<_>>()
+    };
+    let mut wire = Vec::new();
+    let mut end = core.view(note).unwrap().body.chars().count();
+    let (_, envelope) = core
+        .insert_table(note, end, rows(&[["lost", "its", "place"]]))
+        .unwrap();
+    wire.push(envelope);
+    let body = core.view(note).unwrap().body;
+    wire.extend(core.set_body(note, body.replace('\u{FFFC}', "")).unwrap());
+
+    end = core.view(note).unwrap().body.chars().count();
+    let (id, envelope) = core
+        .insert_table(
+            note,
+            end,
+            rows(&[
+                ["plant", "bed", "x"],
+                ["peas", "2", "x"],
+                ["gone", "gone", "x"],
+                ["leeks | onions", "", "x"],
+            ]),
+        )
+        .unwrap();
+    wire.push(envelope);
+    let line = |core: &NoteCore<DefaultNoteDoc, S, K>, axis, at: usize| {
+        let view = core.view(note).unwrap();
+        view.table(id).unwrap().lines(axis)[at].id
+    };
+    let row = line(core, Axis::Row, 3);
+    wire.push(core.move_table_line(note, id, Axis::Row, row, 1).unwrap());
+    let row = line(core, Axis::Row, 3);
+    wire.push(core.remove_table_line(note, id, Axis::Row, row).unwrap());
+    let column = line(core, Axis::Column, 2);
+    wire.push(
+        core.remove_table_line(note, id, Axis::Column, column)
+            .unwrap(),
+    );
+    let (column, envelope) = core.insert_table_line(note, id, Axis::Column, 2).unwrap();
+    wire.push(envelope);
+    let row = line(core, Axis::Row, 0);
+    wire.extend(
+        core.edit_cell(note, id, row, column, "", "sown\n🌱")
+            .unwrap(),
+    );
+    assert_eq!(
+        core.view(note).unwrap().table(id).unwrap().cells,
+        rows(&[
+            ["plant", "bed", "sown\n🌱"],
+            ["leeks | onions", "", ""],
+            ["peas", "2", ""],
+        ])
+    );
+    wire
 }
 
 /// The owner's backup file ([ADR 0041](../../docs/decisions.md#adr-0041)),
