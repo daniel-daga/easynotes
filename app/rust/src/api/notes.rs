@@ -1801,8 +1801,8 @@ fn on_disk(_root: &std::path::Path, _master: Vec<u8>) -> Result<Backing, String>
 //
 // **Dart and not Rust**, for the reason `master_key_beside_the_database` gives
 // about the keychain: the platform is Dart's. There is a sharper reason here
-// too. On the web, flutter_rust_bridge runs a `#[frb(sync)]` or `async` method
-// on the page's own thread and every other method on a Web Worker, and an
+// too. On the web, a `#[frb(sync)]` method runs on the page's own thread and
+// every other method on a Web Worker (`executor.rs`), and an
 // `IDBDatabase` belongs to the thread that opened it. A handle held in Rust
 // would therefore be reachable from some of the methods that write to it and
 // not from the others. A queue of plain bytes has no such problem, and Dart

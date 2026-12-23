@@ -81,9 +81,9 @@ mod web {
     /// is what a `WebSocket` requires.
     ///
     /// **The thread this runs on is not the thread that publishes to it.**
-    /// flutter_rust_bridge runs a `#[frb(sync)]` or `async` method on the page
-    /// and every other method on a Web Worker, so `Library::connect` and
-    /// `Note::add_item` are on different threads. That is safe here for a
+    /// Every call that is not `#[frb(sync)]` gets a Web Worker of its own
+    /// ([`crate::executor`]), so `Library::connect` and `Note::add_item` are
+    /// on different threads. That is safe here for a
     /// reason worth naming rather than assuming: what crosses is
     /// `SyncHandle::publish`, a tokio channel, and waking the engine's task
     /// across threads works because the build has the `atomics` target feature
@@ -100,8 +100,8 @@ mod web {
     }
 
     /// Run a call to the relay. In a tab that is simply awaiting it: `fetch`
-    /// needs the page's event loop, and an `async` bridge method is already on
-    /// it.
+    /// needs an event loop, and the worker an `async` bridge method runs on has
+    /// one.
     pub async fn on_network<F, T>(work: F) -> Result<T, String>
     where
         F: std::future::Future<Output = Result<T, String>>,

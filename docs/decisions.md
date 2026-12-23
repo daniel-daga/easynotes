@@ -23,6 +23,12 @@ Automerge.
 compiles natively and to `wasm32-unknown-unknown`. There is no second
 implementation for the browser. The Flutter UI is the only platform layer.
 
+In a tab, only `#[frb(sync)]` bridge methods run the core on the page's thread,
+and those only read or hand something over. Every other method, `async` ones
+included, runs on a Web Worker, and so does the sync engine: the page's thread
+may not wait for a lock, and one it cannot take leaves the core locked for good
+(`app/rust/src/executor.rs`).
+
 <a id="adr-0003"></a>
 ## ADR 0003 — Relay: Rust and axum, Postgres for the log
 
