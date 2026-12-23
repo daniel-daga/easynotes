@@ -1,7 +1,9 @@
 name: Release
 
-# A signed Android release, from a tag. Dispatch this workflow with a tag; it runs the same
-# lint and tests as `ci.yml`, builds the Play bundle and an APK with pinned
+# A signed Android release, from a tag. Dispatch it on `main` with no tag and it
+# tags that commit itself, `v` plus the workspace version, once the checks pass;
+# or give it an existing tag. It never moves a tag. It runs the same lint and
+# tests as `ci.yml`, builds the Play bundle and an APK with pinned
 # toolchains, refuses the build if it is not what a store should get, and leaves
 # a *draft* GitHub release: a person publishes it, after reading what is here.
 #
@@ -54,7 +56,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing version tag to build and draft
+        description: Existing version tag to build (empty on main - tag the workspace version)
         required: false
         type: string
       test_release:
@@ -91,11 +93,67 @@ jobs:
     name: Lint and tests
     uses: ./.github/workflows/ci.yml
     with:
-      checkout_ref: ${{ inputs.release_tag || github.ref }}
+      # The dispatched commit, not the branch: `main` may move while this runs,
+      # and what is tagged and built must be what was tested.
+      checkout_ref: ${{ inputs.release_tag || github.sha }}
+
+  tag:
+    name: Release tag
+    needs: checks
+    if: inputs.test_release != true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write        # creates the tag
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_tag || github.sha }}
+
+      # An existing tag is used as it is, and only if it names this commit; one
+      # that names another is refused, never moved. The version and fixtures are
+      # checked before tagging, so a forgotten bump leaves no tag behind.
+      - name: Find or create the tag
+        id: tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          if [ -n "$INPUT_TAG" ]; then
+            echo "tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [ "$GITHUB_REF" = refs/heads/main ] \
+            || fail "only main is tagged from here: dispatch on main, or give release_tag"
+          name=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [[ "$name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || fail "the workspace version '$name' is not MAJOR.MINOR.PATCH"
+          grep -q "\"version\": \"$name\"" "compat/v$name/expect.json" 2>/dev/null \
+            || fail "compat/v$name/ is missing: run \`just compat-fixtures\` and commit it first"
+          tag="v$name"
+          # The peeled line (`^{}`) comes last when the tag is annotated.
+          existing=$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" | tail -1 | cut -f1)
+          if [ -z "$existing" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" > /dev/null
+            echo "::notice::created $tag at $GITHUB_SHA"
+          elif [ "$existing" != "$GITHUB_SHA" ]; then
+            fail "$tag already names $existing, not $GITHUB_SHA: bump the version, or give release_tag to build the existing tag"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   android:
     name: Android release
-    needs: checks
+    needs: [checks, tag]
+    # `tag` is skipped for a test release, which would otherwise skip this too.
+    if: ${{ !cancelled() && needs.checks.result == 'success' && (needs.tag.result == 'success' || inputs.test_release) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write        # the draft release
@@ -105,7 +163,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.release_tag || github.ref }}
+          ref: ${{ needs.tag.outputs.tag || inputs.release_tag || github.sha }}
 
       - name: Refuse to start without the signing key and the published details
         env:
@@ -157,7 +215,7 @@ jobs:
       - name: Version from the tag or the workspace
         id: version
         env:
-          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+          RELEASE_TAG: ${{ needs.tag.outputs.tag }}
           TEST_RELEASE: ${{ inputs.test_release }}
         run: |
           if [ "$TEST_RELEASE" = "true" ]; then
@@ -370,7 +428,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION_NAME: ${{ steps.version.outputs.name }}
           VERSION_CODE: ${{ steps.version.outputs.code }}
-          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+          RELEASE_TAG: ${{ needs.tag.outputs.tag }}
           REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
         run: |
           changelog="fastlane/metadata/android/en-US/changelogs/$VERSION_CODE.txt"
