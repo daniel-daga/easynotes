@@ -706,24 +706,39 @@ class RustNoteLibrary implements NoteLibrary, AccountTransfers {
   @override
   Future<BackupFile> writeBackup() async {
     final file = await _library.writeBackup();
-    return BackupFile(
-      bytes: file.bytes,
-      notes: file.notes,
-      media: file.media,
-      missingMedia: file.missingMedia,
-    );
+    return BackupFile(bytes: file.bytes, summary: _backupSummary(file.summary));
   }
 
   @override
-  Future<BackupRestored> restoreBackup(Uint8List bytes) async {
-    final report = await _library.restoreBackup(bytes: bytes);
-    return BackupRestored(
-      notes: report.notes,
-      unchanged: report.unchanged,
-      deleted: report.deleted,
-      media: report.media,
-    );
-  }
+  Future<BackupSummary> writeBackupToFile(String path) async =>
+      _backupSummary(await _library.writeBackupFile(path: path));
+
+  @override
+  Future<BackupSummary> writeBackupToDescriptor(int fd) async =>
+      _backupSummary(await _library.writeBackupDescriptor(fd: fd));
+
+  static BackupSummary _backupSummary(rust.BackupSummary summary) =>
+      BackupSummary(
+        notes: summary.notes,
+        media: summary.media,
+        missingMedia: summary.missingMedia,
+      );
+
+  @override
+  Future<BackupRestored> restoreBackup(Uint8List bytes) async =>
+      _backupRestored(await _library.restoreBackup(bytes: bytes));
+
+  @override
+  Future<BackupRestored> restoreBackupFile(String path) async =>
+      _backupRestored(await _library.restoreBackupFile(path: path));
+
+  static BackupRestored _backupRestored(rust.BackupRestored report) =>
+      BackupRestored(
+        notes: report.notes,
+        unchanged: report.unchanged,
+        deleted: report.deleted,
+        media: report.media,
+      );
 
   @override
   String? get relayMovedTo => _library.relayMovedTo();

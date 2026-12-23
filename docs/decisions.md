@@ -411,11 +411,18 @@ before. A restore reads the whole file once before it applies anything, so a
 damaged file changes nothing, and then applies every envelope the way an
 arrival from a relay is applied: it adds, and cannot undo a deletion made
 after the backup. What it brought is put into the device's own log whole, so
-the next connection publishes it. A note someone else shared with this person
-comes back with its key: the access package in the file grants it to this
-person's box key, and the restore takes the key up itself rather than waiting
-for a relay to settle the note, so the note opens with the old relay gone and
-the device is a member on whichever relay the owner moved to.
+the next connection publishes it. The notes come first in the file and the
+attachments after them, so that a device writes and reads them a chunk at a
+time, straight from its media store into the file the person chose and back,
+without holding the file in memory or keeping the notes locked while it copies.
+A file that could not be finished is removed. The browser, and saving on iOS,
+have no file to write into and still go by way of memory.
+
+A note someone else shared with this person comes back with its key: the
+access package in the file grants it to this person's box key, and the restore
+takes the key up itself rather than waiting for a relay to settle the note, so
+the note opens with the old relay gone and the device is a member on whichever
+relay the owner moved to.
 
 A backup file is a stored format like any other (ADR 0029): from the next
 release on, each compatibility set holds the owner's backup, and every later
@@ -466,8 +473,9 @@ it stays text.
 <a id="adr-0043"></a>
 ## ADR 0043 — Suggestions complete the row being typed in
 
-**Accepted; not built.** A checklist offers back the lines a person adds over and
-over, and an offer is only ever a way to finish the row that has the keyboard.
+**Accepted; what is offered and what is remembered are built, and no screen
+shows it yet.** A checklist offers back the lines a person adds over and over,
+and an offer is only ever a way to finish the row that has the keyboard.
 Accepting one puts its words in that row and then does what Enter does, so the
 row saves it as typing and the next row opens under it. Nothing else writes the
 item.

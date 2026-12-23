@@ -288,8 +288,8 @@ class RustNoteCore implements NoteCore {
   // -- what this person adds over and over ----------------------------------
 
   @override
-  Future<void> rememberItem(String text) =>
-      _note.rememberItem(text: text, now: _now());
+  Future<void> rememberItem(String text, {String? replacing}) =>
+      _note.rememberItem(text: text, replacing: replacing, now: _now());
 
   @override
   Future<List<String>> suggestions(String prefix, {int limit = 5}) =>

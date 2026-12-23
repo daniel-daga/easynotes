@@ -11,6 +11,7 @@ library;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 
 import 'thumbnail_web_stub.dart'
@@ -31,6 +32,31 @@ class PickedFile {
   final String? path;
 }
 
+/// Where a person chose to save a file, for something that writes it there as
+/// it is made rather than handing over its bytes.
+sealed class SaveTarget {
+  const SaveTarget();
+}
+
+/// A path on this device's disk.
+class PathTarget extends SaveTarget {
+  const PathTarget(this.path);
+
+  final String path;
+}
+
+/// An open file, which is what Android's save dialog leads to: it names a
+/// document, and the app that keeps it may not have a path for it. Whatever
+/// writes to [fd] closes it, so it is good for one write.
+class DescriptorTarget extends SaveTarget {
+  const DescriptorTarget({required this.fd, required this.uri});
+
+  final int fd;
+
+  /// The document, for [AttachmentFiles.discard].
+  final String uri;
+}
+
 abstract interface class AttachmentFiles {
   /// Images the person chose, in the order they chose them; empty if they
   /// cancelled.
@@ -42,8 +68,19 @@ abstract interface class AttachmentFiles {
   /// Offer [bytes] to be saved as [name]. False if the person cancelled.
   Future<bool> save(String name, String mime, Uint8List bytes);
 
-  /// One file to restore a backup from, read whole; null if the person
-  /// cancelled.
+  /// Whether [chooseTarget] works here. A browser has no file to write into,
+  /// and iOS only copies out a file that is finished; both take [save].
+  bool get savesInPlace;
+
+  /// Ask where to save [name], for a file that is written there as it is made.
+  /// Null if the person cancelled. The file is there afterwards, and empty.
+  Future<SaveTarget?> chooseTarget(String name, String mime);
+
+  /// Remove the file at [target], which could not be finished.
+  Future<void> discard(SaveTarget target);
+
+  /// One file to restore a backup from: where it is on a device, and its bytes
+  /// in a browser. Null if the person cancelled.
   Future<PickedFile?> pickBackup();
 
   /// A preview of [image] for the gallery, or null if it cannot be made:
@@ -76,13 +113,58 @@ class DeviceAttachmentFiles implements AttachmentFiles {
     final picked = await FilePicker.pickFiles();
     if (picked.isEmpty) return null;
     final file = picked.first;
-    return PickedFile(name: file.name, bytes: await file.readAsBytes());
+    // Android and iOS hand over a copy in the app's cache, so there is a path
+    // whichever app the file came from.
+    final path = kIsWeb ? null : file.path;
+    return path == null
+        ? PickedFile(name: file.name, bytes: await file.readAsBytes())
+        : PickedFile(name: file.name, path: path);
   }
 
   @override
   Future<bool> save(String name, String mime, Uint8List bytes) async =>
       await FilePicker.saveFile(fileName: name, bytes: bytes, mimeType: mime) !=
       null;
+
+  static const _saveFile = MethodChannel('eu.fraisl.easynotes/save_file');
+
+  @override
+  bool get savesInPlace =>
+      !kIsWeb && defaultTargetPlatform != TargetPlatform.iOS;
+
+  @override
+  Future<SaveTarget?> chooseTarget(String name, String mime) async {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      final made = await _saveFile.invokeMapMethod<String, Object?>('create', {
+        'name': name,
+        'mime': mime,
+      });
+      if (made == null) return null;
+      return DescriptorTarget(
+        fd: made['fd']! as int,
+        uri: made['uri']! as String,
+      );
+    }
+    // The desktop pickers write the bytes to the path they were given and
+    // then say which it was; with none, that is all they do.
+    final uri = await FilePicker.saveFile(
+      fileName: name,
+      bytes: Uint8List(0),
+      mimeType: mime,
+    );
+    return uri == null ? null : PathTarget(uri.toFilePath());
+  }
+
+  @override
+  Future<void> discard(SaveTarget target) async {
+    switch (target) {
+      case PathTarget():
+        // The core has removed it.
+        break;
+      case DescriptorTarget(:final uri):
+        await _saveFile.invokeMethod<void>('delete', {'uri': uri});
+    }
+  }
 
   @override
   Future<Uint8List?> thumbnail(Uint8List image) => makeThumbnail(image);

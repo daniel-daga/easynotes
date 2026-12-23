@@ -358,16 +358,13 @@ class RelayMovePreview {
       Object.hash(notes, shared, unreachable, missingAttachments, missingBytes);
 }
 
-/// A backup file, ready to be saved (ADR 0041).
-class BackupFile {
-  const BackupFile({
-    required this.bytes,
+/// What went into a backup file (ADR 0041).
+class BackupSummary {
+  const BackupSummary({
     required this.notes,
     this.media = 0,
     this.missingMedia = 0,
   });
-
-  final Uint8List bytes;
 
   /// Notes in it.
   final int notes;
@@ -378,6 +375,14 @@ class BackupFile {
   /// Photos, recordings and previews this device does not have, and the file
   /// therefore lacks. The notes still name them.
   final int missingMedia;
+}
+
+/// A backup file held in memory, ready to be saved.
+class BackupFile {
+  const BackupFile({required this.bytes, required this.summary});
+
+  final Uint8List bytes;
+  final BackupSummary summary;
 }
 
 /// What restoring a backup file did (ADR 0041 §3).
@@ -782,7 +787,19 @@ abstract class NoteLibrary implements StorageHealth, Invites {
   /// This collection as a backup file (ADR 0041): sealed under the
   /// account, so only its twelve words open it, with the attachments this
   /// device holds. Throws without an account.
+  ///
+  /// All of it is in memory. Where there is a file to write into,
+  /// [writeBackupToFile] and [writeBackupToDescriptor] are not.
   Future<BackupFile> writeBackup();
+
+  /// [writeBackup] straight into the file at [path], replacing what is there.
+  /// If it throws partway, the unfinished file is gone. Not in a browser.
+  Future<BackupSummary> writeBackupToFile(String path);
+
+  /// [writeBackupToFile] into an open file, by its descriptor, which it takes
+  /// over and closes. If it throws, the unfinished file is the caller's to
+  /// remove. Only where files have descriptors.
+  Future<BackupSummary> writeBackupToDescriptor(int fd);
 
   /// Restore a backup file of this account into this collection (ADR 0041
   /// §3). Adds and never removes; a note deleted since stays deleted. Stops
@@ -790,6 +807,10 @@ abstract class NoteLibrary implements StorageHealth, Invites {
   /// connection publishes what the file brought. Throws, having changed
   /// nothing, for another account's file or a damaged one.
   Future<BackupRestored> restoreBackup(Uint8List bytes);
+
+  /// [restoreBackup] from the file at [path], read as it goes rather than held
+  /// in memory. Not in a browser.
+  Future<BackupRestored> restoreBackupFile(String path);
 
   /// Coordinate network work with app visibility. Hiding flushes local writes
   /// immediately and gives in-flight sync a short grace period to drain.

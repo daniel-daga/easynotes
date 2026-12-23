@@ -11,6 +11,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'attachment_files.dart' show PickedFile;
 import 'note_library.dart';
 import 'relay_profiles.dart';
 import 'sync_status.dart';
@@ -635,7 +636,7 @@ class RelaySession extends ChangeNotifier {
   /// connect again so that what it brought goes to the server (ADR 0041 §3).
   /// The library stops syncing for the restore; it is connected again whether
   /// the restore worked or not, and a failure is thrown after that.
-  Future<BackupRestored> restoreBackup(Uint8List bytes) async {
+  Future<BackupRestored> restoreBackup(PickedFile file) async {
     if (!_library.hasAccount) {
       throw StateError(
         'A backup is restored into its account. Set up sync with your '
@@ -643,7 +644,11 @@ class RelaySession extends ChangeNotifier {
       );
     }
     try {
-      return await _library.restoreBackup(bytes);
+      return await switch (file) {
+        PickedFile(:final path?) => _library.restoreBackupFile(path),
+        PickedFile(:final bytes?) => _library.restoreBackup(bytes),
+        _ => throw StateError('The backup file could not be read.'),
+      };
     } finally {
       try {
         await connectCurrent();

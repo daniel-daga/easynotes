@@ -6,9 +6,9 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `acknowledged`, `all_offline`, `attachment_id`, `begin`, `boxed_keyring`, `boxed_store`, `channel`, `check_room`, `claim`, `clamp_secs`, `close`, `closed`, `coded`, `combined`, `connect_new_documents`, `connect_note`, `core_text`, `disconnect_note`, `edit_table`, `entry`, `existing`, `finish_approval`, `flush_notes`, `flushed`, `forget_invite`, `forget`, `forget`, `get`, `hold`, `http_base`, `import_bytes`, `item_id`, `label_id`, `line_id`, `locked`, `locked`, `locked`, `media_on_disk`, `media_store`, `missing_media`, `new`, `new`, `new`, `note_id`, `note_ids`, `nothing_to_sync`, `now`, `of`, `offline`, `on_disk`, `open`, `outgoing`, `publish_soon`, `publish`, `purge_media`, `queue`, `refresh_pre_grant`, `refresh`, `registry`, `reminder_id`, `reminder_time`, `report`, `resend`, `rotate_if_pre_granted`, `send_edit`, `send_replace`, `send`, `settle`, `shared`, `snapshot`, `spawn_watch_status`, `staged`, `start_transfers`, `state`, `stop_transfers`, `subscribe`, `table_id`, `take_pre_grant`, `transfer_views`, `transfers`, `turn_away`, `waiting`, `watch_status`, `wipe_media`, `with_connection`, `wrap_with`
+// These functions are ignored because they are not marked as `pub`: `acknowledged`, `all_offline`, `attachment_id`, `begin`, `boxed_keyring`, `boxed_store`, `channel`, `check_room`, `claim`, `clamp_secs`, `close`, `closed`, `coded`, `combined`, `connect_new_documents`, `connect_note`, `core_text`, `disconnect_note`, `edit_table`, `entry`, `existing`, `finish_approval`, `flush_notes`, `flushed`, `forget_invite`, `forget`, `forget`, `get`, `hold`, `http_base`, `import_bytes`, `item_id`, `label_id`, `line_id`, `locked`, `locked`, `locked`, `media_on_disk`, `media_store`, `missing_media`, `new`, `new`, `new`, `note_id`, `note_ids`, `nothing_to_sync`, `now`, `of`, `offline`, `on_disk`, `open`, `outgoing`, `publish_soon`, `publish`, `purge_media`, `queue`, `ready_for_backup`, `ready_for_restore`, `refresh_pre_grant`, `refresh`, `registry`, `reminder_id`, `reminder_time`, `report`, `resend`, `restore_backup_from`, `rotate_if_pre_granted`, `send_edit`, `send_replace`, `send`, `settle`, `shared`, `snapshot`, `spawn_watch_status`, `staged`, `start_transfers`, `state`, `stop_transfers`, `subscribe`, `table_id`, `take_pre_grant`, `transfer_views`, `transfers`, `turn_away`, `waiting`, `watch_status`, `wipe_media`, `with_connection`, `wrap_with`, `write_backup_out`, `write_backup_to`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Claim`, `GuestTransfer`, `HeldLibrary`, `MediaPeer`, `NoteStatus`, `OpenLibraries`, `Open`, `OwnerTransfer`, `Peer`, `Shared`, `StatusCell`, `Statuses`, `TransferOffer`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `account_topic`, `acknowledged`, `apply_remote`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `attachment_state`, `attachment`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `compaction`, `cursor`, `deref_mut`, `deref`, `device_key`, `device_key`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `gone`, `is_deleted`, `is_gone`, `partial_cmp`, `publish`, `reach`, `save_cursor`, `settled`, `sign_challenge`, `sign_challenge`, `squash`, `unsent`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `account_topic`, `acknowledged`, `apply_remote`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `attachment_state`, `attachment`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `compaction`, `cursor`, `deref_mut`, `deref`, `device_key`, `device_key`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `gone`, `is_deleted`, `is_gone`, `partial_cmp`, `publish`, `reach`, `save_cursor`, `settled`, `sign_challenge`, `sign_challenge`, `squash`, `unsent`
 
 /// The master key a device wrote beside its database before the app could reach
 /// the OS keychain, if it has one.
@@ -486,7 +486,13 @@ abstract class Library implements RustOpaqueInterface {
   ///
   /// Sync stops first and stays stopped: the caller connects again, and the
   /// next connection publishes what the file brought.
+  ///
+  /// For a browser, which has the file only in memory. A device reads it
+  /// from where it is: [`Library::restore_backup_file`].
   Future<BackupRestored> restoreBackup({required List<int> bytes});
+
+  /// [`Library::restore_backup`] from the file at `path`, read as it goes.
+  Future<BackupRestored> restoreBackupFile({required String path});
 
   /// Try every failed attachment transfer again now.
   Future<void> retryTransfers();
@@ -666,7 +672,22 @@ abstract class Library implements RustOpaqueInterface {
   /// ([ADR 0041](../../../../docs/decisions.md#adr-0041)): sealed under the
   /// account root, so only the twelve words open it. Built in memory, with
   /// the attachment variants this device holds; nothing is sent anywhere.
+  ///
+  /// For a browser, which has nowhere else to put it. A device writes to
+  /// where the file goes: [`Library::write_backup_file`],
+  /// [`Library::write_backup_descriptor`].
   Future<BackupFile> writeBackup();
+
+  /// [`Library::write_backup_file`] into a file that is already open, by its
+  /// descriptor: what Android's save dialog gives in place of a path. Takes
+  /// the descriptor over and closes it, whatever happens. Removing a file
+  /// that could not be finished is up to whoever made it.
+  Future<BackupSummary> writeBackupDescriptor({required int fd});
+
+  /// [`Library::write_backup`] straight into the file at `path`, replacing
+  /// what is there, without ever holding more than a piece of an attachment.
+  /// A file that could not be finished is removed: it would not restore.
+  Future<BackupSummary> writeBackupFile({required String path});
 }
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Note>>
@@ -830,8 +851,13 @@ abstract class Note implements RustOpaqueInterface {
 
   /// Remember one line this person committed into a row. Called when a row
   /// settles, because the core cannot tell a finished line from a half-typed
-  /// one.
-  Future<void> rememberItem({required String text, required PlatformInt64 now});
+  /// one. `replacing` is what the row said when it was last left, whose use
+  /// moves to `text`.
+  Future<void> rememberItem({
+    required String text,
+    String? replacing,
+    required PlatformInt64 now,
+  });
 
   /// Remove an attachment for everyone on the note, or give up on an import
   /// of this device's that is not in it yet. The bytes on this device go
@@ -889,7 +915,8 @@ abstract class Note implements RustOpaqueInterface {
   Future<void> stopWatching();
 
   /// The lines to offer back, best first. `prefix` is what has been typed so
-  /// far; anything already on the list is left out.
+  /// far; what is still open on the list is left out, and what is crossed off
+  /// on it is offered again.
   Future<List<String>> suggestions({
     required String prefix,
     required int limit,
@@ -1026,30 +1053,16 @@ class AttachmentView {
           pending == other.pending;
 }
 
-/// A backup file, ready to be saved, and what is in it
+/// A backup file held in memory, ready to be saved, and what is in it
 /// ([`Library::write_backup`]).
 class BackupFile {
   final Uint8List bytes;
+  final BackupSummary summary;
 
-  /// Notes in it, the account document not counted.
-  final int notes;
-
-  /// Attachment variants in it.
-  final int media;
-
-  /// Attachment variants this device does not hold, which the file lacks.
-  final int missingMedia;
-
-  const BackupFile({
-    required this.bytes,
-    required this.notes,
-    required this.media,
-    required this.missingMedia,
-  });
+  const BackupFile({required this.bytes, required this.summary});
 
   @override
-  int get hashCode =>
-      bytes.hashCode ^ notes.hashCode ^ media.hashCode ^ missingMedia.hashCode;
+  int get hashCode => bytes.hashCode ^ summary.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1057,9 +1070,7 @@ class BackupFile {
       other is BackupFile &&
           runtimeType == other.runtimeType &&
           bytes == other.bytes &&
-          notes == other.notes &&
-          media == other.media &&
-          missingMedia == other.missingMedia;
+          summary == other.summary;
 }
 
 /// What restoring a backup file did ([`Library::restore_backup`]).
@@ -1096,6 +1107,36 @@ class BackupRestored {
           unchanged == other.unchanged &&
           deleted == other.deleted &&
           media == other.media;
+}
+
+/// What went into a backup file.
+class BackupSummary {
+  /// Notes in it, the account document not counted.
+  final int notes;
+
+  /// Attachment variants in it.
+  final int media;
+
+  /// Attachment variants this device does not hold, which the file lacks.
+  final int missingMedia;
+
+  const BackupSummary({
+    required this.notes,
+    required this.media,
+    required this.missingMedia,
+  });
+
+  @override
+  int get hashCode => notes.hashCode ^ media.hashCode ^ missingMedia.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BackupSummary &&
+          runtimeType == other.runtimeType &&
+          notes == other.notes &&
+          media == other.media &&
+          missingMedia == other.missingMedia;
 }
 
 /// What one splice did: whether the revision it was made against was still

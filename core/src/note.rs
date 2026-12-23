@@ -2455,18 +2455,26 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
     ///
     /// Called by the screen when a row settles, because the core cannot tell a
     /// finished line from a half-typed one: an item is created blank and its
-    /// text arrives a keystroke at a time. `now` is unix seconds from the
-    /// caller's clock ([`crate::suggestions`]).
+    /// text arrives a keystroke at a time. `replacing` is what the row said when
+    /// it was last left, so that correcting a line does not remember the mistake
+    /// as well. `now` is unix seconds from the caller's clock
+    /// ([`crate::suggestions`]).
     ///
     /// Nothing is remembered while suggestions are off, and nothing here is an
     /// envelope: the row is this device's own.
-    pub fn remember_item(&mut self, id: NoteId, text: &str, now: i64) -> Result<()> {
+    pub fn remember_item(
+        &mut self,
+        id: NoteId,
+        text: &str,
+        replacing: Option<&str>,
+        now: i64,
+    ) -> Result<()> {
         if !self.suggestions_enabled() {
             return Ok(());
         }
         self.ensure_open(id)?;
         let mut history = self.history(id)?;
-        history.learn(text, now);
+        history.learn(text, replacing, now);
         self.store.put_meta(id, HISTORY, &history.to_bytes())?;
         Ok(())
     }
@@ -2474,8 +2482,9 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
     /// The lines to offer back for the note `id`, best first.
     ///
     /// `prefix` is what has been typed so far and `limit` the most a screen
-    /// wants; anything the note already says is left out, so a suggestion is
-    /// never a duplicate row.
+    /// wants. An item that is still open is left out, so a suggestion is never a
+    /// second row for the same thing. One that is crossed off is offered again,
+    /// whoever wrote it, and a heading is not an item and decides nothing.
     pub fn suggestions(
         &self,
         id: NoteId,
@@ -2487,14 +2496,17 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
             return Ok(Vec::new());
         }
         let view = self.view(id)?;
-        let already: Vec<String> = view
-            .items
-            .iter()
-            .map(|item| item.text.to_lowercase())
-            .collect();
-        Ok(self.history(id)?.suggest(prefix, now, limit, |text| {
-            already.contains(&text.to_lowercase())
-        }))
+        let (mut open, mut crossed) = (Vec::new(), Vec::new());
+        for item in view.items.iter().filter(|item| !item.heading) {
+            if item.checked {
+                crossed.push(item.text.as_str());
+            } else {
+                open.push(item.text.as_str());
+            }
+        }
+        Ok(self
+            .history(id)?
+            .suggest(prefix, now, limit, &open, &crossed))
     }
 
     /// Forget what this person has added to one note.

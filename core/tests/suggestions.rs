@@ -12,9 +12,10 @@
 //! is the plumbing through a real core and the promises above.
 
 use easynotes_core::crdt::NoteDoc;
-use easynotes_core::ids::NoteId;
+use easynotes_core::ids::{ItemId, NoteId};
 use easynotes_core::note::NoteCore;
 use easynotes_core::store::{MemoryKeyring, MemoryStore};
+use easynotes_core::suggestions::History;
 
 type Core<D> = NoteCore<D, MemoryStore, MemoryKeyring>;
 
@@ -43,20 +44,32 @@ fn pair<D: NoteDoc>() -> (Core<D>, Core<D>, NoteId) {
     (a, b, id)
 }
 
+/// Added on two occasions, which is what a blank row asks for.
+fn remember_twice<D: NoteDoc>(core: &mut Core<D>, id: NoteId, text: &str) {
+    core.remember_item(id, text, None, NOW).unwrap();
+    core.remember_item(id, text, None, NOW).unwrap();
+}
+
+fn add_crossed<D: NoteDoc>(core: &mut Core<D>, id: NoteId, text: &str) -> ItemId {
+    let (item, _) = core.add_item(id, text).unwrap();
+    core.set_checked(id, item, true).unwrap();
+    item
+}
+
 // ---------------------------------------------------------------------------
 
 fn what_was_added_comes_back_and_nothing_is_sent<D: NoteDoc>() {
     let (mut a, _, id) = pair::<D>();
     let before = a.unsent(id, None).unwrap().len();
 
-    a.remember_item(id, "Milk", NOW).unwrap();
-    a.remember_item(id, "Bread", NOW).unwrap();
-    a.remember_item(id, "Milk", NOW + 60).unwrap();
+    remember_twice(&mut a, id, "Milk");
+    remember_twice(&mut a, id, "Bread");
+    a.remember_item(id, "Milk", None, NOW + 60).unwrap();
 
     assert_eq!(
         a.suggestions(id, "", 5, NOW).unwrap(),
         ["Milk", "Bread"],
-        "twice is a stronger offer than once"
+        "three times is a stronger offer than twice"
     );
     assert_eq!(
         a.unsent(id, None).unwrap().len(),
@@ -68,8 +81,8 @@ fn what_was_added_comes_back_and_nothing_is_sent<D: NoteDoc>() {
 fn nothing_already_on_the_list_is_suggested<D: NoteDoc>() {
     let (mut a, _, id) = pair::<D>();
     a.add_item(id, "milk").unwrap();
-    a.remember_item(id, "Milk", NOW).unwrap();
-    a.remember_item(id, "Butter", NOW).unwrap();
+    remember_twice(&mut a, id, "Milk");
+    remember_twice(&mut a, id, "Butter");
 
     // Matching a line already on the list is not a suggestion, whatever case it
     // was remembered in.
@@ -79,7 +92,7 @@ fn nothing_already_on_the_list_is_suggested<D: NoteDoc>() {
 fn a_history_belongs_to_one_list<D: NoteDoc>() {
     let (mut a, _, id) = pair::<D>();
     let other = a.create_note(Default::default()).unwrap();
-    a.remember_item(id, "Milk", NOW).unwrap();
+    a.remember_item(id, "Milk", None, NOW).unwrap();
 
     assert_eq!(a.suggestions(id, "mi", 5, NOW).unwrap(), ["Milk"]);
     assert!(
@@ -90,10 +103,11 @@ fn a_history_belongs_to_one_list<D: NoteDoc>() {
 
 fn suggestions_turned_off_learn_nothing_and_offer_nothing<D: NoteDoc>() {
     let (mut a, _, id) = pair::<D>();
-    a.remember_item(id, "Milk", NOW).unwrap();
+    remember_twice(&mut a, id, "Milk");
+    add_crossed(&mut a, id, "Eggs");
     a.set_suggestions_enabled(false).unwrap();
 
-    a.remember_item(id, "Bread", NOW).unwrap();
+    remember_twice(&mut a, id, "Bread");
     assert!(a.suggestions(id, "", 5, NOW).unwrap().is_empty());
 
     // And the setting is a placement, not a note: it travels to this person's
@@ -101,7 +115,7 @@ fn suggestions_turned_off_learn_nothing_and_offer_nothing<D: NoteDoc>() {
     a.set_suggestions_enabled(true).unwrap();
     assert_eq!(
         a.suggestions(id, "", 5, NOW).unwrap(),
-        ["Milk"],
+        ["Milk", "Eggs"],
         "what was learned before the switch is still there"
     );
 }
@@ -109,8 +123,8 @@ fn suggestions_turned_off_learn_nothing_and_offer_nothing<D: NoteDoc>() {
 fn forgetting_one_list_forgets_only_that_list<D: NoteDoc>() {
     let (mut a, _, id) = pair::<D>();
     let other = a.create_note(Default::default()).unwrap();
-    a.remember_item(id, "Milk", NOW).unwrap();
-    a.remember_item(other, "Cable ties", NOW).unwrap();
+    remember_twice(&mut a, id, "Milk");
+    remember_twice(&mut a, other, "Cable ties");
 
     a.forget_history(id).unwrap();
 
@@ -122,8 +136,8 @@ fn forgetting_everything_says_how_much_there_was<D: NoteDoc>() {
     let (mut a, _, id) = pair::<D>();
     let other = a.create_note(Default::default()).unwrap();
     let empty = a.create_note(Default::default()).unwrap();
-    a.remember_item(id, "Milk", NOW).unwrap();
-    a.remember_item(other, "Cable ties", NOW).unwrap();
+    remember_twice(&mut a, id, "Milk");
+    remember_twice(&mut a, other, "Cable ties");
 
     assert_eq!(a.forget_all_history().unwrap(), 2);
     assert!(a.suggestions(id, "", 5, NOW).unwrap().is_empty());
@@ -141,7 +155,7 @@ fn a_note_that_loses_its_history_on_deletion_loses_it_for_good<D: NoteDoc>() {
     // among them — the promise permanent deletion already makes. The note ID is
     // then unknown, so nothing can ask for the history back.
     let (mut a, _, id) = pair::<D>();
-    a.remember_item(id, "Milk", NOW).unwrap();
+    a.remember_item(id, "Milk", None, NOW).unwrap();
     a.forget_note(id).unwrap();
 
     assert!(a.suggestions(id, "", 5, NOW).is_err());
@@ -149,10 +163,106 @@ fn a_note_that_loses_its_history_on_deletion_loses_it_for_good<D: NoteDoc>() {
 
 fn the_newest_spelling_is_the_one_offered<D: NoteDoc>() {
     let (mut a, _, id) = pair::<D>();
-    a.remember_item(id, "oat milk", NOW).unwrap();
-    a.remember_item(id, "Oat milk", NOW + 60).unwrap();
+    a.remember_item(id, "oat milk", None, NOW).unwrap();
+    a.remember_item(id, "Oat milk", None, NOW + 60).unwrap();
 
     assert_eq!(a.suggestions(id, "o", 5, NOW + 60).unwrap(), ["Oat milk"]);
+}
+
+fn what_is_crossed_off_is_offered_and_what_is_open_is_not<D: NoteDoc>() {
+    let (mut a, _, id) = pair::<D>();
+    for line in ["Milk", "Oat milk", "Bread"] {
+        remember_twice(&mut a, id, line);
+    }
+    add_crossed(&mut a, id, "milk");
+    a.add_item(id, " OAT   milk ").unwrap();
+    // Still to do as well as done once: it is on the list.
+    add_crossed(&mut a, id, "Bread");
+    a.add_item(id, "Bread").unwrap();
+
+    assert_eq!(
+        a.suggestions(id, "", 5, NOW).unwrap(),
+        ["Milk"],
+        "in the spelling this person uses"
+    );
+}
+
+fn a_heading_holds_nothing_back<D: NoteDoc>() {
+    let (mut a, _, id) = pair::<D>();
+    remember_twice(&mut a, id, "Bread");
+    let (heading, _) = a.add_heading(id, "Bread").unwrap();
+    assert_eq!(a.suggestions(id, "", 5, NOW).unwrap(), ["Bread"]);
+
+    // Nor is it offered, even with the tick a build that does not know
+    // headings can put on one.
+    a.forget_history(id).unwrap();
+    a.set_checked(id, heading, true).unwrap();
+    assert!(a.suggestions(id, "", 5, NOW).unwrap().is_empty());
+}
+
+fn a_line_crossed_off_by_somebody_else_is_offered_once<D: NoteDoc>() {
+    let (mut a, mut b, id) = pair::<D>();
+    let before = b.unsent(id, None).unwrap().len();
+    add_crossed(&mut b, id, "Rye bread");
+    add_crossed(&mut b, id, "Rye bread");
+    let made: Vec<Vec<u8>> = b
+        .unsent(id, None)
+        .unwrap()
+        .into_iter()
+        .skip(before)
+        .map(|(_, e)| e)
+        .collect();
+    for e in made {
+        a.apply_remote(id, &e).unwrap();
+    }
+
+    // On the first day of this device, with nothing remembered on it.
+    assert_eq!(a.suggestions(id, "", 5, NOW).unwrap(), ["Rye bread"]);
+    assert_eq!(a.suggestions(id, "ry", 5, NOW).unwrap(), ["Rye bread"]);
+    assert_eq!(
+        a.forget_all_history().unwrap(),
+        0,
+        "offering it does not store it"
+    );
+}
+
+fn a_blank_row_leaves_out_what_was_added_once<D: NoteDoc>() {
+    let (mut a, _, id) = pair::<D>();
+    a.remember_item(id, "Mikl", None, NOW).unwrap();
+    assert!(a.suggestions(id, "", 5, NOW).unwrap().is_empty());
+    assert_eq!(a.suggestions(id, "m", 5, NOW).unwrap(), ["Mikl"]);
+}
+
+fn a_corrected_typo_is_forgotten<D: NoteDoc>() {
+    let (mut a, _, id) = pair::<D>();
+    a.remember_item(id, "Mikl", None, NOW).unwrap();
+    a.remember_item(id, "Milk", Some("Mikl"), NOW).unwrap();
+    assert_eq!(a.suggestions(id, "mi", 5, NOW).unwrap(), ["Milk"]);
+}
+
+fn ticking_is_not_a_use<D: NoteDoc>() {
+    let (mut a, _, id) = pair::<D>();
+    a.remember_item(id, "Milk", None, NOW).unwrap();
+    let (item, _) = a.add_item(id, "Milk").unwrap();
+    for checked in [true, false, true] {
+        a.set_checked(id, item, checked).unwrap();
+    }
+    a.remove_item(id, item).unwrap();
+
+    // Added once and gone from the note: were a tick a use, a blank row would
+    // have it.
+    assert!(a.suggestions(id, "", 5, NOW).unwrap().is_empty());
+    assert_eq!(a.suggestions(id, "mi", 5, NOW).unwrap(), ["Milk"]);
+}
+
+/// The row as 0.1.18 wrote it, byte for byte: its shape has not changed, and a
+/// history kept since then is what the first suggestions are made of.
+#[test]
+fn a_history_written_by_an_earlier_release_is_read() {
+    let raw = br#"{"v":1,"entries":[{"text":"Milk","count":2,"last":34560000}]}"#;
+    let history = History::open(raw);
+    assert_eq!(history.suggest("", NOW, 5, &[], &[]), ["Milk"]);
+    assert_eq!(history.to_bytes(), raw);
 }
 
 // ---------------------------------------------------------------------------
@@ -188,4 +298,10 @@ both_backends!(
     forgetting_everything_says_how_much_there_was,
     a_note_that_loses_its_history_on_deletion_loses_it_for_good,
     the_newest_spelling_is_the_one_offered,
+    what_is_crossed_off_is_offered_and_what_is_open_is_not,
+    a_heading_holds_nothing_back,
+    a_line_crossed_off_by_somebody_else_is_offered_once,
+    a_blank_row_leaves_out_what_was_added_once,
+    a_corrected_typo_is_forgotten,
+    ticking_is_not_a_use,
 );

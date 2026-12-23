@@ -201,14 +201,18 @@ abstract class NoteCore {
   /// tell a finished line from a half-typed one. It is this device's own
   /// memory — no envelope, nothing for a collaborator or the relay to see —
   /// and it is per note, so one list's history is not a profile of a person.
-  Future<void> rememberItem(String text);
+  ///
+  /// [replacing] is what the row said when it was last left. Its use moves to
+  /// [text], so a corrected typo is not remembered beside the correction.
+  Future<void> rememberItem(String text, {String? replacing});
 
   /// The lines to offer back for this note, best first, at most [limit].
   ///
-  /// [prefix] is what has been typed so far: empty for a strip of suggestions
-  /// beside a blank row, otherwise the half-typed line being completed.
-  /// Anything the note already says is left out. Empty when this person has
-  /// turned suggestions off, which the library setting holds.
+  /// [prefix] is what has been typed so far: empty for a blank row, otherwise
+  /// the half-typed line being completed. A blank row is offered only what was
+  /// added more than once or is crossed off. Items still open are left out, and
+  /// crossed-off ones are offered whoever wrote them. Empty when this person
+  /// has turned suggestions off, which the library setting holds.
   Future<List<String>> suggestions(String prefix, {int limit = 5});
 
   /// Forget what this person has added to this note.
