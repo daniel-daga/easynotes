@@ -75,10 +75,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const _SectionTitle('Lists'),
           SwitchListTile(
             key: const Key('suggestions-setting'),
-            title: const Text('Remember what I add'),
+            title: const Text('Suggest what I add'),
             subtitle: const Text(
-              'Keeps a list of the things you add to each list, for '
-              'suggestions. Kept on this device, never sent anywhere.',
+              'When you start a new line, offers what you often add to that '
+              'list and what is crossed off on it. What you add is remembered '
+              'on this device and never sent anywhere.',
             ),
             value: whileOpen(() => widget.library.suggestionsEnabled, false),
             onChanged: (on) async {
