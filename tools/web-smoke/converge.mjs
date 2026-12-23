@@ -35,7 +35,8 @@ const browser = await chromium.launch({
 });
 
 // A tab whose main thread is stuck answers no `evaluate`, and nothing in
-// Playwright times one out, so the whole run is given a ceiling instead.
+// Playwright times one out. So each tab is asked for a sign of life every few
+// seconds (see [device]), and the whole run is given a ceiling as well.
 const started = Date.now();
 const elapsed = () => Math.round((Date.now() - started) / 1000);
 let currentStep = 'browser startup';
@@ -44,11 +45,18 @@ const step = what => {
   console.log(`--    ${what} (${elapsed()}s)`);
 };
 const devices = [];
-setTimeout(async () => {
-  console.error(`\ngave up after ${elapsed()}s: a tab stopped answering`);
+let givingUp = false;
+async function giveUp(why) {
+  if (givingUp) return;
+  givingUp = true;
+  console.error(`\ngave up after ${elapsed()}s: ${why}`);
   await Promise.race([diagnose(), new Promise(r => setTimeout(r, 30_000))]);
   process.exit(2);
-}, 6 * 60_000).unref();
+}
+setTimeout(() => giveUp('not done in six minutes'), 6 * 60_000).unref();
+/// How long a tab's page thread may go without answering before the run ends.
+/// Far more than any one thing the app does on it.
+const STUCK_AFTER = 30_000;
 
 /// Where each tab is stuck: the page thread's stack and every worker's,
 /// paused through the DevTools protocol, which answers even when the page
@@ -60,44 +68,61 @@ async function diagnose() {
   ).join('\n');
   for (const d of devices) {
     console.error(`\n${d.name}: heap ${d.heap.slice(-4).join(', ') || 'never sampled'}`);
+    for (const crash of d.crashes) console.error(`  page error: ${crash.slice(0, 6000)}`);
+    for (const error of d.errors) console.error(`  logged: ${error.slice(0, 6000)}`);
     try {
-      const cdp = await d.context.newCDPSession(d.page);
-      await cdp.send('Debugger.enable');
+      // Attached while the page still answered: see [device].
+      const cdp = await d.debug;
       const paused = new Promise(r => cdp.once('Debugger.paused', r));
       await cdp.send('Debugger.pause');
-      console.error(`  page thread:\n${frames(await paused)}`);
+      const stack = await Promise.race([
+        paused,
+        new Promise((_, no) => setTimeout(() => no(new Error('did not pause')), 5_000)),
+      ]);
+      console.error(`  page thread:\n${frames(stack)}`);
     } catch (e) {
       console.error(`  page thread: ${e.message}`);
     }
+    const workers = await Promise.all(d.workers.map(async w => `  ${w.name}:\n${frames(await w.pause())}`));
+    for (const stack of new Set(workers)) console.error(stack);
   }
-  // Workers are not pages, so they are reached through the browser's own
-  // session and messages relayed to each.
-  const cdp = await browser.newBrowserCDPSession();
-  const { targetInfos } = await cdp.send('Target.getTargets');
-  for (const worker of targetInfos.filter(t => /worker/.test(t.type))) {
-    try {
-      const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: worker.targetId, flatten: false });
-      const replies = new Map();
-      let paused;
-      cdp.on('Target.receivedMessageFromTarget', m => {
-        if (m.sessionId !== sessionId) return;
-        const msg = JSON.parse(m.message);
-        if (msg.method === 'Debugger.paused') paused?.(msg.params);
-        else replies.get(msg.id)?.(msg);
-      });
-      let id = 0;
-      const send = (method, params = {}) => new Promise(r => {
-        replies.set(++id, r);
-        cdp.send('Target.sendMessageToTarget', { sessionId, message: JSON.stringify({ id, method, params }) });
-      });
-      const stopped = new Promise(r => { paused = r; });
-      await send('Debugger.enable');
-      await send('Debugger.pause');
-      console.error(`  ${worker.type} ${worker.url.split('/').pop()}:\n${frames(await stopped)}`);
-    } catch (e) {
-      console.error(`  ${worker.type}: ${e.message}`);
-    }
-  }
+}
+
+/// Attach a debugger to [page] and to every worker it starts, before anything
+/// can go wrong: a thread that is already stuck never answers a debugger that
+/// asks to attach, but one attached earlier can still pause it.
+async function watchThreads(d, page) {
+  const cdp = await d.context.newCDPSession(page);
+  d.workers = [];
+  // Workers are not pages: messages to each go through the page's session.
+  const sessions = new Map();
+  cdp.on('Target.receivedMessageFromTarget', m => sessions.get(m.sessionId)?.(JSON.parse(m.message)));
+  cdp.on('Target.attachedToTarget', ({ sessionId, targetInfo }) => {
+    let paused, id = 0;
+    sessions.set(sessionId, msg => {
+      if (msg.method === 'Debugger.paused') paused?.(msg.params);
+      if (msg.method === 'Runtime.exceptionThrown') {
+        d.errors.push(`[${currentStep}] worker: ${msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text}`);
+      }
+    });
+    const send = (method, params = {}) => cdp.send('Target.sendMessageToTarget', {
+      sessionId, message: JSON.stringify({ id: ++id, method, params }),
+    }).catch(() => {});
+    send('Runtime.enable');
+    send('Debugger.enable');
+    d.workers.push({
+      name: `${targetInfo.type} ${targetInfo.url.split('/').pop()}`,
+      pause: () => new Promise(done => {
+        paused = done;
+        // An idle worker runs nothing to pause in.
+        setTimeout(() => done({ callFrames: [{ functionName: '<idle>', url: '', location: { lineNumber: 0 } }] }), 3_000);
+        send('Debugger.pause');
+      }),
+    });
+  });
+  await cdp.send('Debugger.enable');
+  await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: false });
+  return cdp;
 }
 
 /// One device: its own context, so its own storage and its own account. Tall
@@ -135,14 +160,17 @@ async function device(name) {
       this.dispatchEvent(new Event('change', { bubbles: true }));
     };
   });
-  const d = { name, context, crashes: [], errors: [], heap: [] };
+  const d = { name, context, crashes: [], errors: [], heap: [], workers: [] };
   devices.push(d);
   // A tab the test has deliberately taken offline will still try to reach the
   // relay, and the browser logs the failed request as a console error. That is
   // the condition under test, not an app error, so it is not counted.
   const offlineNoise = /net::ERR_(INTERNET_DISCONNECTED|NETWORK_CHANGED)/;
   // Every tab the device opens, including the one a link is opened in later.
+  await context.addInitScript(() => { Error.stackTraceLimit = 200; });
   context.on('page', page => {
+    d.debug = watchThreads(d, page);
+    d.debug.catch(() => {});
     page.on('pageerror', e => d.crashes.push(e.message));
     page.on('console', m => m.type() === 'error' &&
       !offlineNoise.test(m.text()) &&
@@ -160,7 +188,11 @@ async function device(name) {
   setInterval(async () => {
     try {
       if (sampled !== d.page) [sampled, heap] = [d.page, await context.newCDPSession(d.page)];
-      const h = await heap.send('Runtime.getHeapUsage');
+      const asked = d.page;
+      const stuck = setTimeout(() => {
+        if (asked === d.page && !asked.isClosed()) giveUp(`${d.name}'s tab stopped answering`);
+      }, STUCK_AFTER);
+      const h = await heap.send('Runtime.getHeapUsage').finally(() => clearTimeout(stuck));
       d.heap.push(`${elapsed()}s ${Math.round(h.usedSize / 2 ** 20)} MiB`);
     } catch {
       // A closed or crashed tab: the next sample tries the current one.
@@ -220,17 +252,21 @@ async function setUpSharing(d, name) {
 /// here never has more.
 async function cardWith(d, want, timeout = 30_000, not = []) {
   if ((await texts(d)).includes('Back')) await tap(d, /^Back$/);
-  return (await find(
+  const card = (await find(
     d,
     n => want.every(item => n.text.includes(item))
       && !not.some(item => n.text.includes(item)),
     { timeout },
   )).text;
+  // Who the note is shared with is everybody but the reader, so it differs
+  // between two tabs that show the same note.
+  return card.split('\n').filter(line => !line.startsWith('Shared with ')).join('\n');
 }
 
-/// Open the list again from its card.
+/// Open the list again from its card, by an item that is never ticked: the card
+/// leaves ticked ones out, and milk gets ticked on the way.
 async function reopen(d) {
-  await tap(d, /milk/);
+  await tap(d, /bread/);
   await find(d, n => n.text.trim() === 'Checklist item');
 }
 
@@ -251,8 +287,7 @@ async function switchKind(d, to) {
   const [from, then] = to === 'text'
     ? ['Hide checkboxes', 'Show checkboxes']
     : ['Show checkboxes', 'Hide checkboxes'];
-  // Open the card by an item that is not ticked: a ticked row can be hidden,
-  // and this test opens the note after ticking milk.
+  // By bread for the same reason as [reopen].
   await tap(d, /bread/);
   await tap(d, new RegExp(`^${from}$`));
   await find(d, n => n.text.trim() === then);
@@ -362,8 +397,8 @@ check(
 );
 // --- One switches it to text, the other back to a list -----------------------
 // The switch is one edit on the note's own document, so it is shared: the
-// other person's card follows. Ticks do not survive the trip to text, as in
-// Keep, so the list that comes back has four items and none of them done.
+// other person's card follows. A tick makes the trip as `[x]`, so the list that
+// comes back still has milk done.
 step('A switches the list to text');
 await switchKind(a, 'text');
 const asText = [
@@ -371,14 +406,14 @@ const asText = [
   await cardWith(b, ['apples', 'butter'], 60_000, ['done']),
 ];
 check(
-  asText[0] === asText[1] && !asText[0].includes('•'),
+  asText[0] === asText[1] && !asText[0].includes('•') && asText[0].includes('[x] milk'),
   `A's switch to text reached B, with no bullets and no tally: ${JSON.stringify(asText[0])}`,
 );
 step('B switches it back to a checklist');
 await switchKind(b, 'checklist');
 const asList = [
-  await cardWith(b, ['• apples', '• butter', '0 of 4 done'], 30_000),
-  await cardWith(a, ['• apples', '• butter', '0 of 4 done'], 60_000),
+  await cardWith(b, ['• apples', '• butter', '1 of 4 done'], 30_000),
+  await cardWith(a, ['• apples', '• butter', '1 of 4 done'], 60_000),
 ];
 check(
   asList[0] === asList[1],

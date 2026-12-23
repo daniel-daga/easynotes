@@ -1296,6 +1296,30 @@ void main() {
       expect(find.text('Anna'), findsOneWidget);
     });
 
+    // The note list polls every link too, less often. When its check is the
+    // one that lets somebody in, the core has forgotten the invite by this
+    // screen's next look.
+    testWidgets('a join another check finished is announced all the same', (
+      tester,
+    ) async {
+      final invites = FakeNoteLibrary()..setUpSharing();
+      await pumpScreen(tester, FakeNoteCore(), invites: invites);
+      final id = await makeLink(tester, invites);
+
+      invites.fakeOpened(id, name: 'Anna');
+      expect((await invites.checkInvite(id)).joined, 'Anna');
+      await tester.pump(invitePollInterval);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Anna joined. They can open this note now.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(Key('invite-link-$id')), findsNothing);
+      await tester.tap(find.byKey(const Key('share-done')));
+      await tester.pumpAndSettle();
+    });
+
     testWidgets(
       'somebody on their way in is shown until this device is online',
       (tester) async {

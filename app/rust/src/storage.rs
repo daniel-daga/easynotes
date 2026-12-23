@@ -6,10 +6,10 @@
 //! is handed the batches, by `Library::take_storage_batches`.
 //!
 //! Plain Rust behind a lock and not one byte of JavaScript, which is the whole
-//! reason it exists. On the web, flutter_rust_bridge runs a `#[frb(sync)]` or
-//! `async` method on the page's own thread and every other method on a Web
-//! Worker, so the methods that write to the store and the method that drains it
-//! are not on the same thread. Bytes behind a `Mutex` cross that; an
+//! reason it exists. On the web, a `#[frb(sync)]` method runs on the page's own
+//! thread and every other method on a Web Worker ([`crate::executor`]), so the
+//! methods that write to the store and the method that drains it are not on the
+//! same thread. Bytes behind a `Mutex` cross that; an
 //! `IDBDatabase` does not.
 
 use crate::api::notes::{StorageArea, StorageBatch};
