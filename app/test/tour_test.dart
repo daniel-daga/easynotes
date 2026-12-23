@@ -160,6 +160,10 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.byKey(const Key('tour-entry')), 100);
+    // All of it: that stops at the row's first edge, and the tap is in the
+    // middle.
+    await tester.ensureVisible(find.byKey(const Key('tour-entry')));
+    await tester.pumpAndSettle();
     await tap(tester, 'tour-entry');
     expect(stop(1), findsOneWidget);
   });

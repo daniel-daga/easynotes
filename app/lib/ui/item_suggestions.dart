@@ -1,6 +1,6 @@
-/// The lines offered back for the checklist row being typed in, and the bar
-/// that shows them above a phone's keyboard
-/// ([ADR 0043](../../../docs/decisions.md#adr-0043)).
+/// The lines offered back for the checklist row being typed in, and the two ways
+/// they are shown: a bar above a phone's keyboard, and a menu under the row on
+/// desktop ([ADR 0043](../../../docs/decisions.md#adr-0043)).
 ///
 /// A suggestion only ever finishes the row that has the keyboard. The row says
 /// what it holds, this asks the core, and accepting one hands the words back to
@@ -8,14 +8,17 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/semantics.dart';
 
 /// Whether suggestions are shown in the toolbar's place: where the keyboard is
 /// on the screen, which a phone's browser is as well. The window's width says
-/// nothing about that.
+/// nothing about that. Everywhere else they are a menu.
 bool get suggestionsAboveKeyboard =>
     defaultTargetPlatform == TargetPlatform.android ||
     defaultTargetPlatform == TargetPlatform.iOS;
@@ -43,6 +46,11 @@ class ItemSuggestions extends ChangeNotifier {
   /// The row [_lines] was asked for.
   Object? _linesFor;
 
+  /// Whether the menu is open, and the line the arrow keys are on in it. The
+  /// bar has neither: it is there whenever there are lines.
+  bool _open = false;
+  String? _chosen;
+
   bool _asking = false;
   bool _askAgain = false;
   bool _disposed = false;
@@ -58,7 +66,12 @@ class ItemSuggestions extends ChangeNotifier {
     _row = row;
     _prefix = prefix;
     _accept = accept;
+    // A new blank row does not open the menu: it would cover the rows under it
+    // on every Enter.
+    _open = _key(prefix).isNotEmpty;
+    _chosen = null;
     unawaited(_question());
+    _changed();
   }
 
   /// [row] has the keyboard and there is nothing to finish in it: it had words
@@ -88,8 +101,74 @@ class ItemSuggestions extends ChangeNotifier {
   /// Put [line] in the row it was offered for. Nothing happens if the keyboard
   /// has moved on since: the lines still showing are the last row's.
   void accept(String line) {
-    if (_row != null && _row == _linesFor) _accept?.call(line);
+    if (_row == null || _row != _linesFor) return;
+    _open = false;
+    _chosen = null;
+    _accept?.call(line);
+    _changed();
   }
+
+  // -- the menu -------------------------------------------------------------
+
+  /// What the menu under [row] says: nothing while it is closed.
+  ///
+  /// Narrowed here as well as by the core, whose answer is a moment behind the
+  /// letters: a menu that opened on the last answer would show lines that do
+  /// not start with what was typed.
+  List<String> menuFor(Object row) {
+    if (!_open || row != _row || row != _linesFor) return const [];
+    final typed = _key(_prefix);
+    return [
+      for (final line in _lines)
+        if (_key(line).startsWith(typed)) line,
+    ];
+  }
+
+  /// The line Enter would take in [row], if the arrow keys are on one.
+  String? chosenFor(Object row) =>
+      _chosen != null && menuFor(row).contains(_chosen) ? _chosen : null;
+
+  /// Down: open the menu on a blank row, or move down in an open one. False
+  /// when it is nothing to do with the menu.
+  bool down(Object row) {
+    if (row != _row) return false;
+    if (!_open) {
+      if (_key(_prefix).isNotEmpty) return false;
+      if (row == _linesFor && _lines.isEmpty) return false;
+      _open = true;
+    } else {
+      final lines = menuFor(row);
+      if (lines.isEmpty) return false;
+      final at = lines.indexOf(chosenFor(row) ?? '');
+      _chosen = lines[math.min(at + 1, lines.length - 1)];
+    }
+    _changed();
+    return true;
+  }
+
+  /// Up: move up, and from the first line back to nothing chosen.
+  bool up(Object row) {
+    final chosen = chosenFor(row);
+    if (chosen == null) return false;
+    final lines = menuFor(row);
+    final at = lines.indexOf(chosen);
+    _chosen = at == 0 ? null : lines[at - 1];
+    _changed();
+    return true;
+  }
+
+  /// Escape: close the menu until what the row says changes.
+  bool escape(Object row) {
+    if (menuFor(row).isEmpty) return false;
+    _open = false;
+    _chosen = null;
+    _changed();
+    return true;
+  }
+
+  /// A line as the core compares it.
+  static String _key(String text) =>
+      text.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
 
   /// Give the toolbar back for as long as this row has the keyboard.
   void close() {
@@ -127,7 +206,21 @@ class ItemSuggestions extends ChangeNotifier {
     _linesFor = row;
     if (lines.isEmpty && _lines.isEmpty) return;
     _lines = lines;
-    notifyListeners();
+    _changed();
+  }
+
+  /// Somebody else's edit reaches the row, and so this, while the note is being
+  /// built, which is too late to ask for another build of the same frame.
+  void _changed() {
+    if (_disposed) return;
+    final scheduler = SchedulerBinding.instance;
+    if (scheduler.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      scheduler.addPostFrameCallback((_) {
+        if (!_disposed) notifyListeners();
+      });
+    } else {
+      notifyListeners();
+    }
   }
 
   @override
@@ -218,4 +311,176 @@ class SuggestionBar extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// [child], a row's text field, with the menu of suggestions under it while it
+/// is open.
+///
+/// The menu lies over the rows below and is not one of them. The keyboard focus
+/// stays in the field: the row passes the arrow keys on, and what they reach is
+/// announced, since focus never gets there for a screen reader to follow.
+class SuggestionMenu extends StatefulWidget {
+  const SuggestionMenu({
+    super.key,
+    required this.suggestions,
+    required this.row,
+    required this.child,
+  });
+
+  /// Null for a row nothing is offered in.
+  final ItemSuggestions? suggestions;
+
+  /// What the row calls itself to [suggestions].
+  final Object row;
+  final Widget child;
+
+  @override
+  State<SuggestionMenu> createState() => _SuggestionMenuState();
+}
+
+class _SuggestionMenuState extends State<SuggestionMenu> {
+  static const double _maxWidth = 360;
+  static const double _lineHeight = 40;
+  static const double _padding = 8;
+
+  final _portal = OverlayPortalController();
+  final _link = LayerLink();
+  List<String> _lines = const [];
+  String? _chosen;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.suggestions?.addListener(_update);
+  }
+
+  @override
+  void didUpdateWidget(SuggestionMenu old) {
+    super.didUpdateWidget(old);
+    if (old.suggestions == widget.suggestions) return;
+    old.suggestions?.removeListener(_update);
+    widget.suggestions?.addListener(_update);
+    // Not now: showing or hiding is not allowed while building.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _update();
+    });
+  }
+
+  @override
+  void dispose() {
+    widget.suggestions?.removeListener(_update);
+    super.dispose();
+  }
+
+  void _update() {
+    final lines = widget.suggestions?.menuFor(widget.row) ?? const [];
+    final chosen = widget.suggestions?.chosenFor(widget.row);
+    // Every row listens, and all but one have nothing to do.
+    if (lines.isEmpty && _lines.isEmpty) return;
+    if (lines.isNotEmpty && _lines.isEmpty) {
+      _announce(
+        lines.length == 1 ? '1 suggestion' : '${lines.length} suggestions',
+      );
+    } else if (chosen != null && chosen != _chosen) {
+      _announce('$chosen, ${lines.indexOf(chosen) + 1} of ${lines.length}');
+    }
+    setState(() {
+      _lines = lines;
+      _chosen = chosen;
+    });
+    lines.isEmpty ? _portal.hide() : _portal.show();
+  }
+
+  void _announce(String message) => unawaited(
+    SemanticsService.sendAnnouncement(
+      View.of(context),
+      message,
+      Directionality.of(context),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => OverlayPortal(
+    controller: _portal,
+    overlayChildBuilder: _menu,
+    child: CompositedTransformTarget(link: _link, child: widget.child),
+  );
+
+  Widget _menu(BuildContext overlay) {
+    final field = context.findRenderObject()! as RenderBox;
+    final window = MediaQuery.sizeOf(overlay);
+    final top = field.localToGlobal(Offset.zero).dy;
+    final below = window.height - top - field.size.height;
+    final line = math.max(
+      _lineHeight,
+      MediaQuery.textScalerOf(overlay).scale(20) + 16,
+    );
+    // Over the rows above instead, for a row at the foot of the window.
+    final above = below < _lines.length * line + 2 * _padding && top > below;
+    final scheme = Theme.of(overlay).colorScheme;
+    return Positioned(
+      width: math.min(field.size.width, _maxWidth),
+      child: CompositedTransformFollower(
+        link: _link,
+        showWhenUnlinked: false,
+        targetAnchor: above ? Alignment.topLeft : Alignment.bottomLeft,
+        followerAnchor: above ? Alignment.bottomLeft : Alignment.topLeft,
+        // A click here is not one outside the field, which would take the
+        // keyboard away before the click lands; and Tab does not stop here.
+        child: TextFieldTapRegion(
+          child: ExcludeFocus(
+            child: Material(
+              key: const Key('suggestion-menu'),
+              elevation: 3,
+              color: scheme.surfaceContainer,
+              borderRadius: BorderRadius.circular(4),
+              clipBehavior: Clip.antiAlias,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: above ? top : below),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(vertical: _padding),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final text in _lines) _line(overlay, text, line),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _line(BuildContext overlay, String text, double height) {
+    final scheme = Theme.of(overlay).colorScheme;
+    final chosen = text == _chosen;
+    return Semantics(
+      button: true,
+      selected: chosen,
+      child: Ink(
+        color: chosen ? scheme.secondaryContainer : null,
+        child: InkWell(
+          key: Key('suggestion:$text'),
+          onTap: () => widget.suggestions?.accept(text),
+          child: Container(
+            height: height,
+            alignment: AlignmentDirectional.centerStart,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: chosen
+                  ? TextStyle(color: scheme.onSecondaryContainer)
+                  : null,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

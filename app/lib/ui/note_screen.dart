@@ -603,7 +603,7 @@ class _NoteScreenState extends State<NoteScreen> {
     appIsForeground.removeListener(_onForeground);
     unawaited(_releasePlayback?.call());
     if (_audioPlayer case final player?) unawaited(player.dispose());
-    _suggestions?.dispose();
+    _suggestions.dispose();
     // A set: an item Enter made is under its stand-in ID and its own.
     for (final focus in _itemFocusNodes.values.toSet()) {
       focus.dispose();
@@ -661,11 +661,9 @@ class _NoteScreenState extends State<NoteScreen> {
 
   // -- what this person adds over and over ---------------------------------
 
-  /// What is offered for the row being added, above the keyboard. Nothing is
-  /// asked where there is no such place for it yet (#136).
-  late final ItemSuggestions? _suggestions = suggestionsAboveKeyboard
-      ? ItemSuggestions(widget.core.suggestions)
-      : null;
+  /// What is offered for the row being added: above the keyboard on a phone,
+  /// and in a menu under the row on desktop.
+  late final _suggestions = ItemSuggestions(widget.core.suggestions);
 
   /// A row was left with [text] in it, having said [was] before. This is where
   /// a line is remembered, and where a `# ` at the start turns the row into a
@@ -1603,14 +1601,10 @@ class _NoteScreenState extends State<NoteScreen> {
     );
   }
 
-  /// [toolbar], where suggestions take its place while there are any.
-  Widget _withSuggestions(Widget toolbar) => switch (_suggestions) {
-    final suggestions? => SuggestionBar(
-      suggestions: suggestions,
-      toolbar: toolbar,
-    ),
-    null => toolbar,
-  };
+  /// [toolbar], where a phone's suggestions take its place while there are any.
+  Widget _withSuggestions(Widget toolbar) => suggestionsAboveKeyboard
+      ? SuggestionBar(suggestions: _suggestions, toolbar: toolbar)
+      : toolbar;
 
   Widget _screen(NoteView note, NoteSummary? summary) {
     final isText = note.kind == NoteKind.text;
@@ -2326,6 +2320,11 @@ class _ItemRowState extends State<_ItemRow> {
   /// remembers it as typing, and the next one opens under it.
   void _acceptSuggestion(String line) {
     if (_submitting) return;
+    _fillWith(line);
+    unawaited(_submit());
+  }
+
+  void _fillWith(String line) {
     // Not as something typed: that would clear the suggestions before the next
     // row has its own, and a quick second tap would land on the toolbar.
     _controller.removeListener(_suggest);
@@ -2334,7 +2333,30 @@ class _ItemRowState extends State<_ItemRow> {
       selection: TextSelection.collapsed(offset: line.length),
     );
     _controller.addListener(_suggest);
-    unawaited(_submit());
+  }
+
+  /// The keys the menu of suggestions answers to while it is this row's. Enter
+  /// is not one of them: it reaches the row as the field's action, and
+  /// [_submit] looks for a chosen line there.
+  bool _menuKey(KeyEvent event) {
+    final suggestions = widget.suggestions;
+    if (suggestions == null || suggestionsAboveKeyboard) return false;
+    if (event is KeyUpEvent) return false;
+    // An input method is picking a word with the same keys.
+    if (_controller.value.isComposingRangeValid) return false;
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isShiftPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed) {
+      return false;
+    }
+    return switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowDown => suggestions.down(this),
+      LogicalKeyboardKey.arrowUp => suggestions.up(this),
+      LogicalKeyboardKey.escape => suggestions.escape(this),
+      _ => false,
+    };
   }
 
   void _onFocusChange() {
@@ -2414,6 +2436,9 @@ class _ItemRowState extends State<_ItemRow> {
 
   Future<void> _submit() async {
     if (_submitting) return;
+    if (widget.suggestions?.chosenFor(this) case final chosen?) {
+      _fillWith(chosen);
+    }
     // Where the caret is at Enter, read before anything can move it. A
     // selection is typed over, as any key would.
     final value = _controller.value;
@@ -2565,6 +2590,17 @@ class _ItemRowState extends State<_ItemRow> {
     super.dispose();
   }
 
+  /// [field], where the suggestions are a menu under it. Around every row's
+  /// field and not only one that has suggestions: a field that moved in the
+  /// tree when its row is crossed off would lose the keyboard.
+  Widget _withMenu(Widget field) => suggestionsAboveKeyboard
+      ? field
+      : SuggestionMenu(
+          suggestions: widget.suggestions,
+          row: this,
+          child: field,
+        );
+
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
@@ -2605,37 +2641,41 @@ class _ItemRowState extends State<_ItemRow> {
             unawaited(widget.onBackspaceEmpty());
             return KeyEventResult.handled;
           }
-          return KeyEventResult.ignored;
+          return _menuKey(event)
+              ? KeyEventResult.handled
+              : KeyEventResult.ignored;
         },
-        child: TextField(
-          key: Key('text:${widget.fieldId}'),
-          controller: _controller,
-          focusNode: _focus,
-          textInputAction: widget.onSubmitted == null
-              ? null
-              : TextInputAction.next,
-          decoration: const InputDecoration(
-            border: InputBorder.none,
-            isDense: true,
+        child: _withMenu(
+          TextField(
+            key: Key('text:${widget.fieldId}'),
+            controller: _controller,
+            focusNode: _focus,
+            textInputAction: widget.onSubmitted == null
+                ? null
+                : TextInputAction.next,
+            decoration: const InputDecoration(
+              border: InputBorder.none,
+              isDense: true,
+            ),
+            style: item.checked
+                ? TextStyle(
+                    decoration: TextDecoration.lineThrough,
+                    color: Theme.of(context).disabledColor,
+                  )
+                : null,
+            onChanged: _write,
+            onSubmitted: widget.onSubmitted == null && widget.onSplit == null
+                ? (_) => _commit()
+                : (_) => _submit(),
+            // Enter moves the keyboard to the item it makes, and nowhere else.
+            // Flutter's default for `next` would move it at once to whatever
+            // field happens to come next, and for `done` it would close the
+            // keyboard before a split could hand it to the new row.
+            onEditingComplete:
+                widget.onSubmitted == null && widget.onSplit == null
+                ? null
+                : () {},
           ),
-          style: item.checked
-              ? TextStyle(
-                  decoration: TextDecoration.lineThrough,
-                  color: Theme.of(context).disabledColor,
-                )
-              : null,
-          onChanged: _write,
-          onSubmitted: widget.onSubmitted == null && widget.onSplit == null
-              ? (_) => _commit()
-              : (_) => _submit(),
-          // Enter moves the keyboard to the item it makes, and nowhere else.
-          // Flutter's default for `next` would move it at once to whatever
-          // field happens to come next, and for `done` it would close the
-          // keyboard before a split could hand it to the new row.
-          onEditingComplete:
-              widget.onSubmitted == null && widget.onSplit == null
-              ? null
-              : () {},
         ),
       ),
       trailing: _focus.hasFocus
