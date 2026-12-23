@@ -15,6 +15,18 @@
 //! hardware list. The upgrade path is a second scope summed over notes, not a
 //! change to the shape below.
 //!
+//! ## What counts as a use
+//!
+//! A line this person added, once, when they leave its row. Ticking it off is
+//! not a second use: it would count every line twice, and count mis-taps and
+//! other people's lines with them. Correcting a line moves its use to the new
+//! words, so a typo that was fixed is forgotten rather than offered back.
+//!
+//! What is crossed off on the note is offered too, whoever wrote it, because a
+//! list reused by ticking is where "Milk" is wanted again. That is read from the
+//! note each time and never stored here
+//! ([ADR 0043](../../docs/decisions.md#adr-0043)).
+//!
 //! ## Why the caller supplies the clock
 //!
 //! This crate also compiles for the browser, where `SystemTime` is not
@@ -27,6 +39,8 @@
 //! key or a half-written row costs suggestions, not a note. Deleting the note
 //! deletes it (every metadata row goes with [`crate::store::OpStore::forget`]),
 //! which is exactly the promise permanent deletion already makes.
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -45,6 +59,14 @@ pub const MAX_TEXT_CHARS: usize = 120;
 const HALF_LIFE_DAYS: f64 = 60.0;
 
 const SECONDS_PER_DAY: f64 = 86_400.0;
+
+/// What being crossed off on the note adds to a line's score: one fresh use.
+const CROSSED_OFF: f64 = 1.0;
+
+/// How often a line has to have been added to be offered on a blank row, unless
+/// it is crossed off on the note. A line added once may be a typo, and a blank
+/// row says nothing yet about what is wanted.
+const BLANK_ROW_COUNT: u32 = 2;
 
 /// One remembered line: what it says, how often it was added, and when last.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,7 +105,7 @@ impl Default for History {
 /// "Milk", and folding it would offer back their own line in lower case. Matching
 /// folds case instead ([`fold`]).
 pub fn normalise(text: &str) -> Option<String> {
-    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let collapsed = collapse(text);
     if collapsed.is_empty() {
         return None;
     }
@@ -105,11 +127,29 @@ pub fn normalise(text: &str) -> Option<String> {
     Some(out)
 }
 
+fn collapse(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// A line as matching sees it. Lower case is enough for the languages this app
 /// ships in; the ß/ss fold and full Unicode case folding are deliberately not
 /// here, because a suggestion list is a convenience and not an index.
 fn fold(text: &str) -> String {
     text.to_lowercase()
+}
+
+/// What two spellings of one line have in common, or `None` for a blank one.
+fn key(text: &str) -> Option<String> {
+    normalise(text).map(|text| fold(&text))
+}
+
+/// One line that could be offered, and what ranks it.
+struct Candidate {
+    text: String,
+    count: u32,
+    last: i64,
+    score: f64,
+    crossed: bool,
 }
 
 impl History {
@@ -133,12 +173,20 @@ impl History {
 
     /// Remember one committed line, as this person typed it.
     ///
+    /// `replacing` is what the row said when it was last left, if it said
+    /// anything: the use counted for that moves to `text`. A line this history
+    /// does not know has no use to move, which is not an error.
+    ///
     /// Returns nothing: a line that is not worth remembering is not an error,
-    /// it is a line that is not worth remembering.
-    pub fn learn(&mut self, text: &str, now: i64) {
+    /// it is a line that is not worth remembering. Clearing a row is one of
+    /// those, and takes nothing away either.
+    pub fn learn(&mut self, text: &str, replacing: Option<&str>, now: i64) {
         let Some(text) = normalise(text) else {
             return;
         };
+        if let Some(old) = replacing.and_then(key) {
+            self.take_back(&old);
+        }
         let folded = fold(&text);
         match self.entries.iter_mut().find(|e| fold(&e.text) == folded) {
             Some(entry) => {
@@ -155,6 +203,18 @@ impl History {
             }),
         }
         self.trim(now);
+    }
+
+    /// Take one use from the line matching `folded`, and forget it at none.
+    fn take_back(&mut self, folded: &str) {
+        let Some(at) = self.entries.iter().position(|e| fold(&e.text) == folded) else {
+            return;
+        };
+        let entry = &mut self.entries[at];
+        entry.count = entry.count.saturating_sub(1);
+        if entry.count == 0 {
+            self.entries.remove(at);
+        }
     }
 
     /// Drop the least useful entries until the history fits [`MAX_ENTRIES`].
@@ -174,29 +234,72 @@ impl History {
 
     /// The lines to offer, best first, at most `limit`.
     ///
-    /// `prefix` is what has been typed so far: empty for a strip of suggestions
-    /// beside a blank row, otherwise the half-typed line being completed.
-    /// `exclude` is what the note already says — a suggestion the list already
-    /// has is not a suggestion.
+    /// `prefix` is what has been typed so far: empty for a blank row, otherwise
+    /// the half-typed line being completed. `open` is what is still to do on the
+    /// note, which is never offered, and `crossed` what is crossed off on it,
+    /// which is offered whether or not it was ever remembered here.
     pub fn suggest(
         &self,
         prefix: &str,
         now: i64,
         limit: usize,
-        exclude: impl Fn(&str) -> bool,
+        open: &[&str],
+        crossed: &[&str],
     ) -> Vec<String> {
-        let wanted = fold(prefix.trim());
-        let mut ranked: Vec<&Entry> = self
-            .entries
-            .iter()
-            .filter(|entry| {
-                let folded = fold(&entry.text);
-                folded.starts_with(&wanted) && folded != wanted && !exclude(&entry.text)
+        let mut candidates: BTreeMap<String, Candidate> = BTreeMap::new();
+        for entry in &self.entries {
+            candidates.insert(
+                fold(&entry.text),
+                Candidate {
+                    text: entry.text.clone(),
+                    count: entry.count,
+                    last: entry.last,
+                    score: score(entry, now),
+                    crossed: false,
+                },
+            );
+        }
+        for line in crossed {
+            let text = collapse(line);
+            // Too long to be remembered is too long to be offered: cutting it
+            // would offer a line nobody wrote.
+            if text.is_empty() || text.chars().count() > MAX_TEXT_CHARS {
+                continue;
+            }
+            let candidate = candidates.entry(fold(&text)).or_insert(Candidate {
+                text,
+                count: 0,
+                last: 0,
+                score: 0.0,
+                crossed: false,
+            });
+            // Once, however many copies of it the note has.
+            if !candidate.crossed {
+                candidate.crossed = true;
+                candidate.score += CROSSED_OFF;
+            }
+        }
+        for line in open {
+            if let Some(key) = key(line) {
+                candidates.remove(&key);
+            }
+        }
+
+        let wanted = fold(&collapse(prefix));
+        let mut ranked: Vec<Candidate> = candidates
+            .into_iter()
+            .filter(|(folded, candidate)| {
+                if wanted.is_empty() {
+                    candidate.crossed || candidate.count >= BLANK_ROW_COUNT
+                } else {
+                    folded.starts_with(&wanted) && *folded != wanted
+                }
             })
+            .map(|(_, candidate)| candidate)
             .collect();
         ranked.sort_by(|a, b| {
-            score(b, now)
-                .partial_cmp(&score(a, now))
+            b.score
+                .partial_cmp(&a.score)
                 .unwrap_or(std::cmp::Ordering::Equal)
                 // A tie on usefulness is broken by what was added last; both
                 // are stable, so the list does not reshuffle between frames.
@@ -206,7 +309,7 @@ impl History {
         ranked
             .into_iter()
             .take(limit)
-            .map(|entry| entry.text.clone())
+            .map(|candidate| candidate.text)
             .collect()
     }
 }
@@ -242,8 +345,8 @@ mod tests {
     #[test]
     fn a_line_is_remembered_trimmed_and_counted() {
         let mut h = History::default();
-        h.learn("  oat   milk ", 100);
-        h.learn("Oat Milk", 200);
+        h.learn("  oat   milk ", None, 100);
+        h.learn("Oat Milk", None, 200);
         assert_eq!(h.entries.len(), 1, "one line, two spellings");
         assert_eq!(h.entries[0].count, 2);
         assert_eq!(h.entries[0].text, "Oat Milk", "the latest spelling wins");
@@ -253,12 +356,12 @@ mod tests {
     #[test]
     fn a_blank_or_absurd_line_is_not_remembered() {
         let mut h = History::default();
-        h.learn("   ", 0);
-        h.learn("", 0);
+        h.learn("   ", None, 0);
+        h.learn("", None, 0);
         assert!(h.is_empty());
 
         let long = "Zwiebeln ".repeat(40);
-        h.learn(&long, 0);
+        h.learn(&long, None, 0);
         let text = &h.entries[0].text;
         assert!(text.chars().count() <= MAX_TEXT_CHARS, "{text:?}");
         assert!(!text.ends_with(' '));
@@ -278,7 +381,7 @@ mod tests {
             ("Bread", 2, 399 * DAY),
         ]);
         assert_eq!(
-            h.suggest("", now, 5, |_| false),
+            h.suggest("", now, 5, &[], &[]),
             ["Milk", "Chestnuts", "Bread"]
         );
     }
@@ -287,16 +390,15 @@ mod tests {
     fn a_prefix_completes_a_line_and_the_note_keeps_its_own() {
         let now = 400 * DAY;
         let h = history(&[("Milk", 5, now), ("Oat milk", 3, now), ("Bread", 9, now)]);
-        assert_eq!(h.suggest("mi", now, 5, |_| false), ["Milk"]);
-        assert_eq!(h.suggest("mil", now, 5, |_| false), ["Milk"]);
+        assert_eq!(h.suggest("mi", now, 5, &[], &[]), ["Milk"]);
+        assert_eq!(h.suggest("mil", now, 5, &[], &[]), ["Milk"]);
         // Typed out in full is not something to complete.
-        assert!(h.suggest("milk", now, 5, |_| false).is_empty());
+        assert!(h.suggest("milk", now, 5, &[], &[]).is_empty());
         // What the list already says is not a suggestion.
-        assert_eq!(
-            h.suggest("", now, 5, |text| text == "Bread"),
-            ["Milk", "Oat milk"]
-        );
-        assert!(h.suggest("", now, 5, |_| true).is_empty());
+        assert_eq!(h.suggest("", now, 5, &["Bread"], &[]), ["Milk", "Oat milk"]);
+        assert!(h
+            .suggest("", now, 5, &["Milk", "Oat milk", "Bread"], &[])
+            .is_empty());
     }
 
     #[test]
@@ -305,12 +407,12 @@ mod tests {
         let mut h = History::default();
         // A full history of lines this person actually adds, each twice.
         for i in 0..MAX_ENTRIES {
-            h.learn(&format!("line {i}"), now);
-            h.learn(&format!("line {i}"), now);
+            h.learn(&format!("line {i}"), None, now);
+            h.learn(&format!("line {i}"), None, now);
         }
         assert_eq!(h.entries.len(), MAX_ENTRIES);
         // One line added once, and the one-off is what makes room for itself.
-        h.learn("forgotten", now);
+        h.learn("forgotten", None, now);
         assert_eq!(h.entries.len(), MAX_ENTRIES);
         assert!(
             !h.entries.iter().any(|e| e.text == "forgotten"),
@@ -328,7 +430,68 @@ mod tests {
                 .is_empty()
         );
         let mut h = History::default();
-        h.learn("Milk", 1);
+        h.learn("Milk", None, 1);
         assert_eq!(History::open(&h.to_bytes()), h);
+    }
+
+    #[test]
+    fn a_correction_moves_the_use() {
+        let mut h = history(&[("Milk", 3, 1)]);
+        h.learn("Mikl", None, 2);
+        h.learn("Milk", Some("Mikl"), 3);
+        assert_eq!(h, history(&[("Milk", 4, 3)]), "the typo is gone");
+
+        // One of several uses, and only that one.
+        h.learn("Oat milk", Some(" milk "), 4);
+        assert_eq!(h, history(&[("Milk", 3, 3), ("Oat milk", 1, 4)]));
+    }
+
+    #[test]
+    fn a_correction_of_nothing_known_is_an_ordinary_use() {
+        let mut h = history(&[("Milk", 2, 1)]);
+        h.learn("Bread", Some("Somebody else's line"), 2);
+        assert_eq!(h, history(&[("Milk", 2, 1), ("Bread", 1, 2)]));
+
+        // Only the case changed: the same line, still added as often.
+        h.learn("milk", Some("Milk"), 3);
+        assert_eq!(h.entries[0].text, "milk");
+        assert_eq!(h.entries[0].count, 2);
+
+        // Clearing a row is not a correction.
+        h.learn("  ", Some("milk"), 4);
+        assert_eq!(h.entries[0].count, 2);
+    }
+
+    #[test]
+    fn a_blank_row_wants_more_than_one_use() {
+        let now = 400 * DAY;
+        let h = history(&[("Milk", 2, now), ("Mikl", 1, now), ("Mint", 1, now)]);
+        assert_eq!(h.suggest("", now, 5, &[], &[]), ["Milk"]);
+        assert_eq!(h.suggest("", now, 5, &[], &["mint"]), ["Milk", "Mint"]);
+        assert_eq!(
+            h.suggest("mi", now, 5, &[], &[]),
+            ["Milk", "Mikl", "Mint"],
+            "a letter is enough to ask for the rest"
+        );
+    }
+
+    #[test]
+    fn being_crossed_off_counts_as_one_fresh_use() {
+        let now = 400 * DAY;
+        let h = history(&[("Milk", 3, now), ("Bread", 2, now), ("Tea", 4, now)]);
+        assert_eq!(
+            h.suggest("", now, 5, &[], &["bread", "Bread", "Bread", "Eggs"]),
+            // Bread is level with Milk however many copies there are, and the
+            // tie goes to the text.
+            ["Tea", "Bread", "Milk", "Eggs"]
+        );
+    }
+
+    #[test]
+    fn a_crossed_off_paragraph_is_not_cut_and_offered() {
+        let long = "Zwiebeln ".repeat(40);
+        assert!(History::default()
+            .suggest("", 0, 5, &[], &[&long])
+            .is_empty());
     }
 }

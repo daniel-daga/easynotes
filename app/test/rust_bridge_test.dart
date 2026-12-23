@@ -207,8 +207,21 @@ void main() {
           await core.rememberItem('Butter');
           await core.rememberItem('Butter');
           expect(await core.suggestions('but', limit: 4), ['Butter']);
+          expect(await core.suggestions(''), ['Butter']);
+
+          // A corrected line is remembered in place of the mistake.
+          await core.rememberItem('Bred');
+          await core.rememberItem('Bread', replacing: 'Bred');
+          expect(await core.suggestions('br'), ['Bread']);
+
           await core.forgetHistory();
           expect(await core.suggestions('but', limit: 4), isEmpty);
+
+          // Crossed off on the note is offered with nothing remembered.
+          final milk = core.current.items.last.id;
+          expect(await core.suggestions(''), isEmpty);
+          await core.setChecked(milk, true);
+          expect(await core.suggestions(''), ['milk']);
         },
       );
 

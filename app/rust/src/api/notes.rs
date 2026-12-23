@@ -5315,16 +5315,23 @@ impl Note {
 
     /// Remember one line this person committed into a row. Called when a row
     /// settles, because the core cannot tell a finished line from a half-typed
-    /// one.
-    pub fn remember_item(&self, text: String, now: i64) -> Result<(), String> {
+    /// one. `replacing` is what the row said when it was last left, whose use
+    /// moves to `text`.
+    pub fn remember_item(
+        &self,
+        text: String,
+        replacing: Option<String>,
+        now: i64,
+    ) -> Result<(), String> {
         self.shared
             .locked()?
-            .remember_item(self.id, &text, now)
+            .remember_item(self.id, &text, replacing.as_deref(), now)
             .map_err(|e| e.to_string())
     }
 
     /// The lines to offer back, best first. `prefix` is what has been typed so
-    /// far; anything already on the list is left out.
+    /// far; what is still open on the list is left out, and what is crossed off
+    /// on it is offered again.
     pub fn suggestions(&self, prefix: String, limit: u32, now: i64) -> Result<Vec<String>, String> {
         self.shared
             .locked()?

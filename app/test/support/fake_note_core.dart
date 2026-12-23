@@ -423,9 +423,9 @@ class FakeNoteCore implements NoteCore {
 
   // -- what this person adds over and over ----------------------------------
   //
-  // A miniature of the core's history: the count, the newest spelling, and
-  // nothing done to a line the list already says. Ranking beyond "most added
-  // first" is the core's, tested there.
+  // A miniature of the core's history: the count, what a correction
+  // replaces, and what is open or crossed off on the list. Ranking beyond "most
+  // added first" is the core's, tested there.
 
   final Map<String, int> _history = {};
 
@@ -433,13 +433,21 @@ class FakeNoteCore implements NoteCore {
   /// remembered from one that was not.
   Map<String, int> get history => Map.unmodifiable(_history);
   final Map<String, int> _historyOrder = {};
+
+  /// Every line a row was left with, and what it is said to replace.
+  final List<(String, String?)> remembered = [];
   final Set<String> _collapsed = {};
   int _historyTicks = 0;
 
   @override
-  Future<void> rememberItem(String text) async {
+  Future<void> rememberItem(String text, {String? replacing}) async {
+    remembered.add((text, replacing));
     final line = text.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (line.isEmpty) return;
+    final uses = _history[replacing];
+    if (replacing != null && uses != null) {
+      uses > 1 ? _history[replacing] = uses - 1 : _history.remove(replacing);
+    }
     _history[line] = (_history[line] ?? 0) + 1;
     _historyOrder[line] = _historyTicks++;
   }
@@ -447,20 +455,35 @@ class FakeNoteCore implements NoteCore {
   @override
   Future<List<String>> suggestions(String prefix, {int limit = 5}) async {
     final wanted = prefix.trim().toLowerCase();
-    final onTheList = {for (final item in _items) item.text.toLowerCase()};
+    final open = {
+      for (final item in _items)
+        if (!item.checked && !item.heading) item.text.toLowerCase(),
+    };
+    final crossed = {
+      for (final item in _items)
+        if (item.checked && !item.heading) item.text.toLowerCase(): item.text,
+    };
+    int score(String line) =>
+        (_history[line] ?? 0) +
+        (crossed.containsKey(line.toLowerCase()) ? 1 : 0);
+    final known = {for (final line in _history.keys) line.toLowerCase()};
     final ranked =
-        _history.keys
-            .where(
-              (line) =>
-                  line.toLowerCase().startsWith(wanted) &&
-                  line.toLowerCase() != wanted &&
-                  !onTheList.contains(line.toLowerCase()),
-            )
-            .toList()
+        [
+            ..._history.keys,
+            for (final MapEntry(:key, :value) in crossed.entries)
+              if (!known.contains(key)) value,
+          ].where((line) {
+            final folded = line.toLowerCase();
+            if (open.contains(folded)) return false;
+            if (wanted.isEmpty) {
+              return crossed.containsKey(folded) || score(line) > 1;
+            }
+            return folded.startsWith(wanted) && folded != wanted;
+          }).toList()
           ..sort((a, b) {
-            final byCount = (_history[b] ?? 0).compareTo(_history[a] ?? 0);
-            return byCount != 0
-                ? byCount
+            final byScore = score(b).compareTo(score(a));
+            return byScore != 0
+                ? byScore
                 : (_historyOrder[b] ?? 0).compareTo(_historyOrder[a] ?? 0);
           });
     return ranked.take(limit).toList();

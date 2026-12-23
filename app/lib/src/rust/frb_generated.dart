@@ -613,6 +613,7 @@ abstract class RustLibApi extends BaseApi {
   Future<void> crateApiNotesNoteRememberItem({
     required Note that,
     required String text,
+    String? replacing,
     required PlatformInt64 now,
   });
 
@@ -5057,6 +5058,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Future<void> crateApiNotesNoteRememberItem({
     required Note that,
     required String text,
+    String? replacing,
     required PlatformInt64 now,
   }) {
     return handler.executeNormal(
@@ -5068,6 +5070,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_String(text, serializer);
+          sse_encode_opt_String(replacing, serializer);
           sse_encode_i_64(now, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -5081,7 +5084,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiNotesNoteRememberItemConstMeta,
-        argValues: [that, text, now],
+        argValues: [that, text, replacing, now],
         apiImpl: this,
       ),
     );
@@ -5090,7 +5093,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiNotesNoteRememberItemConstMeta =>
       const TaskConstMeta(
         debugName: "Note_remember_item",
-        argNames: ["that", "text", "now"],
+        argNames: ["that", "text", "replacing", "now"],
       );
 
   @override
@@ -9809,13 +9812,16 @@ class NoteImpl extends RustOpaque implements Note {
 
   /// Remember one line this person committed into a row. Called when a row
   /// settles, because the core cannot tell a finished line from a half-typed
-  /// one.
+  /// one. `replacing` is what the row said when it was last left, whose use
+  /// moves to `text`.
   Future<void> rememberItem({
     required String text,
+    String? replacing,
     required PlatformInt64 now,
   }) => RustLib.instance.api.crateApiNotesNoteRememberItem(
     that: this,
     text: text,
+    replacing: replacing,
     now: now,
   );
 
@@ -9915,7 +9921,8 @@ class NoteImpl extends RustOpaque implements Note {
       RustLib.instance.api.crateApiNotesNoteStopWatching(that: this);
 
   /// The lines to offer back, best first. `prefix` is what has been typed so
-  /// far; anything already on the list is left out.
+  /// far; what is still open on the list is left out, and what is crossed off
+  /// on it is offered again.
   Future<List<String>> suggestions({
     required String prefix,
     required int limit,

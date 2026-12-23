@@ -817,8 +817,13 @@ abstract class Note implements RustOpaqueInterface {
 
   /// Remember one line this person committed into a row. Called when a row
   /// settles, because the core cannot tell a finished line from a half-typed
-  /// one.
-  Future<void> rememberItem({required String text, required PlatformInt64 now});
+  /// one. `replacing` is what the row said when it was last left, whose use
+  /// moves to `text`.
+  Future<void> rememberItem({
+    required String text,
+    String? replacing,
+    required PlatformInt64 now,
+  });
 
   /// Remove an attachment for everyone on the note, or give up on an import
   /// of this device's that is not in it yet. The bytes on this device go
@@ -876,7 +881,8 @@ abstract class Note implements RustOpaqueInterface {
   Future<void> stopWatching();
 
   /// The lines to offer back, best first. `prefix` is what has been typed so
-  /// far; anything already on the list is left out.
+  /// far; what is still open on the list is left out, and what is crossed off
+  /// on it is offered again.
   Future<List<String>> suggestions({
     required String prefix,
     required int limit,

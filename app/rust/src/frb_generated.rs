@@ -6414,6 +6414,7 @@ fn wire__crate__api__notes__Note_remember_item_impl(
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Note>,
             >>::sse_decode(&mut deserializer);
             let api_text = <String>::sse_decode(&mut deserializer);
+            let api_replacing = <Option<String>>::sse_decode(&mut deserializer);
             let api_now = <i64>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
@@ -6435,6 +6436,7 @@ fn wire__crate__api__notes__Note_remember_item_impl(
                     let output_ok = crate::api::notes::Note::remember_item(
                         &*api_that_guard,
                         api_text,
+                        api_replacing,
                         api_now,
                     )?;
                     std::result::Result::Ok(output_ok)
