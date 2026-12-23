@@ -1,0 +1,120 @@
+{
+  "version": "0.1.21",
+  "phrase": "step cricket belt poverty party dance smile pencil indicate define sure glove",
+  "notes": [
+    {
+      "id": "2DCoJ4v7GDNUrgrnoYZbiQ",
+      "kind": "Checklist",
+      "title": "Groceries",
+      "body": "",
+      "items": [
+        [
+          "milk",
+          true
+        ],
+        [
+          "bread",
+          false
+        ],
+        [
+          "olive oil",
+          false
+        ],
+        [
+          "lemons",
+          true
+        ],
+        [
+          "rice",
+          false
+        ],
+        [
+          "coffee",
+          false
+        ],
+        [
+          "apples",
+          false
+        ],
+        [
+          "butter",
+          true
+        ],
+        [
+          "flour",
+          false
+        ],
+        [
+          "tea",
+          false
+        ],
+        [
+          "eggs",
+          false
+        ]
+      ],
+      "colour": "Green",
+      "pinned": true,
+      "shared": true,
+      "attachments": [],
+      "tables": []
+    },
+    {
+      "id": "V__X4c3WRSCq-1QiB9dU9A",
+      "kind": "Text",
+      "title": "Letter",
+      "body": "Dear Ben,\n\nThe garden is doing well.\n\n￼\n",
+      "items": [],
+      "colour": null,
+      "pinned": false,
+      "shared": false,
+      "attachments": [
+        {
+          "name": "garden.png",
+          "len": 20000,
+          "sha256": "12351af05a3937cb8fa3f8b9d10658e64078e8770fb744d0acd72e2a27f57919"
+        },
+        {
+          "name": "lease.pdf",
+          "len": 30000,
+          "sha256": "fbfc1e759b3e93c36bba4513bf9c51985b136eed50c9e924e82129246d9c44e0"
+        }
+      ],
+      "tables": [
+        {
+          "id": "3u4FGV1-DD2sq4uwV6rh7A",
+          "at": 38,
+          "cells": [
+            [
+              "plant",
+              "bed",
+              "sown\n🌱"
+            ],
+            [
+              "leeks | onions",
+              "",
+              ""
+            ],
+            [
+              "peas",
+              "2",
+              ""
+            ]
+          ]
+        },
+        {
+          "id": "3omvcZ5vfIJ2-rs56iI7dg",
+          "at": null,
+          "cells": [
+            [
+              "lost",
+              "its",
+              "place"
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "invite_link": "easynotes://join#AfXhBAsRIb1I8jMr-YuF5Sl1pZHXbsF7rR2qgL-AufqQ"
+}
