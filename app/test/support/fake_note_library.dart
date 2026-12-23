@@ -11,6 +11,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:easynotes/core/attachments.dart';
+import 'package:easynotes/core/bridge_error.dart';
 import 'fake_note_core.dart';
 import 'package:easynotes/core/note_core.dart';
 import 'package:easynotes/core/note_library.dart';
@@ -52,6 +53,21 @@ class FakeNoteLibrary implements NoteLibrary {
       }
     }
     _emit();
+  }
+
+  /// Set by [dispose]. From then on what the real library reads across the
+  /// bridge fails here too, with the same error: a widget that still draws
+  /// from a library that was switched away from is a bug on a device, and has
+  /// to be one in a test.
+  bool _closed = false;
+
+  void _checkOpen() {
+    if (_closed) throw bridgeError('library_closed', 'the library is closed');
+  }
+
+  T _whileOpen<T>(T Function() read) {
+    _checkOpen();
+    return read();
   }
 
   final _notes = StreamController<List<NoteSummary>>.broadcast();
@@ -101,7 +117,7 @@ class FakeNoteLibrary implements NoteLibrary {
   FakeNoteCore core(String id) => _cores[id]!;
 
   @override
-  List<NoteSummary> get notes => _summaries;
+  List<NoteSummary> get notes => _whileOpen(() => _summaries);
 
   @override
   Stream<List<NoteSummary>> watchNotes() async* {
@@ -111,6 +127,7 @@ class FakeNoteLibrary implements NoteLibrary {
 
   @override
   List<Reminder> get reminders {
+    _checkOpen();
     final all = _reminders.values.toList()
       ..sort((a, b) {
         final due = a.fireAt.compareTo(b.fireAt);
@@ -211,8 +228,9 @@ class FakeNoteLibrary implements NoteLibrary {
   );
 
   @override
-  People people(String noteId) =>
-      _people[noteId] ?? People(canManage: true, people: [_me]);
+  People people(String noteId) => _whileOpen(
+    () => _people[noteId] ?? People(canManage: true, people: [_me]),
+  );
 
   /// Stand a note's list up as a test needs it.
   void setPeople(String noteId, People value) {
@@ -261,7 +279,7 @@ class FakeNoteLibrary implements NoteLibrary {
   ];
 
   @override
-  List<Invite> get allInvites => _invites.values.toList();
+  List<Invite> get allInvites => _whileOpen(() => _invites.values.toList());
 
   @override
   Future<InviteStatus> checkInvite(String inviteId) async {
@@ -343,6 +361,7 @@ class FakeNoteLibrary implements NoteLibrary {
 
   @override
   List<Removal> takeRemovals() {
+    _checkOpen();
     final taken = List.of(_removals);
     _removals.clear();
     return taken;
@@ -375,7 +394,8 @@ class FakeNoteLibrary implements NoteLibrary {
   }
 
   @override
-  List<PendingJoin> get pendingJoins => _joins.values.toList();
+  List<PendingJoin> get pendingJoins =>
+      _whileOpen(() => _joins.values.toList());
 
   @override
   Future<JoinCheck> checkJoin(String inviteId) async {
@@ -483,6 +503,7 @@ class FakeNoteLibrary implements NoteLibrary {
   /// carries it, and sorted so a menu holds still.
   @override
   List<Tag> get tags {
+    _checkOpen();
     final counts = {for (final id in _labels.keys) id: 0};
     for (final placement in _placements.values) {
       for (final id in placement.tags) {
@@ -708,7 +729,7 @@ class FakeNoteLibrary implements NoteLibrary {
   }
 
   @override
-  NoteLayout get layout => _layout;
+  NoteLayout get layout => _whileOpen(() => _layout);
 
   @override
   Future<void> setLayout(NoteLayout layout) async {
@@ -717,7 +738,7 @@ class FakeNoteLibrary implements NoteLibrary {
   }
 
   @override
-  bool get tickedShown => _tickedShown;
+  bool get tickedShown => _whileOpen(() => _tickedShown);
 
   @override
   Future<void> setTickedShown(bool shown) async {
@@ -728,7 +749,7 @@ class FakeNoteLibrary implements NoteLibrary {
   bool _suggestionsEnabled = true;
 
   @override
-  bool get suggestionsEnabled => _suggestionsEnabled;
+  bool get suggestionsEnabled => _whileOpen(() => _suggestionsEnabled);
 
   @override
   Future<void> setSuggestionsEnabled(bool enabled) async {
@@ -771,10 +792,10 @@ class FakeNoteLibrary implements NoteLibrary {
   String? _profileName;
 
   @override
-  bool get hasAccount => _hasAccount;
+  bool get hasAccount => _whileOpen(() => _hasAccount);
 
   @override
-  String? get profileName => _profileName;
+  String? get profileName => _whileOpen(() => _profileName);
 
   @override
   Future<void> setProfileName(String name) async {
@@ -1082,7 +1103,7 @@ class FakeNoteLibrary implements NoteLibrary {
   Future<void> flush() async => calls.add('flush()');
 
   @override
-  SyncStatus get syncStatus => _status;
+  SyncStatus get syncStatus => _whileOpen(() => _status);
 
   @override
   Stream<SyncStatus> watchSync() async* {
@@ -1144,6 +1165,8 @@ class FakeNoteLibrary implements NoteLibrary {
     await _lastSynced.close();
     await _storageErrors.close();
     await _transferStream.close();
+    // Last, as the real one closes its store after its streams.
+    _closed = true;
   }
 
   void _add(String id, FakeNoteCore core) {

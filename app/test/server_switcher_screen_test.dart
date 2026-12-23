@@ -14,12 +14,14 @@ const _relay = RelayProfile(id: 'relay', url: 'https://relay.example');
 void main() {
   late List<String?> switched;
   late List<String> verified;
+  late List<String> openedLocal;
   late List<String> moved;
   Object? failWith;
 
   setUp(() {
     switched = [];
     verified = [];
+    openedLocal = [];
     moved = [];
     failWith = null;
   });
@@ -42,6 +44,7 @@ void main() {
     bool servedOverHttps = false,
     bool mobileRelease = false,
     bool offerMove = false,
+    bool opensLocal = false,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -54,6 +57,9 @@ void main() {
                   profiles: profiles,
                   onSwitchRelay: onSwitch,
                   onVerifyRelay: onVerify,
+                  onOpenLocal: opensLocal
+                      ? (profile) async => openedLocal.add(profile.id)
+                      : null,
                   onMoveLocalToRelay: offerMove
                       ? (url, {access}) async => moved.add(url)
                       : null,
@@ -95,6 +101,23 @@ void main() {
     await tester.tap(find.text('On this device'));
     await tester.pumpAndSettle();
     expect(find.text('Switch sync server?'), findsNothing);
+    expect(switched, isEmpty);
+  });
+
+  testWidgets('two collections on this device can be told apart, and each '
+      'opens', (tester) async {
+    const second = RelayProfile(id: 'second', url: null);
+    await pump(
+      tester,
+      profiles: const [_local, second, _relay],
+      opensLocal: true,
+    );
+    expect(find.text('On this device'), findsOneWidget);
+    await tester.tap(find.text('On this device (2)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Switch'));
+    await tester.pumpAndSettle();
+    expect(openedLocal, ['second']);
     expect(switched, isEmpty);
   });
 

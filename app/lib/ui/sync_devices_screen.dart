@@ -8,6 +8,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
+import '../core/bridge_error.dart';
 import '../core/default_relay.dart';
 import '../core/note_library.dart';
 import '../core/relay_profiles.dart';
@@ -40,6 +41,7 @@ class SyncDevicesScreen extends StatefulWidget {
     this.onJoin,
     this.onSetAccess,
     this.onSwitchRelay = _ignoreRelaySwitch,
+    this.onOpenLocal,
     this.defaultRelay,
   });
 
@@ -87,6 +89,9 @@ class SyncDevicesScreen extends StatefulWidget {
   final VoidCallback? onJoin;
   final Future<void> Function(String?)? onSetAccess;
   final Future<void> Function(String?, {String? access}) onSwitchRelay;
+
+  /// Open one particular collection that stays on this device.
+  final Future<void> Function(RelayProfile)? onOpenLocal;
 
   static Future<void> _ignoreRelaySwitch(String? _, {String? access}) async {}
 
@@ -384,6 +389,9 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
   }
 
   Future<void> _connectServer() async {
+    // Read here, not in the builder: that runs again while a switch made
+    // from the pushed screen has this library closed.
+    final hasLocalNotes = widget.library.notes.isNotEmpty;
     final connected = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => RelaySetupWizard(
@@ -393,7 +401,7 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
           onMoveLocalToRelay: widget.onMoveLocalToRelay,
           profile: _profile,
           profiles: widget.profiles,
-          hasLocalNotes: widget.library.notes.isNotEmpty,
+          hasLocalNotes: hasLocalNotes,
         ),
       ),
     );
@@ -403,6 +411,7 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
   /// Sync on the server this build comes with: the same setup as any other,
   /// with the address and key already known and never shown.
   Future<void> _turnOnSync() async {
+    final hasLocalNotes = widget.library.notes.isNotEmpty;
     final connected = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => RelaySetupWizard(
@@ -413,7 +422,7 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
           onMoveLocalToRelay: widget.onMoveLocalToRelay,
           profile: _profile,
           profiles: widget.profiles,
-          hasLocalNotes: widget.library.notes.isNotEmpty,
+          hasLocalNotes: hasLocalNotes,
         ),
       ),
     );
@@ -421,15 +430,17 @@ class _SyncDevicesScreenState extends State<SyncDevicesScreen> {
   }
 
   Future<void> _switchServer() async {
+    final hasLocalNotes = widget.library.notes.isNotEmpty;
     final switched = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => ServerSwitcherScreen(
           profile: _profile,
           profiles: widget.profiles,
           onSwitchRelay: widget.onSwitchRelay,
+          onOpenLocal: widget.onOpenLocal,
           onVerifyRelay: widget.library.verifyRelay,
           onMoveLocalToRelay: widget.onMoveLocalToRelay,
-          hasLocalNotes: widget.library.notes.isNotEmpty,
+          hasLocalNotes: hasLocalNotes,
         ),
       ),
     );
@@ -660,7 +671,10 @@ class _StatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => StreamBuilder<SyncStatus>(
     stream: stream,
-    initialData: library.syncStatus,
+    initialData: whileOpen(
+      () => library.syncStatus,
+      const SyncStatus.offline(),
+    ),
     builder: (context, snapshot) {
       final status = snapshot.data ?? const SyncStatus.offline();
       final scheme = Theme.of(context).colorScheme;
