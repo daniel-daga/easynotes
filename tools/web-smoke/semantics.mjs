@@ -33,6 +33,7 @@ export async function dismissOnboarding(d) {
 export async function configureRelay(d, url) {
   await dismissOnboarding(d);
   await tap(d, /navigation menu/i);
+  await tap(d, /^Settings$/);
   await tap(d, /Sync & devices/);
   // An unconnected profile starts at the first setup step, but the row below
   // it reaches both saved servers and a new one, and is what every profile
