@@ -1,0 +1,5 @@
+Updates since v0.1.19:
+
+- Notes can show PDFs, with a viewer inside the app. Adding PDFs comes in a later update; install this one on all your devices first
+- Cards count a note's PDFs, and search can be narrowed to them
+- Saving and restoring a large backup on Android needs far less memory
