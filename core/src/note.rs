@@ -1422,12 +1422,14 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
             return Ok(());
         };
         let view = note.doc.view();
+        let (body, tables) = crate::interchange::index_lines(&view);
         let entry = IndexEntry {
             collaborators: self.collaborators(id)?,
             version: crate::index::ENTRY_VERSION,
             kind: view.kind,
             title: view.title,
-            body: crate::index::body_lines(&view.body),
+            body,
+            tables,
             items: view
                 .items
                 .into_iter()
@@ -2982,6 +2984,15 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
 
     pub fn set_title(&mut self, id: NoteId, title: impl Into<String>) -> Result<Vec<u8>> {
         self.apply_local(id, Edit::SetTitle(title.into()))
+    }
+
+    /// The body as text for somewhere else — a share, a copy, an export — with
+    /// every table written out as Markdown: see
+    /// [`interchange::body_text`](crate::interchange::body_text). A checklist's
+    /// tables are here too, though it has no body.
+    pub fn body_text(&mut self, id: NoteId) -> Result<String> {
+        self.ensure_open(id)?;
+        Ok(crate::interchange::body_text(&self.view(id)?))
     }
 
     /// Replace the body's text, or `None` if it already says exactly that.

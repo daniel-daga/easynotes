@@ -44,7 +44,7 @@ use serde::{Deserialize, Serialize};
 /// Bumped when the shape below changes. An entry written by a different version
 /// is not migrated: it is ignored, the note is opened, and a current one is
 /// written over it. A cache is the one thing that never needs a migration.
-pub const ENTRY_VERSION: u8 = 8;
+pub const ENTRY_VERSION: u8 = 9;
 
 /// One checklist item as the index keeps it: its text, and whether it has been
 /// crossed off.
@@ -80,8 +80,13 @@ pub struct IndexEntry {
     pub kind: NoteKind,
     pub title: String,
     /// The body, one entry per line with something on it. Lines rather than one
-    /// string because a card previews lines and a search reports one.
+    /// string because a card previews lines and a search reports one. A table
+    /// that stands in the body is here too, a row to a line.
     pub body: Vec<String>,
+    /// The rows of the tables that have no place in the body, which are drawn
+    /// after everything else ([ADR 0042](../../docs/decisions.md#adr-0042)).
+    #[serde(default)]
+    pub tables: Vec<String>,
     /// Every item's text and checked state, in display order.
     pub items: Vec<IndexItem>,
     /// Each live attachment's kind and file name, in display order. Names are
@@ -134,7 +139,8 @@ impl IndexEntry {
         Some(entry)
     }
 
-    /// What a card previews: the body's lines, then the items still to do. A
+    /// What a card previews: the body's lines, then the items still to do, then
+    /// the tables under them. A
     /// crossed-off item is finished rather than forgotten, so it stays in the
     /// note — and in a search — but does not use up a line of the card. A
     /// heading is a label rather than a thing to buy, so it is left out for the
@@ -142,12 +148,15 @@ impl IndexEntry {
     /// [`searchable_lines`](Self::searchable_lines). Both body and items whatever
     /// the kind, for the reason [`crate::crdt::NoteView`] gives.
     pub fn preview(&self) -> impl Iterator<Item = &String> {
-        self.body.iter().chain(
-            self.items
-                .iter()
-                .filter(|item| !item.checked && !item.heading)
-                .map(|item| &item.text),
-        )
+        self.body
+            .iter()
+            .chain(
+                self.items
+                    .iter()
+                    .filter(|item| !item.checked && !item.heading)
+                    .map(|item| &item.text),
+            )
+            .chain(self.tables.iter())
     }
 
     /// Every line a search may match, whether or not a card would show it.
@@ -155,6 +164,7 @@ impl IndexEntry {
         std::iter::once(&self.title)
             .chain(self.body.iter())
             .chain(self.items.iter().map(|item| &item.text))
+            .chain(self.tables.iter())
             .chain(self.attachments.iter().map(|(_, name)| name))
     }
 
@@ -163,9 +173,8 @@ impl IndexEntry {
         self.attachments.iter().filter(|(k, _)| *k == kind).count()
     }
 
-    /// The first line — the title, the body, the items in display order, then
-    /// the attachments' file names — that
-    /// contains any of `terms`, if every term appears somewhere in the note.
+    /// The first line — the title, the body, the items in display order, the
+    /// tables under them, then the attachments' file names — that contains any of `terms`, if every term appears somewhere in the note.
     ///
     /// This is the whole of the matching rule, and it is deliberately the
     /// smallest one that is useful: case-insensitive substrings, all terms
@@ -247,6 +256,7 @@ mod tests {
             kind: NoteKind::Checklist,
             title: String::new(),
             body: Vec::new(),
+            tables: Vec::new(),
             items: Vec::new(),
             attachments: Vec::new(),
             cover: None,

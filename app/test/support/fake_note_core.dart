@@ -64,6 +64,14 @@ class FakeNoteCore implements NoteCore {
     yield* _controller.stream;
   }
 
+  /// What [bodyText] says when it is not simply the body: a note with tables,
+  /// which this fake does not have. Writing one out is the real core's job, and
+  /// is tested there.
+  String? bodyTextWithTables;
+
+  @override
+  Future<String> bodyText() async => bodyTextWithTables ?? _body;
+
   @override
   Future<void> setTitle(String title) async {
     edits.add('setTitle($title)');
@@ -124,7 +132,7 @@ class FakeNoteCore implements NoteCore {
         final kept = _body.replaceFirst(RegExp(r'\n+$'), '');
         _body = [
           if (kept.isNotEmpty) kept,
-          if (_items.isNotEmpty) contentForSharing(current),
+          if (_items.isNotEmpty) itemsAsMarkdown(current.items),
         ].join('\n');
         _items.clear();
     }

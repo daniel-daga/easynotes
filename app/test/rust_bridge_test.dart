@@ -235,6 +235,7 @@ void main() {
           // The same text again is not an edit, and must not fail as one.
           await core.editBody('milk\nbread', 'milk\nbread');
           expect(core.current.body, 'milk\nbread');
+          expect(await core.bodyText(), 'milk\nbread');
           expect(library.notes.single.kind, NoteKind.text);
           expect(library.notes.single.preview, ['milk', 'bread']);
 

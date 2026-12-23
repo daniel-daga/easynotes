@@ -94,6 +94,9 @@ class RustNoteCore implements NoteCore {
   Future<void> setTitle(String title) => _note.setTitle(title: title);
 
   @override
+  Future<String> bodyText() => _note.bodyText();
+
+  @override
   Future<int> editBody(String from, String to) =>
       _note.editBody(from: from, to: to);
 

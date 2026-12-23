@@ -99,13 +99,14 @@ Future<ReadableExport> buildReadableExport(
       final core = await library.openNote(summary.id);
       try {
         final view = core.current;
+        final bodyText = await core.bodyText();
         final pending = await core.pendingAttachments();
         final title = view.title.trim().isNotEmpty
             ? view.title.trim()
             : summary.title.trim();
         final base = names.take(
           '$root/$shelf',
-          _fileName(title.isNotEmpty ? title : _firstLine(view)),
+          _fileName(title.isNotEmpty ? title : _firstLine(view, bodyText)),
           summary.id,
         );
         final folder = '$root/$shelf/$base';
@@ -146,6 +147,7 @@ Future<ReadableExport> buildReadableExport(
         final markdown = _markdown(
           summary: summary,
           view: view,
+          bodyText: bodyText,
           title: title,
           reminders: reminders[summary.id] ?? const [],
           attached: attached,
@@ -209,6 +211,7 @@ class _Attached {
 String _markdown({
   required NoteSummary summary,
   required NoteView view,
+  required String bodyText,
   required String title,
   required List<Reminder> reminders,
   required List<_Attached> attached,
@@ -252,16 +255,7 @@ String _markdown({
     out.writeln();
   }
 
-  // Both halves when both have something: a merge can leave content on the
-  // side a conversion emptied, and the screens show it rather than hide it,
-  // so the export does too.
-  final items = contentForSharing(
-    NoteView(title: '', items: view.items, kind: NoteKind.checklist),
-  );
-  final parts = view.kind == NoteKind.text
-      ? [view.body, items]
-      : [items, view.body];
-  final body = parts.where((part) => part.trim().isNotEmpty).join('\n\n');
+  final body = contentForSharing(view, bodyText);
   if (body.isNotEmpty) out.writeln(body);
 
   if (attached.isNotEmpty) {
@@ -305,7 +299,8 @@ String _readme({
     ..writeln('Each note is a Markdown file in Notes, Archive or Trash. The')
     ..writeln('lines between the two --- at the top are its labels, colour,')
     ..writeln('reminders and the like. A checklist is written as [x] and [ ]')
-    ..writeln('lines, and a section heading as a # line.');
+    ..writeln('lines, and a section heading as a # line. A table is a Markdown')
+    ..writeln('table.');
   if (missing.isNotEmpty) {
     out
       ..writeln()
@@ -379,10 +374,14 @@ String _fileName(String raw) {
   return name;
 }
 
-/// What a note with no title is called: its first line of text or items.
-String _firstLine(NoteView view) {
+/// What a note with no title is called: its first line of text or items. A
+/// table's row is called by what is in it, without the bars.
+String _firstLine(NoteView view, String bodyText) {
   final text = [
-    view.body,
+    bodyText.replaceAllMapped(
+      RegExp(r'^\| (.*) \|$', multiLine: true),
+      (row) => row[1]!.replaceAll(' | ', ' '),
+    ),
     for (final item in view.items) item.text,
   ].expand((part) => part.split('\n')).map((line) => line.trim());
   return text.firstWhere((line) => line.isNotEmpty, orElse: () => 'Untitled');

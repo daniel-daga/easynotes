@@ -788,13 +788,17 @@ class _NoteScreenState extends State<NoteScreen> {
     );
   }
 
-  Future<void> _shareContent(NoteView note) => showDialog<void>(
-    context: context,
-    builder: (context) => _ContentShareDialog(
-      text: contentForSharing(note),
-      format: note.kind == NoteKind.text ? 'text' : 'checklist',
-    ),
-  );
+  Future<void> _shareContent(NoteView note) async {
+    final text = contentForSharing(note, await widget.core.bodyText());
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => _ContentShareDialog(
+        text: text,
+        format: note.kind == NoteKind.text ? 'text' : 'checklist',
+      ),
+    );
+  }
 
   _ItemRow _row(
     ItemView item, {

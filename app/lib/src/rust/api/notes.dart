@@ -678,6 +678,10 @@ abstract class Note implements RustOpaqueInterface {
 
   Future<String> addItem({required String text});
 
+  /// The note's body as text for somewhere else, with its tables written out
+  /// as Markdown, whatever kind of note it is. See `NoteCore::body_text`.
+  Future<String> bodyText();
+
   /// The headings this device has folded away on this note.
   Future<List<String>> collapsed();
 

@@ -4992,6 +4992,15 @@ impl Note {
         Ok(())
     }
 
+    /// The note's body as text for somewhere else, with its tables written out
+    /// as Markdown, whatever kind of note it is. See `NoteCore::body_text`.
+    pub fn body_text(&self) -> Result<String, String> {
+        self.shared
+            .locked()?
+            .body_text(self.id)
+            .map_err(|e| e.to_string())
+    }
+
     /// Say that this person changed the body from `from` to `to`. The core
     /// replays that change onto the body as it now stands, so a peer's edit
     /// that arrived after the screen last drew is kept rather than typed over.

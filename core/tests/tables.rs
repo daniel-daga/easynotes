@@ -495,6 +495,64 @@ fn a_fold_of_table_edits_does_what_they_did<D: NoteDoc>() {
     assert_eq!(a.view(id).unwrap(), b.view(id).unwrap());
 }
 
+fn a_note_leaves_as_markdown<D: NoteDoc>() {
+    let table = "| milk | 2 |\n| --- | --- |\n| a\\|b |  |";
+    for (body, at, expected) in [
+        ("before\nafter", 7, "before\n\n@\n\nafter"),
+        ("before\n\n\nafter", 8, "before\n\n@\n\nafter"),
+        ("oneline", 3, "one\n\n@\n\nline"),
+        ("before\n", 7, "before\n\n@"),
+        ("", 0, "@"),
+    ] {
+        let (mut a, _, id) = text_pair::<D>(body);
+        a.insert_table(id, at, grid(&[&["milk", "2"], &["a|b", ""]]))
+            .unwrap();
+        assert_eq!(
+            a.body_text(id).unwrap(),
+            expected.replace('@', table),
+            "{body:?} at {at}"
+        );
+    }
+
+    // Two in a row, and one that has lost its place goes last.
+    let (mut a, _, id) = text_pair::<D>("x");
+    a.insert_table(id, 1, grid(&[&["2"]])).unwrap();
+    a.insert_table(id, 0, grid(&[&["1"]])).unwrap();
+    let (one, two) = ("| 1 |\n| --- |", "| 2 |\n| --- |");
+    assert_eq!(a.body_text(id).unwrap(), format!("{one}\n\nx\n\n{two}"));
+    a.set_kind(id, NoteKind::Checklist).unwrap();
+    assert_eq!(a.body_text(id).unwrap(), format!("{one}\n\n{two}"));
+
+    // A bare anchor is nothing anywhere else, and text is left alone.
+    let (mut a, _, id) = text_pair::<D>(&format!("\n a{ANCHOR}\n\n\n| b\n"));
+    assert_eq!(a.body_text(id).unwrap(), "\n a\n\n\n| b\n");
+}
+
+fn a_card_and_a_search_read_the_cells<D: NoteDoc>() {
+    let (mut a, _, id, _) = table_pair::<D>(&[&["item", "amount"], &["", ""], &["oat\nmilk", "2"]]);
+    let preview = |core: &mut Core<D>| core.notes().unwrap()[0].preview.clone();
+    assert_eq!(
+        preview(&mut a),
+        ["before", "item · amount", "oat milk · 2", "after"]
+    );
+    let hits = a.search("milk before").unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].matched, "before");
+    assert_eq!(a.search("oat 2").unwrap()[0].matched, "oat milk · 2");
+
+    // Under the items once it is a checklist, on the card as on the screen.
+    a.set_kind(id, NoteKind::Checklist).unwrap();
+    assert_eq!(
+        preview(&mut a),
+        ["before", "after", "item · amount", "oat milk · 2"]
+    );
+    assert_eq!(a.search("oat").unwrap()[0].matched, "oat milk · 2");
+    // And gone with the table.
+    let table = the_table(&a.view(id).unwrap()).id;
+    a.remove_table(id, table).unwrap();
+    assert!(a.search("oat").unwrap().is_empty());
+}
+
 /// A small generator, so that a failure names the seed that made it.
 struct Dice(u64);
 
@@ -635,5 +693,7 @@ suite!(
     an_older_build_cannot_lose_a_table,
     a_table_survives_a_snapshot_and_a_relaunch,
     a_fold_of_table_edits_does_what_they_did,
+    a_note_leaves_as_markdown,
+    a_card_and_a_search_read_the_cells,
     whatever_three_devices_do_converges,
 );
