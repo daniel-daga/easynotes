@@ -1,0 +1,120 @@
+{
+  "version": "0.1.20",
+  "phrase": "protect viable link verb omit venue legend ocean during december fork clump",
+  "notes": [
+    {
+      "id": "nGT0dQ5ZuCRuYvuCGadPDg",
+      "kind": "Checklist",
+      "title": "Groceries",
+      "body": "",
+      "items": [
+        [
+          "milk",
+          true
+        ],
+        [
+          "bread",
+          false
+        ],
+        [
+          "olive oil",
+          false
+        ],
+        [
+          "lemons",
+          true
+        ],
+        [
+          "rice",
+          false
+        ],
+        [
+          "coffee",
+          false
+        ],
+        [
+          "apples",
+          false
+        ],
+        [
+          "butter",
+          true
+        ],
+        [
+          "flour",
+          false
+        ],
+        [
+          "tea",
+          false
+        ],
+        [
+          "eggs",
+          false
+        ]
+      ],
+      "colour": "Green",
+      "pinned": true,
+      "shared": true,
+      "attachments": [],
+      "tables": []
+    },
+    {
+      "id": "bAcyCH8ae-kcn9UiEPwqDg",
+      "kind": "Text",
+      "title": "Letter",
+      "body": "Dear Ben,\n\nThe garden is doing well.\n\n￼\n",
+      "items": [],
+      "colour": null,
+      "pinned": false,
+      "shared": false,
+      "attachments": [
+        {
+          "name": "garden.png",
+          "len": 20000,
+          "sha256": "12351af05a3937cb8fa3f8b9d10658e64078e8770fb744d0acd72e2a27f57919"
+        },
+        {
+          "name": "lease.pdf",
+          "len": 30000,
+          "sha256": "fbfc1e759b3e93c36bba4513bf9c51985b136eed50c9e924e82129246d9c44e0"
+        }
+      ],
+      "tables": [
+        {
+          "id": "yoJoRV-IugV1EoLe6f4GYA",
+          "at": 38,
+          "cells": [
+            [
+              "plant",
+              "bed",
+              "sown\n🌱"
+            ],
+            [
+              "leeks | onions",
+              "",
+              ""
+            ],
+            [
+              "peas",
+              "2",
+              ""
+            ]
+          ]
+        },
+        {
+          "id": "ffDLGYet5r0UEUvajeWAtg",
+          "at": null,
+          "cells": [
+            [
+              "lost",
+              "its",
+              "place"
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "invite_link": "easynotes://join#AecHdL7qD_b0RBj4T5_jQ5dhueSd6wd5jNUkMRhabKmG"
+}
