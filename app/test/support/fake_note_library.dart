@@ -284,6 +284,8 @@ class FakeNoteLibrary implements NoteLibrary {
   @override
   Future<InviteStatus> checkInvite(String inviteId) async {
     calls.add('checkInvite($inviteId)');
+    final reported = _reportedJoins[inviteId];
+    if (reported != null) return reported;
     final invite = _invites[inviteId];
     if (invite == null) throw 'This device has no such invite open.';
     final name = _opened[inviteId];
@@ -304,12 +306,16 @@ class FakeNoteLibrary implements NoteLibrary {
       ...people(noteId).people,
       Person(member: 'member-$inviteId', invite: inviteId, name: name),
     ]);
-    return InviteStatus(
+    return _reportedJoins[inviteId] = InviteStatus(
       open: false,
       expiresIn: const Duration(days: 7),
       joined: name,
     );
   }
+
+  /// Whoever asks after the core forgot the invite still hears who joined, as
+  /// from the real one.
+  final _reportedJoins = <String, InviteStatus>{};
 
   @override
   Future<void> withdrawInvite(String inviteId) async {

@@ -23,6 +23,12 @@ Automerge.
 compiles natively and to `wasm32-unknown-unknown`. There is no second
 implementation for the browser. The Flutter UI is the only platform layer.
 
+In a tab, only `#[frb(sync)]` bridge methods run the core on the page's thread,
+and those only read or hand something over. Every other method, `async` ones
+included, runs on a Web Worker, and so does the sync engine: the page's thread
+may not wait for a lock, and one it cannot take leaves the core locked for good
+(`app/rust/src/executor.rs`).
+
 <a id="adr-0003"></a>
 ## ADR 0003 — Relay: Rust and axum, Postgres for the log
 
@@ -419,8 +425,7 @@ expects.
 <a id="adr-0042"></a>
 ## ADR 0042 — Tables hang off the body, and their cells off the root
 
-**Proposed; tables are stored, drawn and read by share, copy, export, cards and
-search; no screen makes or edits one yet.** A
+**Proposed.** A
 table stands where a `U+FFFC` character stands in the note's body, on a line of
 its own and marked with the table's ID. The table is a map under `t:<id>`
 holding its rows and columns, each with a fractional order key like a checklist
@@ -449,3 +454,46 @@ Markdown and tab-separated tables back, in one module
 On the screen there is a text field for each stretch of text between two tables,
 and still one body: every field sends its change as a change to the whole text
 (`app/lib/ui/note_body.dart`). A selection therefore ends at a table.
+A table's cells are drawn as text, and only the one being edited is a field
+(`app/lib/ui/note_table.dart`).
+
+Turning a table into text and text into a table are one edit each: the anchor
+and the Markdown trade places in the same transaction that removes or makes the
+table, so nobody sees both or neither. The text is found again when the person
+agrees, because it may have moved since it was pasted; if it has been changed,
+it stays text.
+
+<a id="adr-0043"></a>
+## ADR 0043 — Suggestions complete the row being typed in
+
+**Accepted; not built.** A checklist offers back the lines a person adds over and
+over, and an offer is only ever a way to finish the row that has the keyboard.
+Accepting one puts its words in that row and then does what Enter does, so the
+row saves it as typing and the next row opens under it. Nothing else writes the
+item.
+
+**What is offered.** The lines this device remembers for this note, and the
+lines crossed off on it, whoever wrote those: a list reused by ticking has to
+offer "Milk" again. A line that is still open is not offered. Ranking stays the
+count, halved every 60 days, and being crossed off adds one. On a blank row a
+line needs to have been added twice or be crossed off; once there are letters,
+any line that starts with them will do. At most five are offered.
+
+**What is remembered.** A use is a line this person added, when they leave the
+row. Ticking is not a second use: it would count the same line twice, and count
+mis-taps and other people's lines. Correcting a line moves its use to the new
+words, so a typo that was fixed is forgotten. The history stays per note, on the
+device and in its present format. Lines from other notes are not offered.
+
+**Where it appears.** Only for a row that was blank when it took the keyboard or
+has been emptied since, with the caret at the end; never for a heading or a
+crossed-off row. On Android and iOS, in the browser too, suggestions take the
+place of the note's toolbar, which is already above the keyboard and just as
+high. On desktop they are a menu laid over the rows under the one being typed
+in. Neither is a row of the list or changes its height, so the list never moves.
+
+**Keys and screen readers.** The desktop menu opens on typing, or with Down on a
+blank row. Nothing in it is chosen until Down is pressed, so Enter still makes a
+new row; Escape closes it. The keyboard focus stays in the row throughout. The
+menu says how many suggestions there are when it opens and reads each one as it
+is reached. On a phone they are ordinary buttons and are not announced.

@@ -1,0 +1,6 @@
+Updates since v0.1.18:
+
+- Tables in text notes: add one from the toolbar, type in its cells, and add, move or delete rows and columns
+- Paste a Markdown or spreadsheet table and show it as one, or turn a table back into text
+- Everyone a note is shared with needs this version to see its tables
+- Fixed: switching sync servers could end on a grey page

@@ -40,11 +40,11 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1783434659;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1084034249;
 
 // Section: executor
 
-flutter_rust_bridge::frb_generated_default_handler!();
+pub use crate::api::handler::FLUTTER_RUST_BRIDGE_HANDLER;
 
 // Section: wire_funcs
 
@@ -5534,6 +5534,67 @@ fn wire__crate__api__notes__Note_edit_body_splice_impl(
         },
     )
 }
+fn wire__crate__api__notes__Note_edit_cell_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Note_edit_cell",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Note>,
+            >>::sse_decode(&mut deserializer);
+            let api_table = <String>::sse_decode(&mut deserializer);
+            let api_row = <String>::sse_decode(&mut deserializer);
+            let api_column = <String>::sse_decode(&mut deserializer);
+            let api_from = <String>::sse_decode(&mut deserializer);
+            let api_to = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::notes::Note::edit_cell(
+                        &*api_that_guard,
+                        api_table,
+                        api_row,
+                        api_column,
+                        api_from,
+                        api_to,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__notes__Note_edit_item_text_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -5996,6 +6057,116 @@ fn wire__crate__api__notes__Note_insert_table_impl(
         },
     )
 }
+fn wire__crate__api__notes__Note_insert_table_line_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Note_insert_table_line",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Note>,
+            >>::sse_decode(&mut deserializer);
+            let api_table = <String>::sse_decode(&mut deserializer);
+            let api_axis = <crate::api::notes::TableAxisView>::sse_decode(&mut deserializer);
+            let api_index = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::notes::Note::insert_table_line(
+                        &*api_that_guard,
+                        api_table,
+                        api_axis,
+                        api_index,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__notes__Note_is_table_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Note_is_table",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Note>,
+            >>::sse_decode(&mut deserializer);
+            let api_text = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = Ok::<_, ()>(crate::api::notes::Note::is_table(
+                        &*api_that_guard,
+                        api_text,
+                    ))?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__notes__Note_move_attachment_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -6098,6 +6269,65 @@ fn wire__crate__api__notes__Note_move_item_impl(
                     let output_ok = crate::api::notes::Note::move_item(
                         &*api_that_guard,
                         api_item,
+                        api_to_index,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__notes__Note_move_table_line_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Note_move_table_line",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Note>,
+            >>::sse_decode(&mut deserializer);
+            let api_table = <String>::sse_decode(&mut deserializer);
+            let api_axis = <crate::api::notes::TableAxisView>::sse_decode(&mut deserializer);
+            let api_line = <String>::sse_decode(&mut deserializer);
+            let api_to_index = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::notes::Note::move_table_line(
+                        &*api_that_guard,
+                        api_table,
+                        api_axis,
+                        api_line,
                         api_to_index,
                     )?;
                     std::result::Result::Ok(output_ok)
@@ -6384,6 +6614,114 @@ fn wire__crate__api__notes__Note_remove_item_impl(
                     let api_that_guard = api_that_guard.unwrap();
                     let output_ok =
                         crate::api::notes::Note::remove_item(&*api_that_guard, api_item)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__notes__Note_remove_table_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Note_remove_table",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Note>,
+            >>::sse_decode(&mut deserializer);
+            let api_table = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok =
+                        crate::api::notes::Note::remove_table(&*api_that_guard, api_table)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__notes__Note_remove_table_line_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Note_remove_table_line",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Note>,
+            >>::sse_decode(&mut deserializer);
+            let api_table = <String>::sse_decode(&mut deserializer);
+            let api_axis = <crate::api::notes::TableAxisView>::sse_decode(&mut deserializer);
+            let api_line = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::notes::Note::remove_table_line(
+                        &*api_that_guard,
+                        api_table,
+                        api_axis,
+                        api_line,
+                    )?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -6968,6 +7306,112 @@ fn wire__crate__api__notes__Note_sync_status_impl(
                     Ok::<_, ()>(crate::api::notes::Note::sync_status(&*api_that_guard))?;
                 std::result::Result::Ok(output_ok)
             })())
+        },
+    )
+}
+fn wire__crate__api__notes__Note_table_to_text_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Note_table_to_text",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Note>,
+            >>::sse_decode(&mut deserializer);
+            let api_table = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok =
+                        crate::api::notes::Note::table_to_text(&*api_that_guard, api_table)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__notes__Note_text_to_table_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Note_text_to_table",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Note>,
+            >>::sse_decode(&mut deserializer);
+            let api_text = <String>::sse_decode(&mut deserializer);
+            let api_near = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::notes::Note::text_to_table(
+                        &*api_that_guard,
+                        api_text,
+                        api_near,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
         },
     )
 }
@@ -8226,6 +8670,18 @@ impl SseDecode for crate::api::notes::SyncStatus {
     }
 }
 
+impl SseDecode for crate::api::notes::TableAxisView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::notes::TableAxisView::Row,
+            1 => crate::api::notes::TableAxisView::Column,
+            _ => unreachable!("Invalid variant for TableAxisView: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::notes::TableView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -8543,54 +8999,68 @@ fn pde_ffi_dispatcher_primary_impl(
         105 => {
             wire__crate__api__notes__Note_edit_body_splice_impl(port, ptr, rust_vec_len, data_len)
         }
-        106 => wire__crate__api__notes__Note_edit_item_text_impl(port, ptr, rust_vec_len, data_len),
-        107 => wire__crate__api__notes__Note_forget_history_impl(port, ptr, rust_vec_len, data_len),
-        109 => {
+        106 => wire__crate__api__notes__Note_edit_cell_impl(port, ptr, rust_vec_len, data_len),
+        107 => wire__crate__api__notes__Note_edit_item_text_impl(port, ptr, rust_vec_len, data_len),
+        108 => wire__crate__api__notes__Note_forget_history_impl(port, ptr, rust_vec_len, data_len),
+        110 => {
             wire__crate__api__notes__Note_import_attachment_impl(port, ptr, rust_vec_len, data_len)
         }
-        110 => wire__crate__api__notes__Note_import_attachment_file_impl(
+        111 => wire__crate__api__notes__Note_import_attachment_file_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        111 => {
+        112 => {
             wire__crate__api__notes__Note_import_document_impl(port, ptr, rust_vec_len, data_len)
         }
-        112 => {
+        113 => {
             wire__crate__api__notes__Note_insert_item_after_impl(port, ptr, rust_vec_len, data_len)
         }
-        113 => wire__crate__api__notes__Note_insert_table_impl(port, ptr, rust_vec_len, data_len),
-        114 => {
+        114 => wire__crate__api__notes__Note_insert_table_impl(port, ptr, rust_vec_len, data_len),
+        115 => {
+            wire__crate__api__notes__Note_insert_table_line_impl(port, ptr, rust_vec_len, data_len)
+        }
+        116 => wire__crate__api__notes__Note_is_table_impl(port, ptr, rust_vec_len, data_len),
+        117 => {
             wire__crate__api__notes__Note_move_attachment_impl(port, ptr, rust_vec_len, data_len)
         }
-        115 => wire__crate__api__notes__Note_move_item_impl(port, ptr, rust_vec_len, data_len),
-        116 => wire__crate__api__notes__Note_pending_attachments_impl(
+        118 => wire__crate__api__notes__Note_move_item_impl(port, ptr, rust_vec_len, data_len),
+        119 => {
+            wire__crate__api__notes__Note_move_table_line_impl(port, ptr, rust_vec_len, data_len)
+        }
+        120 => wire__crate__api__notes__Note_pending_attachments_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        117 => {
+        121 => {
             wire__crate__api__notes__Note_read_attachment_impl(port, ptr, rust_vec_len, data_len)
         }
-        118 => wire__crate__api__notes__Note_remember_item_impl(port, ptr, rust_vec_len, data_len),
-        119 => {
+        122 => wire__crate__api__notes__Note_remember_item_impl(port, ptr, rust_vec_len, data_len),
+        123 => {
             wire__crate__api__notes__Note_remove_attachment_impl(port, ptr, rust_vec_len, data_len)
         }
-        120 => wire__crate__api__notes__Note_remove_item_impl(port, ptr, rust_vec_len, data_len),
-        122 => wire__crate__api__notes__Note_set_checked_impl(port, ptr, rust_vec_len, data_len),
-        123 => wire__crate__api__notes__Note_set_collapsed_impl(port, ptr, rust_vec_len, data_len),
-        124 => wire__crate__api__notes__Note_set_heading_impl(port, ptr, rust_vec_len, data_len),
-        125 => wire__crate__api__notes__Note_set_item_text_impl(port, ptr, rust_vec_len, data_len),
-        126 => wire__crate__api__notes__Note_set_kind_impl(port, ptr, rust_vec_len, data_len),
-        127 => wire__crate__api__notes__Note_set_title_impl(port, ptr, rust_vec_len, data_len),
-        128 => wire__crate__api__notes__Note_split_item_impl(port, ptr, rust_vec_len, data_len),
-        129 => wire__crate__api__notes__Note_stop_watching_impl(port, ptr, rust_vec_len, data_len),
-        130 => wire__crate__api__notes__Note_suggestions_impl(port, ptr, rust_vec_len, data_len),
-        133 => wire__crate__api__notes__Note_watch_impl(port, ptr, rust_vec_len, data_len),
-        134 => wire__crate__api__notes__Note_watch_sync_impl(port, ptr, rust_vec_len, data_len),
-        135 => wire__crate__api__notes__init_app_impl(port, ptr, rust_vec_len, data_len),
+        124 => wire__crate__api__notes__Note_remove_item_impl(port, ptr, rust_vec_len, data_len),
+        125 => wire__crate__api__notes__Note_remove_table_impl(port, ptr, rust_vec_len, data_len),
+        126 => {
+            wire__crate__api__notes__Note_remove_table_line_impl(port, ptr, rust_vec_len, data_len)
+        }
+        128 => wire__crate__api__notes__Note_set_checked_impl(port, ptr, rust_vec_len, data_len),
+        129 => wire__crate__api__notes__Note_set_collapsed_impl(port, ptr, rust_vec_len, data_len),
+        130 => wire__crate__api__notes__Note_set_heading_impl(port, ptr, rust_vec_len, data_len),
+        131 => wire__crate__api__notes__Note_set_item_text_impl(port, ptr, rust_vec_len, data_len),
+        132 => wire__crate__api__notes__Note_set_kind_impl(port, ptr, rust_vec_len, data_len),
+        133 => wire__crate__api__notes__Note_set_title_impl(port, ptr, rust_vec_len, data_len),
+        134 => wire__crate__api__notes__Note_split_item_impl(port, ptr, rust_vec_len, data_len),
+        135 => wire__crate__api__notes__Note_stop_watching_impl(port, ptr, rust_vec_len, data_len),
+        136 => wire__crate__api__notes__Note_suggestions_impl(port, ptr, rust_vec_len, data_len),
+        138 => wire__crate__api__notes__Note_table_to_text_impl(port, ptr, rust_vec_len, data_len),
+        139 => wire__crate__api__notes__Note_text_to_table_impl(port, ptr, rust_vec_len, data_len),
+        141 => wire__crate__api__notes__Note_watch_impl(port, ptr, rust_vec_len, data_len),
+        142 => wire__crate__api__notes__Note_watch_sync_impl(port, ptr, rust_vec_len, data_len),
+        143 => wire__crate__api__notes__init_app_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -8634,11 +9104,11 @@ fn pde_ffi_dispatcher_sync_impl(
         }
         87 => wire__crate__api__notes__Library_ticked_shown_impl(ptr, rust_vec_len, data_len),
         89 => wire__crate__api__notes__Library_unwritten_batches_impl(ptr, rust_vec_len, data_len),
-        108 => wire__crate__api__notes__Note_id_impl(ptr, rust_vec_len, data_len),
-        121 => wire__crate__api__notes__Note_send_held_edits_impl(ptr, rust_vec_len, data_len),
-        131 => wire__crate__api__notes__Note_sync_status_impl(ptr, rust_vec_len, data_len),
-        132 => wire__crate__api__notes__Note_view_impl(ptr, rust_vec_len, data_len),
-        136 => wire__crate__api__notes__master_key_beside_the_database_impl(
+        109 => wire__crate__api__notes__Note_id_impl(ptr, rust_vec_len, data_len),
+        127 => wire__crate__api__notes__Note_send_held_edits_impl(ptr, rust_vec_len, data_len),
+        137 => wire__crate__api__notes__Note_sync_status_impl(ptr, rust_vec_len, data_len),
+        140 => wire__crate__api__notes__Note_view_impl(ptr, rust_vec_len, data_len),
+        144 => wire__crate__api__notes__master_key_beside_the_database_impl(
             ptr,
             rust_vec_len,
             data_len,
@@ -9486,6 +9956,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::notes::SyncStatus>
     for crate::api::notes::SyncStatus
 {
     fn into_into_dart(self) -> crate::api::notes::SyncStatus {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::notes::TableAxisView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Row => 0.into_dart(),
+            Self::Column => 1.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::notes::TableAxisView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::notes::TableAxisView>
+    for crate::api::notes::TableAxisView
+{
+    fn into_into_dart(self) -> crate::api::notes::TableAxisView {
         self
     }
 }
@@ -10394,6 +10885,22 @@ impl SseEncode for crate::api::notes::SyncStatus {
         <u64>::sse_encode(self.typing_batches, serializer);
         <i64>::sse_encode(self.last_seq, serializer);
         <Option<String>>::sse_encode(self.last_error, serializer);
+    }
+}
+
+impl SseEncode for crate::api::notes::TableAxisView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::notes::TableAxisView::Row => 0,
+                crate::api::notes::TableAxisView::Column => 1,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 

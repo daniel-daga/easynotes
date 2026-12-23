@@ -6,9 +6,9 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `acknowledged`, `all_offline`, `attachment_id`, `begin`, `boxed_keyring`, `boxed_store`, `channel`, `check_room`, `claim`, `clamp_secs`, `close`, `closed`, `coded`, `combined`, `connect_new_documents`, `connect_note`, `core_text`, `disconnect_note`, `entry`, `existing`, `finish_approval`, `flush_notes`, `flushed`, `forget_invite`, `forget`, `forget`, `get`, `hold`, `http_base`, `import_bytes`, `item_id`, `label_id`, `locked`, `locked`, `locked`, `media_on_disk`, `media_store`, `missing_media`, `new`, `new`, `new`, `note_id`, `note_ids`, `nothing_to_sync`, `now`, `of`, `offline`, `on_disk`, `open`, `outgoing`, `publish_soon`, `publish`, `purge_media`, `queue`, `refresh_pre_grant`, `refresh`, `registry`, `reminder_id`, `reminder_time`, `report`, `resend`, `rotate_if_pre_granted`, `send_edit`, `send_replace`, `send`, `settle`, `shared`, `snapshot`, `spawn_watch_status`, `staged`, `start_transfers`, `state`, `stop_transfers`, `subscribe`, `take_pre_grant`, `transfer_views`, `transfers`, `turn_away`, `waiting`, `watch_status`, `wipe_media`, `with_connection`, `wrap_with`
+// These functions are ignored because they are not marked as `pub`: `acknowledged`, `all_offline`, `attachment_id`, `begin`, `boxed_keyring`, `boxed_store`, `channel`, `check_room`, `claim`, `clamp_secs`, `close`, `closed`, `coded`, `combined`, `connect_new_documents`, `connect_note`, `core_text`, `disconnect_note`, `edit_table`, `entry`, `existing`, `finish_approval`, `flush_notes`, `flushed`, `forget_invite`, `forget`, `forget`, `get`, `hold`, `http_base`, `import_bytes`, `item_id`, `label_id`, `line_id`, `locked`, `locked`, `locked`, `media_on_disk`, `media_store`, `missing_media`, `new`, `new`, `new`, `note_id`, `note_ids`, `nothing_to_sync`, `now`, `of`, `offline`, `on_disk`, `open`, `outgoing`, `publish_soon`, `publish`, `purge_media`, `queue`, `refresh_pre_grant`, `refresh`, `registry`, `reminder_id`, `reminder_time`, `report`, `resend`, `rotate_if_pre_granted`, `send_edit`, `send_replace`, `send`, `settle`, `shared`, `snapshot`, `spawn_watch_status`, `staged`, `start_transfers`, `state`, `stop_transfers`, `subscribe`, `table_id`, `take_pre_grant`, `transfer_views`, `transfers`, `turn_away`, `waiting`, `watch_status`, `wipe_media`, `with_connection`, `wrap_with`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Claim`, `GuestTransfer`, `HeldLibrary`, `MediaPeer`, `NoteStatus`, `OpenLibraries`, `Open`, `OwnerTransfer`, `Peer`, `Shared`, `StatusCell`, `Statuses`, `TransferOffer`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `account_topic`, `acknowledged`, `apply_remote`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `attachment_state`, `attachment`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `compaction`, `cursor`, `deref_mut`, `deref`, `device_key`, `device_key`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `gone`, `is_deleted`, `is_gone`, `partial_cmp`, `publish`, `reach`, `save_cursor`, `settled`, `sign_challenge`, `sign_challenge`, `squash`, `unsent`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `account_topic`, `acknowledged`, `apply_remote`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `attachment_state`, `attachment`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `compaction`, `cursor`, `deref_mut`, `deref`, `device_key`, `device_key`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `gone`, `is_deleted`, `is_gone`, `partial_cmp`, `publish`, `reach`, `save_cursor`, `settled`, `sign_challenge`, `sign_challenge`, `squash`, `unsent`
 
 /// The master key a device wrote beside its database before the app could reach
 /// the OS keychain, if it has one.
@@ -715,6 +715,16 @@ abstract class Note implements RustOpaqueInterface {
     required int baseRev,
   });
 
+  /// Change a cell as its field did, like
+  /// [`edit_item_text`](Self::edit_item_text). The revision it landed at.
+  Future<int> editCell({
+    required String table,
+    required String row,
+    required String column,
+    required String from,
+    required String to,
+  });
+
   /// Set an item's text from the field's own edit: the text it was showing
   /// and the text it shows now. Replayed onto what the item says by the time
   /// it arrives, so typing in the same item as somebody else keeps both
@@ -771,14 +781,22 @@ abstract class Note implements RustOpaqueInterface {
 
   /// Put a table into the body, on a line of its own at the character `at`,
   /// of `cells` in rows of `columns` each. The new table's ID.
-  ///
-  /// No screen calls this yet: the release that first draws tables must not
-  /// make any, so that there are devices to read them when one does (ADR 0042).
   Future<String> insertTable({
     required int at,
     required int columns,
     required List<String> cells,
   });
+
+  /// Add a blank row or column so that it lands at `index`. Its ID.
+  Future<String> insertTableLine({
+    required String table,
+    required TableAxisView axis,
+    required int index,
+  });
+
+  /// Whether `text` is a table and nothing else, of a size a note takes: what
+  /// a paste is asked before the person is.
+  Future<bool> isTable({required String text});
 
   /// Move an attachment so it lands at `to_index` among the note's.
   Future<void> moveAttachment({
@@ -787,6 +805,14 @@ abstract class Note implements RustOpaqueInterface {
   });
 
   Future<void> moveItem({required String item, required int toIndex});
+
+  /// Move a row or column so that it lands at `to_index` among the others.
+  Future<void> moveTableLine({
+    required String table,
+    required TableAxisView axis,
+    required String line,
+    required int toIndex,
+  });
 
   /// This device's imports into this note that are not in it yet, oldest
   /// first. The queue's [`Library::transfers`] says where each one is.
@@ -813,6 +839,15 @@ abstract class Note implements RustOpaqueInterface {
   Future<void> removeAttachment({required String attachment});
 
   Future<void> removeItem({required String item});
+
+  Future<void> removeTable({required String table});
+
+  /// Remove a row or column. The last one takes the table with it.
+  Future<void> removeTableLine({
+    required String table,
+    required TableAxisView axis,
+    required String line,
+  });
 
   /// Send whatever typing on this note is waiting to go. What a screen does
   /// as it closes, so that leaving a note is not a second's wait to share it.
@@ -863,6 +898,13 @@ abstract class Note implements RustOpaqueInterface {
 
   /// Where this note stands with the relay.
   SyncStatus syncStatus();
+
+  /// Write a table out in the body as Markdown, and remove it.
+  Future<void> tableToText({required String table});
+
+  /// Make a table of `text`, which is in the body around the character
+  /// `near`. The new table's ID, or `None` if the text is not there any more.
+  Future<String?> textToTable({required String text, required int near});
 
   NoteView view();
 
@@ -2011,6 +2053,9 @@ class SyncStatus {
           lastSeq == other.lastSeq &&
           lastError == other.lastError;
 }
+
+/// Which way a line of a table runs.
+enum TableAxisView { row, column }
 
 /// A table in a note. See `easynotes_core::crdt::table::TableView`.
 class TableView {

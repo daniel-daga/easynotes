@@ -17,6 +17,7 @@ import 'package:easynotes/core/browser_store.dart';
 import 'package:easynotes/core/master_key.dart';
 import 'package:easynotes/core/note_core.dart';
 import 'package:easynotes/core/note_library.dart';
+import 'package:easynotes/core/note_view.dart' show TableAxis, TableView;
 import 'package:easynotes/core/relay_profiles.dart';
 import 'package:easynotes/core/rust_note_core.dart';
 import 'package:easynotes/core/rust_note_library.dart';
@@ -113,9 +114,9 @@ void main() {
           await Future<void>.delayed(const Duration(seconds: 16));
           expect(library.syncStatus.state, SyncState.paused);
 
-          final resumed = library
-              .watchSync()
-              .firstWhere((status) => status.state != SyncState.paused);
+          final resumed = library.watchSync().firstWhere(
+            (status) => status.state != SyncState.paused,
+          );
           await library.setForeground(true);
           await resumed.timeout(
             const Duration(seconds: 10),
@@ -259,6 +260,63 @@ void main() {
           'milk · 2',
           'a|b',
           'after',
+        ]);
+
+        // Everything the screen does to one.
+        final row = await core.insertTableLine(table, TableAxis.row, 2);
+        await core.moveTableLine(table, TableAxis.row, row, 0);
+        await core.removeTableLine(table, TableAxis.column, shown.columns[1]);
+        final rev = await core.editCell(
+          table,
+          row,
+          shown.columns[0],
+          '',
+          'item',
+        );
+        expect(rev, core.current.rev);
+        expect(core.current.tables.single.rows, [row, ...shown.rows]);
+        expect(core.current.tables.single.cells, [
+          ['item'],
+          ['milk'],
+          [''],
+        ]);
+        await expectLater(
+          core.editCell(table, row, shown.columns[1], '', 'x'),
+          throwsA(isA<UnknownTableException>()),
+        );
+        for (var columns = 1; columns < TableView.maxColumns; columns++) {
+          await core.insertTableLine(table, TableAxis.column, columns);
+        }
+        await expectLater(
+          core.insertTableLine(table, TableAxis.column, 0),
+          throwsA(
+            isA<TableRefusedException>().having(
+              (refused) => refused.message,
+              'message',
+              'A table can have up to ${TableView.maxColumns} columns.',
+            ),
+          ),
+        );
+
+        // To text and back, and gone.
+        final pasted = 'a\tb\n🎉\t2';
+        expect(await core.isTable(pasted), isTrue);
+        expect(await core.isTable('a\nb'), isFalse);
+        expect(await core.isTable('a\tb\n' * 101), isFalse);
+        expect(await core.textToTable(pasted, 0), isNull);
+        final before = core.current.body;
+        await core.editBody(before, '$before\n$pasted');
+        final second = await core.textToTable(pasted, 0);
+        expect(core.current.body, '$before\n\uFFFC\n');
+        await core.tableToText(second!);
+        expect(
+          core.current.body,
+          '$before\n| a | b |\n| --- | --- |\n| 🎉 | 2 |\n',
+        );
+        await core.removeTable(table);
+        expect(core.current.tables, isEmpty);
+        await core.insertTable(0, [
+          ['kept'],
         ]);
 
         // Its anchor goes with the body, and it stays.

@@ -246,7 +246,7 @@ impl AutomergeNote {
             table::ANCHOR,
             if new.break_after { "\n" } else { "" },
         );
-        tx.splice_text(&body, new.at, 0, &line)?;
+        tx.splice_text(&body, new.at, new.replaces as isize, &line)?;
         let at = new.at + usize::from(new.break_before);
         tx.mark(
             &body,
@@ -269,7 +269,25 @@ impl AutomergeNote {
         Ok(())
     }
 
-    fn remove_table(tx: &mut Transaction, id: TableId) -> std::result::Result<(), AutomergeError> {
+    fn remove_table(
+        tx: &mut Transaction,
+        id: TableId,
+        text: Option<&str>,
+    ) -> std::result::Result<(), AutomergeError> {
+        if let Some(text) = text {
+            let body = match Self::body_obj(tx) {
+                Some(obj) => obj,
+                None => tx.put_object(ROOT, BODY, ObjType::Text)?,
+            };
+            match Self::anchors(tx).into_iter().find(|(t, _)| *t == id) {
+                Some((_, at)) => tx.splice_text(&body, at, 1, text)?,
+                None => {
+                    let before = tx.text(&body)?;
+                    let text = table::on_a_new_line(&before, text);
+                    tx.splice_text(&body, before.chars().count(), 0, &text)?;
+                }
+            }
+        }
         while let (Some(body), Some((_, at))) = (
             Self::body_obj(tx),
             Self::anchors(tx).into_iter().find(|(t, _)| *t == id),
@@ -476,7 +494,7 @@ impl NoteDoc for AutomergeNote {
                         }
                     }
                     Edit::AddTable(new) => Self::add_table(tx, new)?,
-                    Edit::RemoveTable { id } => Self::remove_table(tx, *id)?,
+                    Edit::RemoveTable { id, text } => Self::remove_table(tx, *id, text.as_deref())?,
                     Edit::AddTableLine {
                         table,
                         axis,

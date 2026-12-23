@@ -1,8 +1,8 @@
 //! Taking a lock from a page's main thread.
 //!
-//! On the web, flutter_rust_bridge runs a `#[frb(sync)]` or `async` method on
-//! the page's own thread and every other method on a Web Worker (see
-//! `storage.rs`), and both reach the same core through the same `Mutex`. A
+//! On the web, a `#[frb(sync)]` method runs on the page's own thread and every
+//! other method on a Web Worker ([`crate::executor`]), and both reach the same
+//! core through the same `Mutex`. A
 //! `Mutex` that is held waits with `Atomics.wait`, which throws on a page's
 //! main thread — so a synchronous call that lands while a worker is inside the
 //! core does not wait its turn, it panics. The two-tab test found it: the
@@ -19,8 +19,11 @@
 //! `third_party/flutter_rust_bridge`. The `#[frb(sync)]` status getters read
 //! [`crate::api::notes::StatusCell`]'s copied value rather than a Tokio watch
 //! channel, which could block the page thread; stream methods subscribe and
-//! start their watcher on a Web Worker. See ADR 0002, "Not done, and honest
-//! about it".
+//! start their watcher on a Web Worker.
+//!
+//! A lock inside somebody else's crate cannot be taken this way, which is why
+//! a synchronous method must not send on a Tokio watch channel, and so must not
+//! change anything in the core: see [`crate::executor`].
 
 use std::sync::{LockResult, Mutex, MutexGuard};
 

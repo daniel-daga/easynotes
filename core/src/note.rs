@@ -3351,10 +3351,53 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
         &mut self,
         id: NoteId,
         at: usize,
-        mut cells: Vec<Vec<String>>,
+        cells: Vec<Vec<String>>,
     ) -> Result<(TableId, Vec<u8>)> {
         self.ensure_open(id)?;
         let view = self.view(id)?;
+        self.add_table(id, view, at, 0, cells)
+    }
+
+    /// Make a table of `text`, which is in the body and reads as one
+    /// ([`read_table`](crate::interchange::read_table)): the table takes its
+    /// place. `None` if it is not there or is no table.
+    ///
+    /// Asked by what the text says and not by where it is, because the person is
+    /// asked in between and the body may have moved by then. `near` is where it
+    /// was, in characters, for when it is there more than once.
+    pub fn text_to_table(
+        &mut self,
+        id: NoteId,
+        text: &str,
+        near: usize,
+    ) -> Result<Option<(TableId, Vec<u8>)>> {
+        self.ensure_open(id)?;
+        let Some(cells) = crate::interchange::read_table(text) else {
+            return Ok(None);
+        };
+        let view = self.view(id)?;
+        let mut found = Vec::new();
+        let mut from = 0;
+        while let Some(at) = view.body[from..].find(text) {
+            found.push(view.body[..from + at].chars().count());
+            // A character on, and not past the text: two can overlap.
+            from += at + text.chars().next().map_or(1, char::len_utf8);
+        }
+        let Some(at) = found.into_iter().min_by_key(|at| at.abs_diff(near)) else {
+            return Ok(None);
+        };
+        self.add_table(id, view, at, text.chars().count(), cells)
+            .map(Some)
+    }
+
+    fn add_table(
+        &mut self,
+        id: NoteId,
+        view: NoteView,
+        at: usize,
+        replaces: usize,
+        mut cells: Vec<Vec<String>>,
+    ) -> Result<(TableId, Vec<u8>)> {
         if view.kind != NoteKind::Text {
             return Err(CoreError::Table("Tables go into text notes."));
         }
@@ -3388,8 +3431,9 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
             id: table,
             order: order::key_for_index(&keys, slot),
             at,
+            replaces,
             break_before: at > 0 && body[at - 1] != '\n',
-            break_after: body.get(at) != Some(&'\n'),
+            break_after: body.get(at + replaces) != Some(&'\n'),
             rows: new_lines(cells.len()),
             columns: new_lines(width),
             cells,
@@ -3401,7 +3445,29 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
     /// Remove a table, and everything in it, for everyone on the note.
     pub fn remove_table(&mut self, id: NoteId, table: TableId) -> Result<Vec<u8>> {
         self.require_table(id, table)?;
-        self.apply_local(id, Edit::RemoveTable { id: table })
+        self.apply_local(
+            id,
+            Edit::RemoveTable {
+                id: table,
+                text: None,
+            },
+        )
+    }
+
+    /// Write a table out in the body as Markdown, where it stood, and remove it.
+    /// [`text_to_table`](Self::text_to_table) makes it one again.
+    ///
+    /// A cell somebody else is typing in at that moment loses what they type, as
+    /// when the table is removed: the text is what this device had.
+    pub fn table_to_text(&mut self, id: NoteId, table: TableId) -> Result<Vec<u8>> {
+        let view = self.require_table(id, table)?;
+        self.apply_local(
+            id,
+            Edit::RemoveTable {
+                id: table,
+                text: Some(crate::interchange::to_markdown(&view.cells)),
+            },
+        )
     }
 
     /// Add a blank row or column so that it lands at `index`.
@@ -3466,7 +3532,7 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
         let view = self.require_table(id, table)?;
         require_line(&view, axis, line)?;
         if view.lines(axis).len() == 1 {
-            return self.apply_local(id, Edit::RemoveTable { id: table });
+            return self.remove_table(id, table);
         }
         self.apply_local(
             id,

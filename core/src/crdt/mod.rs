@@ -281,6 +281,10 @@ pub enum Edit {
     /// Remove a table for everyone, and its anchor and text with it.
     RemoveTable {
         id: TableId,
+        /// What stands in the body from now on where the table stood, or at its
+        /// end if the table had no place in it. The table then leaves its line
+        /// to the text instead of taking it along.
+        text: Option<String>,
     },
     AddTableLine {
         table: TableId,
