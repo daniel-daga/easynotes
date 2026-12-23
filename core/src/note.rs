@@ -2455,7 +2455,8 @@ impl<D: NoteDoc, S: OpStore, K: Keyring> NoteCore<D, S, K> {
     /// finished line from a half-typed one: an item is created blank and its
     /// text arrives a keystroke at a time. `replacing` is what the row said when
     /// it was last left, so that correcting a line does not remember the mistake
-    /// as well. `now` is unix seconds from the caller's clock ([`crate::suggestions`]).
+    /// as well. `now` is unix seconds from the caller's clock
+    /// ([`crate::suggestions`]).
     ///
     /// Nothing is remembered while suggestions are off, and nothing here is an
     /// envelope: the row is this device's own.
