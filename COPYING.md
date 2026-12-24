@@ -20,8 +20,8 @@ PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
 ## What is not ours
 
 Files and packages that came from elsewhere keep their own licences. Everything
-that ships inside the app or the relay is listed here, and every one of these
-licences is compatible with distributing the whole under the AGPL.
+that ships inside the app or the relay is listed here, and, except for the
+ML Kit libraries below, every one of these licences is compatible with distributing the whole under the AGPL.
 
 | What | Where | Licence | Notes |
 | --- | --- | --- | --- |
@@ -34,6 +34,10 @@ licences is compatible with distributing the whole under the AGPL.
 | The EasyNotes logo and the icons made from it | `app/assets/branding/`, and the launcher, web and desktop icons `tools/generate_app_icons.py` writes from it | The project's own | Made for EasyNotes with an image model; the prompt is `app/assets/branding/logo-prompt.txt`. Distributed with the app like the rest of it. The name and logo identify this project: a fork that ships its own build should use its own. |
 | Dart packages | `app/pubspec.lock` | Each package's own | Collected into the app's licence page by Flutter at build time. |
 | Rust crates | `Cargo.lock` | Each crate's own | The release workflow writes the app's list, with licences, as `rust-dependencies.tsv`. |
+
+One part is not free software: the Android build contains Google's ML Kit
+libraries, for reading QR codes (through `mobile_scanner`) and for scanning
+documents, under the [ML Kit terms](https://developers.google.com/ml-kit/terms).
 
 The browser tests fetch `playwright-core` when they run. It is a test tool and
 is never shipped.

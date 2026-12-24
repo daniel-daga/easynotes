@@ -25,9 +25,15 @@ Facts the answers rest on:
 - Permissions (`app/android/app/src/main/AndroidManifest.xml`): `INTERNET`,
   `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `RECORD_AUDIO` (voice notes),
   `SCHEDULE_EXACT_ALARM` (reminders, see `docs/android-release.md`); the
-  camera is used by `mobile_scanner` for QR codes, on the device.
-- No analytics, advertising, crash reporting or third-party SDK that sends data
-  (`app/pubspec.yaml`). `EASYNOTES_BILLING` is not set, so the Play build has
+  camera is used by `mobile_scanner` for QR codes, on the device, and by Google
+  Play services for the document scanner, under their own permission.
+- No analytics, advertising or crash reporting. **ML Kit sends data to Google:**
+  `mobile_scanner` brings its barcode reader, and the document scanner is ML Kit
+  too. Google
+  [lists it](https://developers.google.com/ml-kit/android-data-disclosure):
+  device and app information, a per-installation identifier, performance
+  metrics, event types and error codes, for diagnostics and usage analytics; not
+  the pictures. `EASYNOTES_BILLING` is not set, so the Play build has
   no billing.
 - Beta builds on the internal and closed test tracks bake in the default relay
   `https://sync.easynotes.fraisl.eu`, which the developer operates. Note
@@ -89,6 +95,11 @@ policy and its extra requirements.
   - **Device or other IDs** — device public keys and opaque note identifiers.
     Purpose: app functionality. Optional: yes (the app works without a relay).
     Processed ephemerally: no.
+  - **To add in the console, not entered yet (2026-12-24):** what ML Kit sends.
+    Under "Device or other IDs" the purpose **Analytics** as well, for the
+    per-installation identifier, and no longer optional; and **App info and
+    performance → Diagnostics**, purpose Analytics. Check Google's list above
+    while entering it. This was already true of the QR code reader.
 - Not declared: note text, lists, labels, reminders, voice recordings, images
   and attachments. They leave the device only end-to-end encrypted, which
   Google's data-safety guidance does not count as collection; confirm against

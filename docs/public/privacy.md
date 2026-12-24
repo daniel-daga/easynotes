@@ -1,6 +1,6 @@
 # EasyNotes privacy policy
 
-**Last updated: 10 December 2026**
+**Last updated: 24 December 2026**
 
 This notice explains what happens to information when you use the EasyNotes
 app, its sync server, or the EasyNotes website. EasyNotes is a local-first,
@@ -23,7 +23,8 @@ for that relay and its own privacy practices; this notice does not cover it.
 Notes, lists, labels, reminders, account settings and attachments are created
 and managed on your device. The recovery phrase is generated and displayed on
 your device. EasyNotes has no analytics, advertising or crash-reporting
-service. Reminders are scheduled on your device.
+service of its own; the scanners on Android are described below. Reminders are
+scheduled on your device.
 
 If you use EasyNotes without sync, the app does not send your notes anywhere.
 If you turn sync on, the app encrypts note contents and attachments on your
@@ -32,6 +33,23 @@ does not receive the keys needed to read note titles, text, labels, colours,
 reminders or attachment contents. Your recovery phrase is not sent to the
 relay. It derives information used to protect and find your encrypted account
 document; that encrypted document is synced like other data.
+
+## Scanning documents and QR codes
+
+You can scan a document into a note, or a QR code to move an account. The
+camera is used only while you scan, and the pictures are processed on your
+device. A scanned document is encrypted like any other attachment, and its
+unencrypted file is deleted once it is attached.
+
+On Android, scanning uses Google's ML Kit, and the document scanner is part of
+Google Play services. According to Google, ML Kit does not send the pictures or
+what is in them to Google. It does send Google technical information for
+diagnostics and usage analytics: the device's manufacturer, model and system
+version, the app's name and version, an identifier for the installation that is
+not meant to identify you or your device, and performance and error data. See
+[Google's ML Kit terms](https://developers.google.com/ml-kit/terms) and
+[privacy policy](https://policies.google.com/privacy). On an iPhone or iPad,
+Apple's system scanner makes the document.
 
 ## The EasyNotes relay
 

@@ -40,7 +40,8 @@ information whose disclosure or loss could put someone at risk. See the
 - **Organisation** with labels, pins, colours, archive and trash. Labels and
   placement are personal; a note's colour is shared with its collaborators.
 - **Local full-text search** backed by an encrypted index.
-- **Encrypted photo, audio and PDF attachments.**
+- **Encrypted photo, audio and PDF attachments**, with a document scanner on
+  phones.
 - **Reminders** stored as encrypted account state and scheduled locally.
 - **Multi-device recovery** with a twelve-word recovery phrase on the same
   relay.

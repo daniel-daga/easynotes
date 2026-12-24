@@ -2,16 +2,24 @@ package eu.fraisl.easynotes
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.IntentSender
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.view.WindowManager
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 import java.io.IOException
+import java.util.UUID
 import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
@@ -22,6 +30,7 @@ class MainActivity : FlutterActivity() {
     private var pendingText: Map<String, String?>? = null
     private var textSink: EventChannel.EventSink? = null
     private var pendingSave: MethodChannel.Result? = null
+    private var pendingScan: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         pendingLink = intent?.dataString
@@ -135,6 +144,27 @@ class MainActivity : FlutterActivity() {
                 result.notImplemented()
             }
         }
+        // Paper to a PDF, with Google's scanner. The PDF waits in this app's
+        // cache until the core has sealed it; see lib/core/attachment_files.dart.
+        clearScansOnce()
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "eu.fraisl.easynotes/document_scanner",
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "available" -> result.success(
+                    GoogleApiAvailability.getInstance()
+                        .isGooglePlayServicesAvailable(this) == ConnectionResult.SUCCESS,
+                )
+                "scan" -> scanDocument(result)
+                "discard" -> {
+                    val scan = call.argument<String>("path")?.let(::File)
+                    if (scan?.parentFile == scans()) scan.delete()
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         // The mail app, the browser and this app's page in Google Play; see
         // lib/core/external_links.dart.
         MethodChannel(
@@ -239,6 +269,10 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == SCAN_DOCUMENT) {
+            scanned(resultCode, data)
+            return
+        }
         if (requestCode != CREATE_DOCUMENT) {
             @Suppress("DEPRECATION")
             super.onActivityResult(requestCode, resultCode, data)
@@ -277,15 +311,91 @@ class MainActivity : FlutterActivity() {
         return opened ?: throw IOException("The chosen file could not be opened")
     }
 
+    private fun scanDocument(result: MethodChannel.Result) {
+        if (pendingScan != null) {
+            result.error("already_active", "The scanner is already open", null)
+            return
+        }
+        pendingScan = result
+        val options = GmsDocumentScannerOptions.Builder()
+            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
+            // So that a long scan stays within the 50 MB a PDF may have.
+            .setPageLimit(MAX_SCAN_PAGES)
+            .build()
+        GmsDocumentScanning.getClient(options).getStartScanIntent(this)
+            .addOnSuccessListener { scanner ->
+                try {
+                    @Suppress("DEPRECATION")
+                    startIntentSenderForResult(scanner, SCAN_DOCUMENT, null, 0, 0, 0)
+                } catch (e: IntentSender.SendIntentException) {
+                    scanFailed(e)
+                }
+            }
+            .addOnFailureListener(::scanFailed)
+    }
+
+    private fun scanFailed(e: Exception) {
+        pendingScan?.error("scan_failed", e.message, null)
+        pendingScan = null
+    }
+
+    private fun scanned(resultCode: Int, data: Intent?) {
+        val result = pendingScan
+        pendingScan = null
+        val pdf = if (resultCode == RESULT_OK) {
+            GmsDocumentScanningResult.fromActivityResultIntent(data)?.pdf?.uri
+        } else {
+            null
+        }
+        if (pdf == null) {
+            result?.success(null)
+        } else if (result == null) {
+            // The process was killed behind the scanner: whoever asked is gone.
+            deleteScanned(pdf)
+        } else {
+            offMainThread(result, "scan_failed") {
+                try {
+                    val kept = File(scans().apply { mkdirs() }, "${UUID.randomUUID()}.pdf")
+                    val from = contentResolver.openInputStream(pdf)
+                        ?: throw IOException("The scan could not be opened")
+                    from.use { source -> kept.outputStream().use { source.copyTo(it) } }
+                    kept.path
+                } finally {
+                    deleteScanned(pdf)
+                }
+            }
+        }
+    }
+
+    /// The scanner leaves its PDF in this app's cache and never removes it.
+    private fun deleteScanned(pdf: Uri) {
+        if (pdf.scheme == "file") pdf.path?.let { File(it).delete() }
+    }
+
+    private fun scans() = File(cacheDir, "scans")
+
+    /// Scans a killed process left behind. Once per process, since a new
+    /// activity may start while the core still reads one.
+    private fun clearScansOnce() {
+        if (scansCleared) return
+        scansCleared = true
+        scans().deleteRecursively()
+    }
+
     /// Run [work] on a thread of its own, since the app that keeps a document
     /// may go to the network for it, and answer [result] on this one.
-    private fun offMainThread(result: MethodChannel.Result, work: () -> Any?) {
+    private fun offMainThread(
+        result: MethodChannel.Result,
+        code: String = "save_failed",
+        work: () -> Any?,
+    ) {
         thread {
             val answer = runCatching(work)
             runOnUiThread {
                 answer.fold(
                     { result.success(it) },
-                    { result.error("save_failed", it.message, null) },
+                    { result.error(code, it.message, null) },
                 )
             }
         }
@@ -293,6 +403,9 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val CREATE_DOCUMENT = 0x4541
+        const val SCAN_DOCUMENT = 0x4542
+        const val MAX_SCAN_PAGES = 50
+        var scansCleared = false
         const val PLAY_STORE = "com.android.vending"
     }
 

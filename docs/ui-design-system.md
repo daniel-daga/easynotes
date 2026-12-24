@@ -219,7 +219,8 @@ until it has a second real use or a clear independent role.
   the content preview with system sharing and copy actions.
 - Add attachment (`add_box_outlined`) is the first control at the bottom left
   of the editor toolbar, before Colour and the checkbox switch. Its sheet
-  offers Choose images, Audio file and PDF. Pictures show in a gallery above
+  offers Choose images, Scan document (only on a phone that has a scanner),
+  Audio file and PDF. Pictures show in a gallery above
   the title; sound files and then PDFs are rows below the content. An attachment's menu holds
   Save a copy, Describe and Remove attachment, in that order. Removal always
   confirms, because it changes the note for everyone on it. Transfer states

@@ -3051,6 +3051,15 @@ class _SavedFiles implements AttachmentFiles {
   Future<List<PickedFile>> pickDocuments() async => const [];
 
   @override
+  Future<bool> canScan() async => false;
+
+  @override
+  Future<PickedFile?> scanDocument() async => null;
+
+  @override
+  Future<void> discardScan(PickedFile scan) async {}
+
+  @override
   Future<DocumentPreview> preview(PickedFile document) async =>
       const DocumentPreview();
 }

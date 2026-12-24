@@ -230,6 +230,14 @@ before 0.1.20 cannot show a PDF, but leaves it on the note and keeps its bytes o
 the relay. It does leave the PDF out of a backup file, and does not copy it when
 it moves an account to another server.
 
+**Scanning, accepted 2026-12-24.** A phone can turn paper into such a PDF with
+the scanner its system offers: VisionKit on iOS, Google's ML Kit document scanner
+on Android. Neither hands the pages to a server. The PDF lies readable in a
+folder of the app's own until it is sealed, and is then deleted; what a killed
+process leaves there goes at the next start. Google's scanner is proprietary and
+runs in Play services, so a phone without them is not offered it, and a build for
+F-Droid has to leave it out, as it must the barcode reader the app already had.
+
 <a id="adr-0028"></a>
 ## ADR 0028 — Who may write to a relay
 
