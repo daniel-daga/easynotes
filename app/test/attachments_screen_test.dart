@@ -4,7 +4,6 @@
 library;
 
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:easynotes/core/attachment_files.dart';
 import 'package:easynotes/core/document_preview.dart';
@@ -15,6 +14,7 @@ import 'package:easynotes/ui/attachments.dart';
 import 'package:easynotes/ui/note_list_screen.dart';
 import 'package:easynotes/ui/note_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Pickers that hand over what the test set, and remember what was saved.
@@ -22,6 +22,26 @@ class FakeFiles implements AttachmentFiles {
   List<PickedFile> images = const [];
   List<PickedFile> audio = const [];
   List<PickedFile> documents = const [];
+
+  /// Whether this device has a scanner, and what it hands over: a file, null
+  /// for a cancelled scan, or an error to throw.
+  bool scans = false;
+  Object? scan;
+  final discardedScans = <String>[];
+
+  @override
+  Future<bool> canScan() async => scans;
+
+  @override
+  Future<PickedFile?> scanDocument() async => switch (scan) {
+    null => null,
+    final PickedFile file => file,
+    final Object error => throw error,
+  };
+
+  @override
+  Future<void> discardScan(PickedFile scan) async =>
+      discardedScans.add(scan.path!);
   DocumentPreview shown = const DocumentPreview();
   final previewed = <String>[];
   final saved = <String, Uint8List>{};
@@ -177,6 +197,69 @@ void main() {
     final added = library.core(id).current.attachments.single;
     expect((added.pages, added.hasThumbnail), (null, false));
     expect(find.text('locked.pdf'), findsOneWidget);
+  });
+
+  group('the scanner', () {
+    testWidgets('is offered only where there is one', (tester) async {
+      await fresh();
+      await pump(tester);
+      await tester.tap(find.byKey(const Key('add-attachment')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('attach-documents')), findsOneWidget);
+      expect(find.byKey(const Key('attach-scan')), findsNothing);
+    });
+
+    testWidgets('adds a PDF, and its readable file is deleted', (tester) async {
+      await fresh();
+      files
+        ..scans = true
+        ..scan = const PickedFile(name: 'Scan.pdf', path: '/cache/scans/1.pdf')
+        ..shown = DocumentPreview(thumbnail: png(50), pages: 3);
+      await pump(tester);
+      await attach(tester, const Key('attach-scan'));
+
+      final added = library.core(id).current.attachments.single;
+      expect(added.name, 'Scan.pdf');
+      expect(added.kind, AttachmentKind.document);
+      expect((added.pages, added.hasThumbnail), (3, true));
+      expect(files.discardedScans, ['/cache/scans/1.pdf']);
+    });
+
+    testWidgets('deletes the file of a scan that could not be added', (
+      tester,
+    ) async {
+      await fresh();
+      library.core(id).refuseAttachment = 'no room left';
+      files
+        ..scans = true
+        ..scan = const PickedFile(name: 'Scan.pdf', path: '/cache/scans/1.pdf');
+      await pump(tester);
+      await attach(tester, const Key('attach-scan'));
+
+      expect(library.core(id).current.attachments, isEmpty);
+      expect(find.textContaining("Couldn't add Scan.pdf"), findsOneWidget);
+      expect(files.discardedScans, ['/cache/scans/1.pdf']);
+    });
+
+    testWidgets('adds nothing when cancelled', (tester) async {
+      await fresh();
+      files.scans = true;
+      await pump(tester);
+      await attach(tester, const Key('attach-scan'));
+      expect(library.core(id).edits, isEmpty);
+      expect(files.discardedScans, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('says why it did not open', (tester) async {
+      await fresh();
+      files
+        ..scans = true
+        ..scan = PlatformException(code: 'scan_failed', message: 'Not here');
+      await pump(tester);
+      await attach(tester, const Key('attach-scan'));
+      expect(find.text("Couldn't scan: Not here"), findsOneWidget);
+    });
   });
 
   testWidgets('cancelling the picker adds nothing', (tester) async {

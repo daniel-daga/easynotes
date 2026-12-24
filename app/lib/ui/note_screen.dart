@@ -40,6 +40,18 @@ import 'note_table.dart';
 import 'storage_banner.dart';
 import 'table_frame.dart';
 
+/// Where a new attachment comes from: the rows of the "Add attachment" sheet.
+enum _AttachmentSource {
+  images(AttachmentKind.image),
+  scan(AttachmentKind.document),
+  audio(AttachmentKind.audio),
+  documents(AttachmentKind.document);
+
+  const _AttachmentSource(this.kind);
+
+  final AttachmentKind kind;
+}
+
 class NoteScreen extends StatefulWidget {
   const NoteScreen({
     super.key,
@@ -278,7 +290,9 @@ class _NoteScreenState extends State<NoteScreen> {
   )?.showSnackBar(SnackBar(content: Text(message)));
 
   Future<void> _addAttachment() async {
-    final choice = await showModalBottomSheet<AttachmentKind>(
+    final canScan = await widget.files.canScan();
+    if (!mounted) return;
+    final choice = await showModalBottomSheet<_AttachmentSource>(
       context: context,
       builder: (context) => SafeArea(
         child: Column(
@@ -288,31 +302,41 @@ class _NoteScreenState extends State<NoteScreen> {
               key: const Key('attach-images'),
               leading: const Icon(Icons.image_outlined),
               title: const Text('Choose images'),
-              onTap: () => Navigator.of(context).pop(AttachmentKind.image),
+              onTap: () => Navigator.of(context).pop(_AttachmentSource.images),
             ),
+            if (canScan)
+              ListTile(
+                key: const Key('attach-scan'),
+                leading: const Icon(Icons.document_scanner_outlined),
+                title: const Text('Scan document'),
+                onTap: () => Navigator.of(context).pop(_AttachmentSource.scan),
+              ),
             ListTile(
               key: const Key('attach-audio'),
               leading: const Icon(Icons.audiotrack_outlined),
               title: const Text('Audio file'),
-              onTap: () => Navigator.of(context).pop(AttachmentKind.audio),
+              onTap: () => Navigator.of(context).pop(_AttachmentSource.audio),
             ),
             ListTile(
               key: const Key('attach-documents'),
               leading: const Icon(Icons.picture_as_pdf_outlined),
               title: const Text('PDF'),
-              onTap: () => Navigator.of(context).pop(AttachmentKind.document),
+              onTap: () =>
+                  Navigator.of(context).pop(_AttachmentSource.documents),
             ),
           ],
         ),
       ),
     );
     if (choice == null || !mounted) return;
+    if (choice == _AttachmentSource.scan) return _addScan();
     final List<PickedFile> picked;
     try {
       picked = await switch (choice) {
-        AttachmentKind.image => widget.files.pickImages(),
-        AttachmentKind.audio => widget.files.pickAudio(),
-        AttachmentKind.document => widget.files.pickDocuments(),
+        _AttachmentSource.images => widget.files.pickImages(),
+        _AttachmentSource.audio => widget.files.pickAudio(),
+        _AttachmentSource.documents => widget.files.pickDocuments(),
+        _AttachmentSource.scan => throw StateError('handled above'),
       };
     } on Object catch (e) {
       if (mounted) _say('Couldn\'t open the file picker: $e');
@@ -321,16 +345,41 @@ class _NoteScreenState extends State<NoteScreen> {
     // One at a time, in the order chosen, so the gallery keeps that order.
     for (final file in picked) {
       if (!mounted) return;
-      setState(() => _preparing.add(file.name));
-      try {
-        await _import(file, choice);
-      } on Object catch (e) {
-        if (mounted) _say('Couldn\'t add ${file.name}: ${_reason(e)}');
-      } finally {
-        if (mounted) setState(() => _preparing.remove(file.name));
-      }
-      await _refreshPending();
+      await _add(file, choice.kind);
     }
+  }
+
+  Future<void> _addScan() async {
+    final PickedFile? scan;
+    try {
+      scan = await widget.files.scanDocument();
+    } on Object catch (e) {
+      if (mounted) {
+        final reason = e is PlatformException ? e.message ?? e.code : '$e';
+        _say('Couldn\'t scan: $reason');
+      }
+      return;
+    }
+    if (scan == null) return;
+    try {
+      if (mounted) await _add(scan, AttachmentKind.document);
+    } finally {
+      // Readable by whoever gets at the app's files, and a note that took it
+      // has a sealed copy of its own.
+      await widget.files.discardScan(scan);
+    }
+  }
+
+  Future<void> _add(PickedFile file, AttachmentKind kind) async {
+    setState(() => _preparing.add(file.name));
+    try {
+      await _import(file, kind);
+    } on Object catch (e) {
+      if (mounted) _say('Couldn\'t add ${file.name}: ${_reason(e)}');
+    } finally {
+      if (mounted) setState(() => _preparing.remove(file.name));
+    }
+    await _refreshPending();
   }
 
   Future<void> _import(PickedFile file, AttachmentKind kind) async {

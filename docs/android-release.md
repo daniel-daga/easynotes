@@ -139,6 +139,11 @@ Back at the repository root, the APK is
 builder wants a signed `app-release.apk` and fails on this one, which is why the
 command is Gradle's `assembleRelease` and not `flutter build apk --release`.
 
+**Not yet possible there:** two proprietary Google libraries are in every Android
+build, and F-Droid takes neither. `mobile_scanner` brings ML Kit's barcode reader
+for the account-transfer QR code, and `app/android/app/build.gradle.kts` names
+ML Kit's document scanner. A build for F-Droid needs both left out or replaced.
+
 ## Store text
 
 `fastlane/metadata/android/en-US/` holds the listing F-Droid reads — title,

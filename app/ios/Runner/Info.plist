@@ -36,7 +36,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Scan the one-time account transfer QR code from your other device.</string>
+	<string>Scan documents into a note, and the one-time account transfer QR code from your other device.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Record audio notes when you choose to use the audio note shortcut.</string>
 	<key>UILaunchStoryboardName</key>

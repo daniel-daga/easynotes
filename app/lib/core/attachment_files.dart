@@ -70,6 +70,16 @@ abstract interface class AttachmentFiles {
   /// PDFs, likewise.
   Future<List<PickedFile>> pickDocuments();
 
+  /// Whether [scanDocument] works here: on a phone whose system has a scanner.
+  Future<bool> canScan();
+
+  /// Paper to a PDF with the system's scanner, or null if the person cancelled.
+  /// It is a file of the app's own, for [discardScan] once it is attached.
+  Future<PickedFile?> scanDocument();
+
+  /// Delete what [scanDocument] made.
+  Future<void> discardScan(PickedFile scan);
+
   /// Offer [bytes] to be saved as [name]. False if the person cancelled.
   Future<bool> save(String name, String mime, Uint8List bytes);
 
@@ -119,6 +129,34 @@ class DeviceAttachmentFiles implements AttachmentFiles {
       allowedExtensions: const ['pdf'],
     ),
   );
+
+  static const _scanner = MethodChannel('eu.fraisl.easynotes/document_scanner');
+
+  @override
+  Future<bool> canScan() async {
+    if (kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS) {
+      return false;
+    }
+    try {
+      return await _scanner.invokeMethod<bool>('available') ?? false;
+    } on Object {
+      return false;
+    }
+  }
+
+  @override
+  Future<PickedFile?> scanDocument() async {
+    final path = await _scanner.invokeMethod<String>('scan');
+    return path == null
+        ? null
+        : PickedFile(name: scanName(DateTime.now()), path: path);
+  }
+
+  @override
+  Future<void> discardScan(PickedFile scan) =>
+      _scanner.invokeMethod<void>('discard', {'path': scan.path});
 
   /// Files that nothing here has to read first: by path where there is one.
   static Future<List<PickedFile>> _byPath(List<PlatformFile> files) async => [
@@ -192,6 +230,14 @@ class DeviceAttachmentFiles implements AttachmentFiles {
   @override
   Future<DocumentPreview> preview(PickedFile document) =>
       readDocument(bytes: document.bytes, path: document.path);
+}
+
+/// What a scan made at [time] is called. No colon: it is also the name a copy
+/// is saved under.
+String scanName(DateTime time) {
+  String two(int n) => '$n'.padLeft(2, '0');
+  return 'Scan ${time.year}-${two(time.month)}-${two(time.day)} '
+      '${two(time.hour)}.${two(time.minute)}.pdf';
 }
 
 /// The longest side of a thumbnail, as the core holds it.

@@ -77,4 +77,7 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    // Google's document scanner, which Play services downloads and runs.
+    // Proprietary: see docs/android-release.md, "F-Droid".
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
 }
