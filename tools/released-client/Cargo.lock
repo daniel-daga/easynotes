@@ -336,7 +336,7 @@ dependencies = [
 
 [[package]]
 name = "easynotes-core"
-version = "0.1.21"
+version = "0.1.22"
 dependencies = [
  "base64",
  "bip39",
@@ -716,7 +716,7 @@ name = "released-client"
 version = "0.0.0"
 dependencies = [
  "easynotes-core 0.1.18",
- "easynotes-core 0.1.21",
+ "easynotes-core 0.1.22",
 ]
 
 [[package]]

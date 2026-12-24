@@ -1,0 +1,5 @@
+Updates since v0.1.21:
+
+- Scan paper straight into a note: Add attachment > Scan document. The pages become one encrypted PDF, up to 50 at a time
+- The scanner is Google's and needs Google Play services. Pictures are processed on your device
+- The privacy policy now says what Google's scanner library sends to Google: technical data about the device and app, not your pictures
